@@ -62,6 +62,14 @@ def excluded_utility(key, path):
     return key == "community" and path == "utils/domain.yar"
 
 
+def repair_source(key, path, source):
+    """Repair the reviewed empty alternative without changing other signatures."""
+    if key == "community" and path == "malware/RAT_PoetRATPython.yar":
+        return source.replace("$grammer_massacre = /BADD|Bad Error Happened|/",
+                              "$grammer_massacre = /BADD|Bad Error Happened/")
+    return source
+
+
 def sources(profile):
     result = {}
     for key, meta in status().items():
@@ -71,7 +79,10 @@ def sources(profile):
             path = meta.get("source_paths", {}).get(name)
             if path and (deprecated_path(path) or excluded_utility(key, path)):
                 continue
-            result[key.replace("-", "_") + "_" + name] = source
+            repaired = repair_source(key, path, source)
+            if repaired != source:
+                name = hashlib.sha256(repaired.encode()).hexdigest()
+            result[key.replace("-", "_") + "_" + name] = repaired
     return result
 
 def install(key, log=print):
