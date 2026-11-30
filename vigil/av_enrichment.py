@@ -57,6 +57,14 @@ FINDING_LIMIT = 250
 INFORMATIONAL_YARA = {"domain", "ip", "url", "contains_base64", "base64_table", "big_numbers1"}
 
 
+def yara_origin(namespace):
+    if __package__:
+        from .yara_catalogue import namespace_origin
+    else:
+        from yara_catalogue import namespace_origin
+    return namespace_origin(namespace)
+
+
 def qualify_yara(match, kind="unknown"):
     """Conservative qualification: analyst and unknown rules remain suspicious."""
     namespace = str(match.namespace)
@@ -293,6 +301,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     evidence = []
     raw_yara = []
     information = Counter()
+    yara_audit = Counter()
     skipped = Counter()
     counts = Counter()
     engines = {"scripts": "ok", "autorun": "ok", "pdf": "ok",
@@ -468,14 +477,20 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                     matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"])
                     for match in matches:
                         severity = qualify_yara(match, kind)
+                        origin = yara_origin(str(match.namespace))
+                        audit_key = (str(match.namespace), str(match.rule), kind, severity)
+                        if audit_key in yara_audit or len(yara_audit) < 10000:
+                            yara_audit[audit_key] += 1
+                        else:
+                            skipped["yara_audit_overflow"] += 1
                         if len(raw_yara) < 10000:
                             raw_yara.append({"path": str(path), "rule": str(match.rule),
                                              "namespace": str(match.namespace), "severity": severity,
-                                             "format": kind})
+                                             "format": kind, **origin})
                         else:
                             skipped["yara_raw_truncated"] += 1
                         emit("yara", path, str(match.rule), severity,
-                             f"YARA match: {match.namespace}:{match.rule}")
+                             f"YARA match: {origin['collection']}:{match.rule} [{match.namespace}]")
                 except Exception:
                     skipped["yara_errors"] += 1
         if profile == "deep":
@@ -523,7 +538,12 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
         "counts": dict(counts), "engines": engines, "skipped": dict(skipped),
         "yara_rules_sha256": yara_digest,
         "findings": evidence, "yara_matches": raw_yara,
-        "informational_summary": dict(information), "coverage_issues": coverage_issues,
+        "informational_summary": dict(information),
+        "yara_audit": [{"namespace": ns, "rule": rule, "format": kind, "severity": severity,
+                        "matches": count, **yara_origin(ns)}
+                       for (ns, rule, kind, severity), count in yara_audit.most_common(10000)],
+        "yara_audit_truncated": skipped["yara_audit_overflow"],
+        "coverage_issues": coverage_issues,
         "coverage": "partial" if coverage_issues else "complete",
         "verdict": ("threat" if counts["threat"] else "suspicious" if counts["suspicious"]
                     else "incomplete" if coverage_issues or counts["uninspected"] else "clean"),
