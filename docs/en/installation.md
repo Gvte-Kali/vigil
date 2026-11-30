@@ -47,6 +47,48 @@ vigil_install_desktop_shortcut
 
 Both GUI and TUI open a separate shutdown report terminal on normal exit; verify USB restoration and remaining mounts before disconnecting media.
 
+## Antivirus dependencies and updates
+
+The full post-install and `scripts/post-install/update-cli.sh` automatically
+install the new security analyzers:
+
+- **APT**: `yara` in the main package list, plus `pdfid` and
+  `osslsigncode` only when available in configured repositories.
+  Optional transactions are simulated first and are refused if they would
+  remove installed packages.
+- **Dedicated Python environment** `/opt/vigil/.venv`:
+  `yara-python`, `oletools` and `LnkParse3`, without `sudo pip`.
+- Missing optional engines do not disable Vigil; scans must disclose
+  **incomplete antivirus coverage**.
+
+On an existing workstation, use the update command rather than running
+the complete post-install again:
+
+```bash
+cd /opt/vigil
+git pull --ff-only
+bash scripts/post-install/update-cli.sh
+/opt/vigil/.venv/bin/python vigil/av_enrichment.py --doctor
+vigil doctor
+```
+
+The `--doctor` command displays engine availability without mounting a device.
+For user-local development, `install_native.py --profile forensic` and
+`--profile complet` also install Python security dependencies.
+
+### Uninstall behavior and existing dependencies
+
+**Dependencies are kept by default.** Each optional APT installation records
+only newly installed packages in `data/apt-installed-by-vigil.txt`.
+The explicit `--purge-dependencies` mode simulates its transaction, rejects
+unexpected removals, and uses `--no-auto-remove`. It is still subject to
+**VM validation** before destructive use.
+
+`--keep-data` archives the entire site, including its Python venv;
+`--purge` deletes that archive only after explicit confirmation.
+Always close GUI/TUI, verify USB restoration, back up data and inspect
+`--dry-run` before uninstalling.
+
 ## Uninstall
 
 Close Vigil, back up cases and unmount media. Review the plan:
