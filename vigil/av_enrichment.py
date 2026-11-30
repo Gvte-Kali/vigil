@@ -62,6 +62,28 @@ PDFID_PATTERNS = ("JavaScript", "JS", "OpenAction", "AA", "Launch", "EmbeddedFil
 FINDING_LIMIT = 250
 INFORMATIONAL_YARA = {"domain", "ip", "url", "contains_base64", "base64_table", "big_numbers1"}
 
+# Pinned upstream YARA-Rules/rules source digests, independently inspected.
+# These flags indicate file properties or generic strings, not malware by themselves.
+REVIEWED_INFORMATIONAL = {
+    ("community_8cfd7016932be2bd3cb81780ed5b079d5f0c68f36cda2ae515558d92843988ad", "multiple_versions"): "PDF incremental updates are ordinary",
+    ("community_8cfd7016932be2bd3cb81780ed5b079d5f0c68f36cda2ae515558d92843988ad", "multiple_filtering"): "PDF filter combinations are not malicious by themselves",
+    ("community_8cfd7016932be2bd3cb81780ed5b079d5f0c68f36cda2ae515558d92843988ad", "invalid_trailer_structure"): "PDF structure heuristic is not proof of malware",
+    ("community_0cee6b7f3606bb49b74dc88a70ec75a0384c6e8c0845c2d08f9174608e15a577", "Misc_Suspicious_Strings"): "Generic words and operating-system paths",
+    ("community_0cee6b7f3606bb49b74dc88a70ec75a0384c6e8c0845c2d08f9174608e15a577", "Browsers"): "Browser references are common in benign files",
+    ("community_0cee6b7f3606bb49b74dc88a70ec75a0384c6e8c0845c2d08f9174608e15a577", "Qemu_Detection"): "Virtualization product name is informational",
+    ("community_886ffb7bff349189b4cfe6d7d702040f504d036fb02e66e2233e6554a9346145", "CRC32_poly_Constant"): "Standard CRC32 algorithm constant",
+    ("community_886ffb7bff349189b4cfe6d7d702040f504d036fb02e66e2233e6554a9346145", "CRC32_table"): "Standard CRC32 algorithm table",
+    ("community_716e0de505193587ea61deb82fa6d2a0526a960987886778e3ea7d2fb1d5dec7", "maldoc_OLE_file_magic_number"): "OLE file signature alone is not malicious",
+    ("community_31d701c86633667bf0310c64ad768aba8d04811a6d4b8a61b9f946a63f97c400", "office_document_vba"): "Macro presence needs active-behaviour correlation",
+    ("community_31ad71415c762b652abc3a16b12d56a6926f38cbc008411966900189ab464973", "powershell"): "Generic occurrence of the word PowerShell",
+}
+REVIEWED_PDF_CONDITIONAL = {
+    ("community_7f95375550048b9ea308a5ccc1afc70ecccdf79f8f6f362382f0eb2f88fdadee",
+     "possible_includes_base64_packed_functions"): "Generic base64 in a PDF without active PDFiD features",
+}
+
+
+
 
 def yara_origin(namespace):
     if __package__:
@@ -89,6 +111,12 @@ def yara_qualification(match, kind="unknown", policy=None, pdf_features=None):
                        else item[1] for item in getattr(match, "strings", ())}
         if identifiers and identifiers <= {"$stopEval", "$stopBase64"}:
             return "informational", "reviewed_android_generic_text_in_pdf"
+    reviewed = REVIEWED_INFORMATIONAL.get((namespace, str(match.rule)))
+    if reviewed:
+        return "informational", "reviewed_upstream: " + reviewed
+    conditional = REVIEWED_PDF_CONDITIONAL.get((namespace, str(match.rule)))
+    if conditional and kind == "pdf" and pdf_features == []:
+        return "informational", "reviewed_upstream: " + conditional
     decision = (policy or {}).get((namespace, str(match.rule), kind))
     if decision:
         return "informational", "reviewed_source: " + decision
