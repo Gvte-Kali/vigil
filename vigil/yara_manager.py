@@ -4,6 +4,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import stat
@@ -42,14 +43,22 @@ def _custom():
 
 
 def _sources(official, custom, profile):
-    if __package__:
-        from .yara_catalogue import sources as catalogue_sources
-    else:
-        from yara_catalogue import sources as catalogue_sources
     result = {"vigil": official}
     if custom.strip():
         result["custom"] = custom
-    result.update(catalogue_sources(profile))
+    base = OFFICIAL.parent
+    manifest = json.loads(_read(base / "manifest.json"))
+    if manifest.get("schema_version") != 1:
+        raise ValueError("Invalid bundled YARA manifest")
+    for entry in manifest["rules"]:
+        relative = Path(entry["path"])
+        if len(relative.parts) != 2 or relative.parts[0] not in {"standard", "deep"} or relative.suffix != ".yar":
+            raise ValueError("Invalid bundled YARA path")
+        if relative.parts[0] == "deep" and profile == "standard":
+            continue
+        source = _read(base / relative)
+        digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+        result["reversinglabs_" + digest] = source
     return result
 
 
@@ -249,7 +258,8 @@ def import_rules(path):
         candidate = old + "\n" + incoming + "\n"
         if len(candidate.encode("utf-8")) > MAX_BYTES:
             raise ValueError("Combined custom rules exceed size limit")
-        _compile(_read(OFFICIAL), candidate)
+        for profile in ('standard', 'deep'):
+            _compile(_read(OFFICIAL), candidate, profile)
         fd, name = tempfile.mkstemp(dir=CUSTOM.parent, prefix=".rules-")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
