@@ -54,6 +54,13 @@ READ_LIMIT = 128 << 10
 FORMAT_SIGNATURES = ROOT / "config/forensic_signatures.json"
 PDFID_PATTERNS = ("JavaScript", "JS", "OpenAction", "AA", "Launch", "EmbeddedFile", "RichMedia")
 FINDING_LIMIT = 250
+INFORMATIONAL_YARA = {"domain", "ip", "url", "contains_base64", "base64_table", "big_numbers1"}
+
+
+def qualify_yara(match):
+    """Generic extraction rules are not standalone malware evidence."""
+    return "informational" if match.rule.casefold() in INFORMATIONAL_YARA else "suspicious"
+
 ENGINE_LIMIT = 15
 MAX_RESULT_BYTES = 192 << 10
 
@@ -261,6 +268,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     settings = PROFILE_CONFIG[profile]
     begun = time.monotonic()
     evidence = []
+    raw_yara = []
+    information = Counter()
     skipped = Counter()
     counts = Counter()
     engines = {"scripts": "ok", "autorun": "ok", "pdf": "ok",
@@ -305,6 +314,9 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     tasks = Counter()
     def emit(tool, path, code, severity, detail):
         counts[severity] += 1
+        if severity == "informational":
+            information[f"{tool}:{code}"] += 1
+            return
         if len(evidence) < FINDING_LIMIT:
             evidence.append(finding(tool, str(path), code, severity, detail))
         else:
@@ -371,7 +383,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             else:
                 skipped["pdfid_budget"] += 1
             for marker in PDF_MARKERS:
-                if marker.lower() in header.lower():
+                if re.search(re.escape(marker) + rb"(?=[\x00\t\n\x0c\r /<>\[\](){}%]|$)", header):
                     emit("pdf", path, marker.decode("ascii").lstrip("/").lower(), "suspicious",
                          "Potentially active PDF feature; confirm manually")
         if suffix in ARCHIVE_SUFFIXES and metadata.st_size <= settings["parser_size"]:
@@ -429,8 +441,12 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 try:
                     matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"])
                     for match in matches:
-                        emit("yara", path, str(match.rule), "suspicious",
-                             f"Trusted YARA rule matched: {match.rule}")
+                        severity = qualify_yara(match)
+                        raw_yara.append({"path": str(path), "rule": str(match.rule),
+                                         "namespace": str(match.namespace), "severity": severity,
+                                         "format": kind})
+                        emit("yara", path, str(match.rule), severity,
+                             f"YARA match: {match.namespace}:{match.rule}")
                 except Exception:
                     skipped["yara_errors"] += 1
         if profile == "deep":
@@ -477,7 +493,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
         "roots": [str(root) for root in roots],
         "counts": dict(counts), "engines": engines, "skipped": dict(skipped),
         "yara_rules_sha256": yara_digest,
-        "findings": evidence, "coverage_issues": coverage_issues,
+        "findings": evidence, "yara_matches": raw_yara,
+        "informational_summary": dict(information), "coverage_issues": coverage_issues,
         "coverage": "partial" if coverage_issues else "complete",
         "verdict": ("threat" if counts["threat"] else "suspicious" if counts["suspicious"]
                     else "incomplete" if coverage_issues or counts["uninspected"] else "clean"),
