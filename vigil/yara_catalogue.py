@@ -44,12 +44,23 @@ def status():
             result[key] = {}
     return result
 
+def deprecated_path(path):
+    """Recognize explicitly deprecated upstream directories and file names."""
+    parts = Path(path).parts
+    return any(part.casefold() == "deprecated" for part in parts[:-1]) or (
+        bool(parts) and bool(re.search(r"(?:^|[_.-])deprecated(?:$|[_.-])", parts[-1], re.I))
+    )
+
+
 def sources(profile):
     result = {}
     for key, meta in status().items():
         if not meta or (profile == "standard" and SOURCES[key][1] != "standard"):
             continue
         for name, source in meta["sources"].items():
+            path = meta.get("source_paths", {}).get(name)
+            if path and deprecated_path(path):
+                continue
             result[key.replace("-", "_") + "_" + name] = source
     return result
 
@@ -68,9 +79,15 @@ def install(key, log=print):
             revision = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=env, timeout=15, text=True).strip()
             accepted, rejected, seen = {}, [], set()
             source_paths = {}
+            excluded_deprecated = []
             total = 0
             for path in sorted(root.rglob("*")):
                 if path.is_symlink() or not path.is_file() or path.suffix.lower() not in {".yar", ".yara"}:
+                    continue
+                relative = str(path.relative_to(root))
+                if deprecated_path(relative):
+                    excluded_deprecated.append(relative)
+                    log(f"{key}: excluded deprecated source: {relative}")
                     continue
                 try:
                     if path.stat().st_size > 2 * 1024 * 1024:
@@ -95,7 +112,7 @@ def install(key, log=print):
             licenses = {p.name: p.read_text(errors="replace") for p in root.iterdir()
                         if p.is_file() and not p.is_symlink() and p.name.lower().startswith(("license", "copying")) and p.stat().st_size < 262144}
             meta = {"repo": repo, "revision": revision, "profile": profile, "sources": accepted,
-                    "rejected": rejected, "licenses": licenses, "source_paths": source_paths}
+                    "rejected": rejected, "licenses": licenses, "source_paths": source_paths, "excluded_deprecated": excluded_deprecated}
             fd, name = tempfile.mkstemp(dir=STORE)
             try:
                 with os.fdopen(fd, "w") as stream:
@@ -106,7 +123,7 @@ def install(key, log=print):
             finally:
                 if os.path.exists(name):
                     os.unlink(name)
-            log(f"{key}: installed {len(accepted)} files; rejected {len(rejected)}")
+            log(f"{key}: installed {len(accepted)} files; rejected {len(rejected)}; deprecated excluded {len(excluded_deprecated)}")
             return len(accepted), len(rejected)
 
 def describe():
