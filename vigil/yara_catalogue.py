@@ -39,7 +39,7 @@ def sources(profile):
             result[key.replace("-", "_") + "_" + name] = source
     return result
 
-def install(key):
+def install(key, log=print):
     import yara
     repo, profile = SOURCES[key]
     STORE.mkdir(parents=True, exist_ok=True, mode=0o750)
@@ -48,7 +48,9 @@ def install(key):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repo"
             env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+            log(f"{key}: downloading {repo}")
             subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=never", "clone", "--depth", "1", "--", "https://github.com/" + repo + ".git", str(root)], env=env, check=True, timeout=300, capture_output=True)
+            log(f"{key}: download complete; validating sources")
             revision = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=env, timeout=15, text=True).strip()
             accepted, rejected, seen = {}, [], set()
             total = 0
@@ -70,6 +72,7 @@ def install(key):
                     accepted[digest] = source
                 except (ValueError, UnicodeError, yara.Error) as error:
                     rejected.append([str(path.relative_to(root)), str(error)])
+                    log(f"{key}: rejected {path.relative_to(root)}: {error}")
             if not accepted:
                 raise ValueError("No compatible YARA files")
             yara.compile(sources=accepted, includes=False)
@@ -87,16 +90,31 @@ def install(key):
             finally:
                 if os.path.exists(name):
                     os.unlink(name)
+            log(f"{key}: installed {len(accepted)} files; rejected {len(rejected)}")
             return len(accepted), len(rejected)
 
 def describe():
     return "\n".join(f"{key}: {len(meta.get('sources', {}))} files / {len(meta.get('rejected', []))} rejected" if meta else f"{key}: —" for key, meta in status().items())
 
-def install_all():
+def install_all(log=print):
     results = []
     for key in SOURCES:
         try:
-            results.append(f"{key}: {install(key)}")
+            results.append(f"{key}: {install(key, log)}")
         except Exception as error:
-            results.append(f"{key}: {error}")
+            message = f"{key}: {error}"
+            if isinstance(error, subprocess.CalledProcessError):
+                message += "\n" + (error.stderr or b"").decode("utf-8", "replace")
+            log(message)
+            results.append(message)
     return "\n".join(results)
+
+def uninstall(key, log=print):
+    if key not in SOURCES:
+        raise ValueError("Unknown collection")
+    STORE.mkdir(parents=True, exist_ok=True, mode=0o750)
+    with (STORE / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        (STORE / (key + ".json")).unlink(missing_ok=True)
+    log(f"{key}: collection removed")
+    return f"{key}: collection removed"
