@@ -49,6 +49,8 @@ SUSPICIOUS_SCRIPT = (
 PDF_MARKERS = (b"/JavaScript", b"/JS", b"/OpenAction", b"/AA", b"/Launch", b"/EmbeddedFile")
 RISKY_LNK = re.compile(rb"(?i)(?:powershell(?:\.exe)?|cmd(?:\.exe)?|mshta(?:\.exe)?|wscript(?:\.exe)?)")
 READ_LIMIT = 4 << 20
+FORMAT_SIGNATURES = ROOT / "config/forensic_signatures.json"
+PDFID_PATTERNS = ("JavaScript", "JS", "OpenAction", "AA", "Launch", "EmbeddedFile", "RichMedia")
 FINDING_LIMIT = 250
 ENGINE_LIMIT = 15
 MAX_RESULT_BYTES = 192 << 10
@@ -74,6 +76,34 @@ def identify(path: Path, header: bytes) -> str:
     if header.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
         return "ole"
     return "unknown"
+
+
+def load_format_signatures():
+    """Reuse the local signature database from Vigil format audit."""
+    try:
+        data = json.loads(FORMAT_SIGNATURES.read_text(encoding="utf-8"))
+        rows = []
+        for entry in data.get("signatures", []):
+            value = bytes.fromhex(entry.get("hex", ""))
+            if 1 <= len(value) <= 64:
+                rows.append((entry.get("nom", "format"), value, int(entry.get("offset_max", 0))))
+        return rows
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def pdfid_scan(path: Path, executable: str, timeout: int):
+    """Use the installed PDFiD utility without executing PDF contents."""
+    result = subprocess.run([executable, str(path)], capture_output=True, text=True,
+                            timeout=timeout, check=False)
+    if result.returncode:
+        raise ValueError(f"PDFiD exit {result.returncode}")
+    found = []
+    for line in result.stdout.splitlines():
+        match = re.match(r"^\s*/(JavaScript|JS|OpenAction|AA|Launch|EmbeddedFile|RichMedia)\s+(\d+)\s*$", line)
+        if match and int(match.group(2)):
+            found.append((match.group(1), int(match.group(2))))
+    return found
 
 
 def read_head(path: Path, limit: int = READ_LIMIT) -> bytes:
@@ -214,6 +244,10 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                "office": "unavailable", "lnk": "unavailable"}
     if profile == "deep":
         engines.update({"entropy": "ok", "reputation": "not_configured", "signatures": "unavailable"})
+    pdfid_binary = shutil.which("pdfid") or shutil.which("pdfid.py")
+    engines["pdfid"] = "ok" if pdfid_binary else "unavailable"
+    format_signatures = load_format_signatures()
+    engines["forensic_signatures"] = "ok" if format_signatures else "unavailable"
     yara_rules, yara_issue = compile_yara()
     if yara_rules is not None:
         engines["yara"] = "ok"
@@ -263,6 +297,15 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             skipped["unreadable_files"] += 1
             continue
         kind = identify(path, header)
+        if format_signatures:
+            matched = [name for name, signature, offset in format_signatures
+                       if (header.find(signature) >= 0 and header.find(signature) <= max(0, offset))]
+            if matched:
+                counts["forensic_signatures_matched"] += 1
+                if suffix in {".jpg", ".jpeg", ".png"} and any(
+                        token in matched[0].lower() for token in ("executable", "archive", "document pdf")):
+                    emit("format", path, "magic_mismatch", "suspicious",
+                         "Forensic magic signature: " + matched[0])
         if suffix in EXECUTABLE_SUFFIXES or kind in {"pe", "elf"}:
             counts["executables"] += 1
         if suffix in EXECUTABLE_SUFFIXES and kind not in {"pe", "elf"}:
@@ -280,6 +323,18 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                     emit("scripts", path, label, "suspicious", f"Static script indicator: {label}")
         if kind == "pdf" or suffix == ".pdf":
             counts["pdf"] += 1
+            if pdfid_binary and metadata.st_size <= settings["parser_size"] and tasks["pdfid"] < settings["parser_max"]:
+                tasks["pdfid"] += 1
+                try:
+                    for token, occurrences in pdfid_scan(path, pdfid_binary, settings["timeout"]):
+                        emit("pdfid", path, token.lower(), "suspicious",
+                             f"PDFiD reported {occurrences} instance(s) of /{token}")
+                except (OSError, ValueError, subprocess.TimeoutExpired):
+                    skipped["pdfid_errors"] += 1
+            elif not pdfid_binary:
+                skipped["pdfid_unavailable"] += 1
+            else:
+                skipped["pdfid_budget"] += 1
             for marker in PDF_MARKERS:
                 if marker.lower() in header.lower():
                     emit("pdf", path, marker.decode("ascii").lstrip("/").lower(), "suspicious",
@@ -363,7 +418,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     # Missing engines matter only when they were needed for this scan.
     issue_keys = ("unreadable_metadata", "unreadable_files", "file_limit", "findings_truncated",
                   "office_not_scanned", "lnk_not_scanned", "office_budget", "lnk_budget",
-                  "office_errors", "lnk_errors", "yara_budget", "yara_errors", "archive_member_limit",
+                  "office_errors", "lnk_errors", "pdfid_unavailable", "pdfid_budget",
+                  "pdfid_errors", "yara_budget", "yara_errors", "archive_member_limit",
                   "archive_unreadable", "archive_too_large", "hash_errors", "signature_errors")
     coverage_issues = [f"{key}: {skipped[key]}" for key in issue_keys if skipped[key]]
     if yara_rules is None:
