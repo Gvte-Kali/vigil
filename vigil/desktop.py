@@ -510,20 +510,101 @@ class Workspace(QMainWindow):
 
         catalogue = self.workspace_tab(self.configuration_tabs, self.configuration_pages,
                                        "Catalogue de modules", "Module catalogue")
+        from .qt_yara_catalogue import CatalogueWorker
         from . import yara_catalogue
         yara_page = self.workspace_tab(self.configuration_tabs, self.configuration_pages,
                                        "Catalogue YARA", "YARA catalogue")
-        notice = QLabel(self.tr_pair("Connexion Internet nécessaire pour télécharger les règles. Utilisation hors ligne après installation.", "Internet required to download rules. Offline use after installation."))
+        notice = QLabel()
+        self.bind(notice.setText,
+                  "Connexion Internet nécessaire pour télécharger les règles. Utilisation hors ligne après installation.",
+                  "Internet required to download rules. Offline use after installation.")
         notice.setWordWrap(True)
         yara_page.addWidget(notice)
-        yara_status = QPlainTextEdit()
-        yara_status.setReadOnly(True)
-        yara_status.setPlainText(yara_catalogue.describe())
-        yara_page.addWidget(yara_status, 1)
-        from .qt_yara_catalogue import CatalogueWorker
+        actions = QHBoxLayout()
+        yara_page.addLayout(actions)
+        table = self.data_table(6)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        table.setAlternatingRowColors(True)
+        for column, width in enumerate((210, 170, 140, 110, 110)):
+            table.setColumnWidth(column, width)
+        self.bind(lambda _: table.setHorizontalHeaderLabels([
+            self.tr_pair("Collection", "Collection"), self.tr_pair("Profil", "Profile"),
+            self.tr_pair("État", "Status"), self.tr_pair("Compatibles", "Compatible"),
+            self.tr_pair("Rejetés", "Rejected"), self.tr_pair("Révision", "Revision")
+        ]), "", "")
         self.yara_worker = CatalogueWorker(self)
-        self.yara_worker.finished_text.connect(lambda result: yara_status.setPlainText(result + "\n" + yara_catalogue.describe()))
-        self.button(yara_page, "Installer / actualiser toutes les collections", "Install / update all collections", self.yara_worker.start_once)
+        status_label = QLabel()
+        status_label.setTextFormat(Qt.TextFormat.PlainText)
+        status_label.setWordWrap(True)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setMaximumHeight(150)
+        details.hide()
+        names = {
+            "reversinglabs": "ReversingLabs", "signature-base": "Signature Base",
+            "elastic": "Elastic Protections", "jpcert": "JPCERT/CC",
+            "volexity": "Volexity", "community": "YARA Community",
+            "bart-blaze": "Bart Blaze", "atr": "Advanced Threat Research",
+            "mandiant": "Mandiant",
+        }
+
+        def selected_key():
+            item = table.item(table.currentRow(), 0)
+            return item.data(Qt.ItemDataRole.UserRole) if item else None
+
+        def refresh_yara(*_):
+            previous = selected_key()
+            meta = yara_catalogue.status()
+            table.setRowCount(0)
+            for key, (repo, profile) in yara_catalogue.SOURCES.items():
+                entry = meta.get(key) or {}
+                first = self.add_table_row(table, [
+                    names.get(key, key),
+                    self.tr_pair("Standard + Approfondi", "Standard + Deep") if profile == "standard"
+                    else self.tr_pair("Approfondi", "Deep"),
+                    self.tr_pair("Installée", "Installed") if entry else self.tr_pair("Non installée", "Not installed"),
+                    str(len(entry.get("sources", {}))) if entry else "—",
+                    str(len(entry.get("rejected", []))) if entry else "—",
+                    entry.get("revision", "")[:12] or "—",
+                ])
+                first.setData(Qt.ItemDataRole.UserRole, key)
+                first.setToolTip(repo)
+                if key == previous:
+                    table.selectRow(first.row())
+            if table.currentRow() < 0 and table.rowCount():
+                table.selectRow(0)
+            update_buttons()
+
+        def update_buttons(*_):
+            busy = self.yara_worker.isRunning()
+            selected_button.setEnabled(not busy and selected_key() is not None)
+            all_button.setEnabled(not busy)
+
+        def start_yara(key=None):
+            if self.yara_worker.isRunning():
+                return
+            status_label.setText(self.tr_pair("Téléchargement et validation en cours…", "Downloading and validating…"))
+            details.hide()
+            self.yara_worker.start_once(key)
+            update_buttons()
+
+        def finished_yara(result):
+            details.setPlainText(result)
+            details.show()
+            status_label.setText(self.tr_pair("Opération terminée — consulter le bilan.", "Operation finished — see results."))
+
+        selected_button = self.button(actions, "Installer / actualiser la sélection",
+                                      "Install / update selection", lambda: start_yara(selected_key()), primary=True)
+        all_button = self.button(actions, "Tout installer / actualiser",
+                                 "Install / update all", lambda: start_yara())
+        actions.addStretch(1)
+        yara_page.addWidget(status_label)
+        yara_page.addWidget(table, 1)
+        yara_page.addWidget(details)
+        table.itemSelectionChanged.connect(update_buttons)
+        self.yara_worker.finished_text.connect(finished_yara)
+        self.yara_worker.finished.connect(refresh_yara)
+        refresh_yara()
         catalogue_actions = QHBoxLayout()
         catalogue.addLayout(catalogue_actions)
         self.catalogue_filter = QLineEdit()
