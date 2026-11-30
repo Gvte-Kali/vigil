@@ -1,0 +1,431 @@
+#!/usr/bin/env python3
+"""Read-only, bounded enrichment of an existing Vigil antivirus scan.
+
+This component never executes files from the examined medium, changes their
+contents, uploads hashes, or requires administrator privileges. All optional
+parsers are isolated in short-lived child processes.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from datetime import datetime, timezone
+import hashlib
+import importlib.util
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from typing import Any
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+RULES = ROOT / "config/yara/vigil_triage.yar"
+PROFILE_CONFIG = {
+    "standard": {"max_files": 50000, "yara_max": 2000, "yara_size": 32 << 20,
+                 "parser_max": 300, "parser_size": 16 << 20, "timeout": 12},
+    "deep": {"max_files": 150000, "yara_max": 12000, "yara_size": 64 << 20,
+             "parser_max": 2000, "parser_size": 32 << 20, "timeout": 18},
+}
+SCRIPT_SUFFIXES = {".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
+                   ".bat", ".cmd", ".hta", ".sh", ".py", ".scr"}
+OFFICE_SUFFIXES = {".doc", ".docm", ".dotm", ".xls", ".xlsm", ".xlam", ".ppt", ".pptm", ".ppsm"}
+PDF_SUFFIXES = {".pdf"}
+LNK_SUFFIXES = {".lnk"}
+ARCHIVE_SUFFIXES = {".zip", ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm"}
+EXECUTABLE_SUFFIXES = {".exe", ".dll", ".sys", ".com", ".scr", ".elf", ".so"}
+SUSPICIOUS_SCRIPT = (
+    (re.compile(rb"(?i)(?:frombase64string|encodedcommand|invoke-expression|iex\s*\()"), "obfuscation"),
+    (re.compile(rb"(?i)(?:downloadstring|invoke-webrequest|new-object\s+net\.webclient)"), "download"),
+    (re.compile(rb"(?i)(?:wscript\.shell|createobject\s*\(|reg\s+add\s+)"), "execution"),
+)
+PDF_MARKERS = (b"/JavaScript", b"/JS", b"/OpenAction", b"/AA", b"/Launch", b"/EmbeddedFile")
+RISKY_LNK = re.compile(rb"(?i)(?:powershell(?:\.exe)?|cmd(?:\.exe)?|mshta(?:\.exe)?|wscript(?:\.exe)?)")
+READ_LIMIT = 4 << 20
+FINDING_LIMIT = 250
+ENGINE_LIMIT = 15
+MAX_RESULT_BYTES = 192 << 10
+
+
+def localize(fr: str, en: str, language: str) -> str:
+    return en if language == "en" else fr
+
+
+def finding(tool: str, path: str, code: str, severity: str, detail: str) -> dict[str, str]:
+    return {"tool": tool, "path": path, "code": code, "severity": severity, "detail": detail[:300]}
+
+
+def identify(path: Path, header: bytes) -> str:
+    if header.startswith(b"MZ"):
+        return "pe"
+    if header.startswith(b"\x7fELF"):
+        return "elf"
+    if header.startswith(b"%PDF-"):
+        return "pdf"
+    if header.startswith(b"PK\x03\x04"):
+        return "zip"
+    if header.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        return "ole"
+    return "unknown"
+
+
+def read_head(path: Path, limit: int = READ_LIMIT) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise OSError("not a regular file")
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            return stream.read(limit)
+    finally:
+        os.close(descriptor)
+
+
+def inventory(roots: list[Path], limit: int):
+    """Single filesystem traversal, no symlinks or nested filesystems."""
+    count = 0
+    for root in roots:
+        expected = root.lstat()
+        if not stat.S_ISDIR(expected.st_mode) or root.is_symlink():
+            raise ValueError(f"unsafe scan directory: {root}")
+        for current, dirs, names in os.walk(root, topdown=True, followlinks=False):
+            dirs[:] = [name for name in sorted(dirs)
+                       if not (Path(current) / name).is_symlink()
+                       and (Path(current) / name).lstat().st_dev == expected.st_dev]
+            for name in sorted(names):
+                path = Path(current) / name
+                try:
+                    metadata = path.lstat()
+                except OSError:
+                    yield path, None
+                    continue
+                if not stat.S_ISREG(metadata.st_mode) or metadata.st_dev != expected.st_dev:
+                    continue
+                count += 1
+                if count > limit:
+                    yield path, "limit"
+                    return
+                yield path, metadata
+
+
+def digest(path: Path, limit: int = 128 << 20) -> str | None:
+    if path.stat(follow_symlinks=False).st_size > limit:
+        return None
+    h = hashlib.sha256()
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                h.update(chunk)
+    finally:
+        os.close(fd)
+    return h.hexdigest()
+
+
+def entropy(data: bytes) -> float:
+    if not data:
+        return 0.0
+    counts = Counter(data)
+    return -sum((n / len(data)) * math.log2(n / len(data)) for n in counts.values())
+
+
+def inspect_zip(path: Path) -> tuple[bool, bool]:
+    """Only inspect the central directory; never extract archive members."""
+    with zipfile.ZipFile(path) as archive:
+        members = archive.infolist()
+        if len(members) > 5000:
+            return False, True
+        return any(member.flag_bits & 1 for member in members), False
+
+
+def parser_worker(kind: str, target: str) -> dict[str, Any]:
+    """Executed only in the bounded subprocess, never in the main scanner."""
+    if kind == "office":
+        from oletools.olevba import VBA_Parser
+        parser = VBA_Parser(target)
+        try:
+            macros = bool(parser.detect_vba_macros())
+            clues = [str(row[1]) for row in parser.analyze_macros()] if macros else []
+            return {"macro": macros, "clues": clues[:12]}
+        finally:
+            parser.close()
+    if kind == "lnk":
+        from LnkParse3 import lnk_file
+        with open(target, "rb") as stream:
+            obj = lnk_file(stream)
+            payload = obj.get_json()
+        return {"metadata": str(payload)[:2500]}
+    raise ValueError("unsupported parser")
+
+
+def isolated_parser(kind: str, target: Path, timeout: int) -> dict[str, Any]:
+    worker = [sys.executable, "-I", str(Path(__file__).resolve()), "--worker", kind, str(target)]
+    def limits():
+        try:
+            import resource
+            resource.setrlimit(resource.RLIMIT_CPU, (timeout, timeout + 1))
+            memory = 768 << 20
+            resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
+            resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+            resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+        except (OSError, ValueError):
+            pass
+    result = subprocess.run(worker, capture_output=True, timeout=timeout + 2,
+                            check=False, preexec_fn=limits)
+    if result.returncode:
+        raise RuntimeError(result.stderr[:250].decode("utf-8", "replace") or f"exit {result.returncode}")
+    if len(result.stdout) > MAX_RESULT_BYTES:
+        raise RuntimeError("parser output exceeds limit")
+    value = json.loads(result.stdout)
+    if not isinstance(value, dict):
+        raise ValueError("invalid parser output")
+    return value
+
+
+def compile_yara():
+    if not RULES.is_file():
+        return None, "trusted rules unavailable"
+    try:
+        import yara
+        return yara.compile(filepath=str(RULES)), None
+    except (ImportError, OSError, SyntaxError) as error:
+        return None, f"yara-python unavailable or rules invalid: {error}"
+
+
+def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
+             language: str = "fr") -> dict[str, Any]:
+    if profile not in PROFILE_CONFIG:
+        raise ValueError("invalid profile")
+    settings = PROFILE_CONFIG[profile]
+    begun = time.monotonic()
+    evidence = []
+    skipped = Counter()
+    counts = Counter()
+    engines = {"scripts": "ok", "autorun": "ok", "pdf": "ok",
+               "archive": "ok", "format": "ok", "yara": "unavailable",
+               "office": "unavailable", "lnk": "unavailable"}
+    if profile == "deep":
+        engines.update({"entropy": "ok", "reputation": "not_configured", "signatures": "unavailable"})
+    yara_rules, yara_issue = compile_yara()
+    if yara_rules is not None:
+        engines["yara"] = "ok"
+    else:
+        skipped["yara_unavailable"] += 1
+    office_ok = importlib.util.find_spec("oletools") is not None
+    lnk_ok = importlib.util.find_spec("LnkParse3") is not None
+    engines["office"] = "ok" if office_ok else "unavailable"
+    engines["lnk"] = "ok" if lnk_ok else "unavailable"
+    if not office_ok:
+        skipped["office_parser_unavailable"] += 1
+    if not lnk_ok:
+        skipped["lnk_parser_unavailable"] += 1
+    # A missing optional local hash corpus is informational, not a network request.
+    hash_file = (ROOT / "config/antivirus/sha256-denylist.txt")
+    denylist = set()
+    if profile == "deep" and hash_file.is_file():
+        for line in hash_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            value = line.split("#", 1)[0].strip().lower()
+            if re.fullmatch(r"[a-f0-9]{64}", value):
+                denylist.add(value)
+        engines["reputation"] = "ok"
+    if profile == "deep" and shutil.which("osslsigncode"):
+        engines["signatures"] = "ok"
+    tasks = Counter()
+    def emit(tool, path, code, severity, detail):
+        counts[severity] += 1
+        if len(evidence) < FINDING_LIMIT:
+            evidence.append(finding(tool, str(path), code, severity, detail))
+        else:
+            skipped["findings_truncated"] += 1
+
+    for path, metadata in inventory(roots, settings["max_files"]):
+        if metadata == "limit":
+            skipped["file_limit"] += 1
+            break
+        if metadata is None:
+            skipped["unreadable_metadata"] += 1
+            continue
+        counts["files"] += 1
+        suffix = path.suffix.casefold()
+        if path.name.startswith("."):
+            counts["hidden"] += 1
+        try:
+            header = read_head(path)
+        except (OSError, PermissionError):
+            skipped["unreadable_files"] += 1
+            continue
+        kind = identify(path, header)
+        if suffix in EXECUTABLE_SUFFIXES or kind in {"pe", "elf"}:
+            counts["executables"] += 1
+        if suffix in EXECUTABLE_SUFFIXES and kind not in {"pe", "elf"}:
+            emit("format", path, "mismatch", "suspicious", "Executable extension does not match file signature")
+        if suffix in PDF_SUFFIXES and kind != "pdf":
+            emit("format", path, "mismatch", "suspicious", "PDF extension does not match file signature")
+        if kind == "pe" and suffix not in EXECUTABLE_SUFFIXES:
+            emit("format", path, "hidden_pe", "suspicious", "PE executable with misleading extension")
+        if path.name.casefold() == "autorun.inf" or suffix in {".desktop", ".service"}:
+            emit("autorun", path, "autorun_present", "suspicious", "Potential automatic execution configuration")
+        if suffix in SCRIPT_SUFFIXES:
+            counts["scripts"] += 1
+            for pattern, label in SUSPICIOUS_SCRIPT:
+                if pattern.search(header):
+                    emit("scripts", path, label, "suspicious", f"Static script indicator: {label}")
+        if kind == "pdf" or suffix == ".pdf":
+            counts["pdf"] += 1
+            for marker in PDF_MARKERS:
+                if marker.lower() in header.lower():
+                    emit("pdf", path, marker.decode("ascii").lstrip("/").lower(), "suspicious",
+                         "Potentially active PDF feature; confirm manually")
+        if suffix in ARCHIVE_SUFFIXES and metadata.st_size <= settings["parser_size"]:
+            try:
+                encrypted, too_many = inspect_zip(path)
+                if encrypted:
+                    emit("archive", path, "encrypted", "uninspected", "Encrypted ZIP member; contents not inspected")
+                if too_many:
+                    skipped["archive_member_limit"] += 1
+            except (zipfile.BadZipFile, OSError):
+                skipped["archive_unreadable"] += 1
+        elif suffix in ARCHIVE_SUFFIXES:
+            skipped["archive_too_large"] += 1
+        if suffix in OFFICE_SUFFIXES:
+            counts["office"] += 1
+            if not office_ok:
+                skipped["office_not_scanned"] += 1
+            elif metadata.st_size > settings["parser_size"] or tasks["office"] >= settings["parser_max"]:
+                skipped["office_budget"] += 1
+            else:
+                tasks["office"] += 1
+                try:
+                    office = isolated_parser("office", path, settings["timeout"])
+                    if office.get("macro"):
+                        emit("oletools", path, "vba_macro", "suspicious",
+                             "VBA macro present: " + ", ".join(office.get("clues", []))[:150])
+                except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+                    skipped["office_errors"] += 1
+        if suffix in LNK_SUFFIXES:
+            counts["lnk"] += 1
+            if RISKY_LNK.search(header) or RISKY_LNK.search(header.decode("utf-16le", "ignore").encode("utf-8")):
+                emit("lnk", path, "launcher", "suspicious", "Potential command interpreter or script launcher")
+            if not lnk_ok:
+                skipped["lnk_not_scanned"] += 1
+            elif metadata.st_size > settings["parser_size"] or tasks["lnk"] >= settings["parser_max"]:
+                skipped["lnk_budget"] += 1
+            else:
+                tasks["lnk"] += 1
+                try:
+                    parsed = isolated_parser("lnk", path, settings["timeout"])
+                    if re.search(r"(?i)(powershell|mshta|wscript|cmd\.exe)", parsed.get("metadata", "")):
+                        emit("lnkparse3", path, "launcher", "suspicious", "Script interpreter referenced by shortcut")
+                except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+                    skipped["lnk_errors"] += 1
+        yara_target = profile == "deep" or suffix in (
+            SCRIPT_SUFFIXES | OFFICE_SUFFIXES | PDF_SUFFIXES | LNK_SUFFIXES | EXECUTABLE_SUFFIXES)
+        if yara_rules and yara_target:
+            if metadata.st_size > settings["yara_size"] or tasks["yara"] >= settings["yara_max"]:
+                skipped["yara_budget"] += 1
+            else:
+                tasks["yara"] += 1
+                try:
+                    matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"])
+                    for match in matches:
+                        emit("yara", path, str(match.rule), "suspicious",
+                             f"Trusted YARA rule matched: {match.rule}")
+                except Exception:
+                    skipped["yara_errors"] += 1
+        if profile == "deep":
+            if kind == "unknown" and metadata.st_size:
+                sample = header[:1 << 20]
+                if entropy(sample) >= 7.5:
+                    emit("entropy", path, "high_entropy", "suspicious", "High sample entropy; not proof of encryption")
+            if denylist and metadata.st_size <= 128 << 20:
+                try:
+                    if digest(path) in denylist:
+                        emit("reputation", path, "known_hash", "threat", "SHA-256 matches the local trusted denylist")
+                except OSError:
+                    skipped["hash_errors"] += 1
+            if kind == "pe" and engines["signatures"] == "ok" and tasks["signatures"] < 100:
+                tasks["signatures"] += 1
+                try:
+                    result = subprocess.run(["osslsigncode", "verify", "-in", str(path)],
+                                            capture_output=True, text=True, timeout=12, check=False)
+                    if result.returncode:
+                        counts["unsigned_or_invalid"] += 1
+                except (OSError, subprocess.TimeoutExpired):
+                    skipped["signature_errors"] += 1
+    # Missing engines matter only when they were needed for this scan.
+    issue_keys = ("unreadable_metadata", "unreadable_files", "file_limit", "findings_truncated",
+                  "office_not_scanned", "lnk_not_scanned", "office_budget", "lnk_budget",
+                  "office_errors", "lnk_errors", "yara_budget", "yara_errors", "archive_member_limit",
+                  "archive_unreadable", "archive_too_large", "hash_errors", "signature_errors")
+    coverage_issues = [f"{key}: {skipped[key]}" for key in issue_keys if skipped[key]]
+    if yara_rules is None:
+        coverage_issues.append(yara_issue or "YARA unavailable")
+    return {
+        "schema_version": 1, "profile": profile,
+        "started_utc": datetime.now(timezone.utc).isoformat(),
+        "duration_seconds": round(time.monotonic() - begun, 2),
+        "roots": [str(root) for root in roots],
+        "counts": dict(counts), "engines": engines, "skipped": dict(skipped),
+        "findings": evidence, "coverage_issues": coverage_issues,
+        "coverage": "partial" if coverage_issues else "complete",
+        "verdict": ("threat" if counts["threat"] else "suspicious" if counts["suspicious"]
+                    else "incomplete" if coverage_issues or counts["uninspected"] else "clean"),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Vigil read-only antivirus enrichment")
+    parser.add_argument("--root", type=Path, action="append", required=False)
+    parser.add_argument("--profile", choices=sorted(PROFILE_CONFIG), default="standard")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--worker", choices=("office", "lnk"))
+    parser.add_argument("target", nargs="?")
+    args = parser.parse_args(argv)
+    if args.worker:
+        if not args.target:
+            parser.error("worker requires a target")
+        print(json.dumps(parser_worker(args.worker, args.target), ensure_ascii=False))
+        return 0
+    if not args.root or not args.output:
+        parser.error("--root and --output are required")
+    if os.geteuid() == 0:
+        parser.error("the enrichment scan must not run as root")
+    roots = [path.absolute() for path in args.root]
+    if any(path.is_symlink() or not path.is_dir() for path in roots):
+        parser.error("scan roots must be existing real directories")
+    result = run_scan(roots, args.profile, language=os.environ.get("VIGIL_LANG", "fr"))
+    dest = args.output.absolute()
+    if dest.is_symlink() or dest.is_relative_to(Path("/investigation")):
+        parser.error("result output cannot be on the evidence volume")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=dest.parent, mode="w", encoding="utf-8",
+                                     prefix=".vigil-av-", delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(result, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(temporary, dest)
+        finally:
+            temporary.unlink(missing_ok=True)
+    language = os.environ.get("VIGIL_LANG", "fr")
+    status = localize("Couverture", "Coverage", language)
+    print(f"{status}: {result['coverage']} · {result['verdict']} · "
+          f"{result['counts'].get('files', 0)} files · {len(result['findings'])} findings")
+    return 0 if result["coverage"] == "complete" else 2
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError) as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(2)
