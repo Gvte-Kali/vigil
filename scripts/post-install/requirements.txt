@@ -43,8 +43,9 @@ sleuthkit
 autopsy
 # yara : moteur CLI de signatures, utilise par le parc de regles local Vigil
 yara
-# osslsigncode : verification Authenticode en analyse approfondie
-osslsigncode
+# osslsigncode : verification Authenticode en analyse approfondie (optionnel)
+# Installation separée avec le profil antivirus ; ne pas bloquer le post-install
+# si le paquet n’existe pas sur une distribution.
 # Les analyseurs Python yara-python, oletools, LnkParse3 et PDFiD sont
 # geres dans le venv dedie /opt/vigil/.venv (extra security).
 
