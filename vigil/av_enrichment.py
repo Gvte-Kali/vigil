@@ -237,13 +237,13 @@ def isolated_parser(kind: str, target: Path, timeout: int) -> dict[str, Any]:
     return value
 
 
-def compile_yara_snapshot():
+def compile_yara_snapshot(profile='deep'):
     try:
         if __package__:
             from .yara_manager import snapshot
         else:
             from yara_manager import snapshot
-        compiled, digest = snapshot()
+        compiled, digest = snapshot(profile)
         return compiled, None, digest
     except Exception as error:
         return None, f"yara-python unavailable or rules invalid: {error}", None
@@ -276,7 +276,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     engines["pdfid"] = "ok" if pdfid_binary else "unavailable"
     format_signatures = load_format_signatures()
     engines["forensic_signatures"] = "ok" if format_signatures else "unavailable"
-    yara_rules, yara_issue, yara_digest = compile_yara_snapshot()
+    yara_rules, yara_issue, yara_digest = compile_yara_snapshot(profile)
     if yara_rules is not None:
         engines["yara"] = "ok"
     else:
