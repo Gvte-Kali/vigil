@@ -146,7 +146,7 @@ def profile_status():
 def _cache_directory(yara):
     """Private per-UID cache; never load compiled data from shared catalogue storage."""
     identity = hashlib.sha256(
-        ("checksum-v2-externals|" + str(ROOT) + "|" + str(yara.__version__) + "|" + sys.version +
+        ("checksum-v3-filetype|" + str(ROOT) + "|" + str(yara.__version__) + "|" + sys.version +
          "|" + sys.platform + "|" + os.uname().machine).encode()
     ).hexdigest()
     home = Path(pwd.getpwuid(os.geteuid()).pw_dir)
