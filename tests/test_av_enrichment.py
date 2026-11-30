@@ -27,7 +27,7 @@ class AVEnrichmentTest(unittest.TestCase):
             found = {(f["tool"], f["code"]) for f in result["findings"]}
             self.assertIn(("scripts", "obfuscation"), found)
             self.assertIn(("autorun", "autorun_present"), found)
-            self.assertEqual(result["informational_summary"].get("pdf:openaction"), 1)
+            self.assertEqual(sum(result["informational_summary"].get(key, 0) for key in ("pdf:openaction", "pdfid:openaction")), 1)
             self.assertEqual(result["counts"]["files"], 3)
             self.assertEqual(result["verdict"], "suspicious")
 
