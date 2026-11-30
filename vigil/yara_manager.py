@@ -32,33 +32,39 @@ def _custom():
         return ""
 
 
-def _compile(official, custom, profile='deep'):
-    import yara
-    sources = {"vigil": official}
-    if custom.strip():
-        sources["custom"] = custom
+def _sources(official, custom, profile):
     if __package__:
         from .yara_catalogue import sources as catalogue_sources
     else:
         from yara_catalogue import sources as catalogue_sources
-    sources.update(catalogue_sources(profile))
-    return yara.compile(sources=sources, includes=False)
+    result = {"vigil": official}
+    if custom.strip():
+        result["custom"] = custom
+    result.update(catalogue_sources(profile))
+    return result
+
+
+def _compile(official, custom, profile='deep'):
+    import yara
+    return yara.compile(sources=_sources(official, custom, profile), includes=False)
 
 
 def snapshot(profile='deep'):
-    """Return compiled rules and fingerprint of the exact source snapshot."""
-    official, custom = _read(OFFICIAL), _custom()
-    compiled = _compile(official, custom, profile)
+    """Fingerprint and compile the same immutable in-memory source snapshot."""
+    import yara
+    if profile not in {"standard", "deep"}:
+        raise ValueError("Invalid YARA profile")
+    sources = _sources(_read(OFFICIAL), _custom(), profile)
     digest = hashlib.sha256()
-    if __package__:
-        from .yara_catalogue import sources as catalogue_sources
-    else:
-        from yara_catalogue import sources as catalogue_sources
-    for source in (official, custom, *catalogue_sources(profile).values()):
-        data = source.encode("utf-8")
-        digest.update(len(data).to_bytes(8, "big"))
-        digest.update(data)
-    return compiled, digest.hexdigest()
+    for namespace, source in sorted(sources.items()):
+        for value in (namespace, source):
+            data = value.encode("utf-8")
+            digest.update(len(data).to_bytes(8, "big"))
+            digest.update(data)
+    fingerprint = digest.hexdigest()
+    # Compiled artifacts are intentionally not loaded from disk until the
+    # catalogue storage trust boundary has been hardened.
+    return yara.compile(sources=sources, includes=False), fingerprint
 
 
 def validate():
