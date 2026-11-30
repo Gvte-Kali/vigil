@@ -65,7 +65,7 @@ def yara_origin(namespace):
     return namespace_origin(namespace)
 
 
-def yara_qualification(match, kind="unknown"):
+def yara_qualification(match, kind="unknown", policy=None):
     """Return severity and an auditable reason; unknown origins fail closed."""
     namespace = str(match.namespace)
     name = str(match.rule).casefold()
@@ -74,6 +74,9 @@ def yara_qualification(match, kind="unknown"):
         return "suspicious", "analyst_or_native_rule"
     if origin["collection"] == "unknown":
         return "suspicious", "unknown_origin"
+    decision = (policy or {}).get((namespace, str(match.rule), kind))
+    if decision:
+        return "informational", "reviewed_source: " + decision
     if origin["collection"] == "community" and name in INFORMATIONAL_YARA:
         return "informational", "community_generic_indicator"
     if origin["collection"] == "community" and kind == "pdf" and name in {"vmware_detection", "qemu_detection", "vmdetect"}:
@@ -312,6 +315,16 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     yara_audit = Counter()
     skipped = Counter()
     counts = Counter()
+    if __package__:
+        from .yara_policy import load_policy
+    else:
+        from yara_policy import load_policy
+    policy_error = None
+    try:
+        qualification_policy = load_policy()
+    except (OSError, ValueError) as error:
+        qualification_policy = {}
+        policy_error = str(error)
     engines = {"scripts": "ok", "autorun": "ok", "pdf": "ok",
                "archive": "ok", "format": "ok", "yara": "unavailable",
                "office": "unavailable", "lnk": "unavailable"}
@@ -484,7 +497,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 try:
                     matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"])
                     for match in matches:
-                        severity, reason = yara_qualification(match, kind)
+                        severity, reason = yara_qualification(match, kind, qualification_policy)
                         origin = yara_origin(str(match.namespace))
                         audit_key = (str(match.namespace), str(match.rule), kind, severity)
                         if audit_key in yara_audit or len(yara_audit) < 10000:
@@ -534,6 +547,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                   "time_budget", "hash_budget", "signature_budget",
                   "archive_unreadable", "archive_too_large", "hash_errors", "signature_errors")
     coverage_issues = [f"{key}: {skipped[key]}" for key in issue_keys if skipped[key]]
+    if policy_error:
+        coverage_issues.append("YARA qualification policy rejected: " + policy_error)
     if yara_rules is None:
         coverage_issues.append(yara_issue or "YARA unavailable")
     if profile == "deep" and not denylist:
