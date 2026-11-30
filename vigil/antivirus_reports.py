@@ -38,6 +38,7 @@ def read_json(path):
 def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
     logs = sorted(path for path in run.glob("clamav_*.log") if path.is_file() and not path.is_symlink())
     issues = []
+    execution_ok = False
     empty_files = set()
     threats = scanned = completed = encrypted_alerts = 0
     for log in logs:
@@ -74,6 +75,7 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
     try:
         counts = [tuple(map(int, line.split())) for line in (run / "scan-coverage.tsv").read_text().splitlines()]
         expected = sum(total for total, _ in counts)
+        execution_ok = bool(logs) and completed == len(logs) == len(counts) and all(code in {0, 1} for _, code in counts)
         if len(counts) != len(logs) or any(code not in {0, 1} for _, code in counts):
             issues.append("Sortie ClamAV incomplète ou en erreur / Incomplete or failed ClamAV output.")
         unexplained = expected - scanned - len(empty_files)
@@ -141,7 +143,8 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
                else "clean")
     if not completed and triage and (triage.get("blocked_count") or triage.get("blacklisted_count")):
         verdict = "blocked"
-    return {"status": status, "verdict": verdict, "profile": profile, "coverage": coverage,
+    return {"execution_status": "complete" if execution_ok and not scan_status else "failed" if not completed else "partial",
+            "status": status, "verdict": verdict, "profile": profile, "coverage": coverage,
             "enrichment": enrichment, "findings": findings,
             "threats": threats if completed else None, "scanned": scanned,
             "expected": expected, "empty_files": len(empty_files), "encrypted_alerts": encrypted_alerts,
@@ -154,6 +157,7 @@ def publish_report(run, name, started, user, project, generator, scan_status, op
         raise ValueError("Invalid antivirus report directory")
     summary = scan_summary(run, scan_status, operation_status, requires_triage=requires_triage)
     name = report_name(name, started)
+    summary["report_name"] = name
     target = run / name
     metadata = {"name": name, "started": started, "status": summary["status"],
                 "verdict": summary["verdict"], "profile": summary["profile"],
