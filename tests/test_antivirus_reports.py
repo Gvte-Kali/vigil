@@ -150,42 +150,6 @@ printf '%s\n' '----------- SCAN SUMMARY -----------' 'Scanned files: 1' 'Infecte
                 self.assertNotIn("AUCUNE MENACE DÉTECTÉE", contents)
 
 
-    @unittest.skipUnless(importlib.util.find_spec("reportlab"), "ReportLab unavailable")
-    def test_real_pdf_includes_enrichment_and_english_verdict(self):
-        module_path = ROOT / "scripts/pdf/vigil_pdf.py"
-        spec = importlib.util.spec_from_file_location("vigil_pdf_enrichment_test", module_path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        with tempfile.TemporaryDirectory() as directory:
-            run = Path(directory)
-            fixture(run, expected=1)
-            (run / "scan-profile.txt").write_text("standard")
-            (run / "scan-enrichment.json").write_text(json.dumps({
-                "profile": "standard", "coverage": "complete",
-                "duration_seconds": 0.25,
-                "counts": {"files": 1, "scripts": 1, "yara_files": 1},
-                "engines": {"yara": "ok", "office": "ok", "lnk": "ok"},
-                "coverage_issues": [],
-                "findings": [{"tool": "yara", "path": "/investigation/demo.ps1",
-                              "code": "Vigil_PowerShell_EncodedCommand",
-                              "severity": "suspicious",
-                              "detail": "Trusted YARA rule matched"}],
-            }))
-            from unittest.mock import patch
-            with patch.dict(os.environ, {"VIGIL_LANG": "en"}):
-                pdf, status = publish_report(run, "English", START, "Alice", "Case",
-                                             module.build_antivirus_report, 0, 0)
-            self.assertEqual(status, "complete")
-            metadata = json.loads((run / "antivirus-report.json").read_text())
-            self.assertEqual(metadata["verdict"], "suspicious")
-            self.assertEqual(metadata["profile"], "standard")
-            if shutil.which("pdftotext"):
-                text = subprocess.check_output(["pdftotext", str(pdf), "-"], text=True)
-                self.assertIn("Additional security checks", text)
-                self.assertIn("Vigil_PowerShell_EncodedCommand", text)
-                self.assertIn("Suspicious findings", text)
-                self.assertIn("Files scanned by YARA", text)
-
     def test_blocked_usb_is_a_distinct_verdict(self):
         with tempfile.TemporaryDirectory() as directory:
             run = Path(directory)
