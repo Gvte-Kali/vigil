@@ -48,6 +48,14 @@ jobs:
           bash -n scripts/post-install/post_install_vigil.sh
           bash -n scripts/post-install/update-cli.sh
           bash -n scripts/post-install/uninstall.sh
+      - name: Verify safe installer and uninstaller entry points
+        run: |
+          bash scripts/post-install/post_install_vigil.sh --dry-run > /tmp/vigil-install-plan.txt
+          grep -Fq 'yara' /tmp/vigil-install-plan.txt
+          bash scripts/post-install/uninstall.sh --help > /tmp/vigil-uninstall-help.txt
+          grep -Fq -- '--purge-dependencies' /tmp/vigil-uninstall-help.txt
+          python scripts/post-install/install_native.py --profile complet --dry-run > /tmp/vigil-native-plan.txt
+          grep -Fq 'desktop,security' /tmp/vigil-native-plan.txt
       - name: Test antivirus enhancements and reporting
         run: |
           python -m unittest discover -s tests -p test_av_enrichment.py -v
