@@ -2,7 +2,8 @@
 # Optional Debian/Parrot antivirus tools; never remove existing system packages.
 # Sourced by the initial installer and by the site update command.
 vigil_antivirus_optional_packages() {
-    local site="${1:-/opt/vigil}" manifest="$site/data/apt-installed-by-vigil.txt"
+    local site="${1:-/opt/vigil}"
+    local manifest="$site/data/apt-installed-by-vigil.txt"
     local package result status=0 work
     local -a install_packages=()
     local -a wanted=(pdfid osslsigncode)
