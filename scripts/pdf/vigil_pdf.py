@@ -3047,6 +3047,18 @@ def build_antivirus_report(path, run, summary, started, user, project):
                             detail = re.sub(r" \[(?:vigil|custom)\]$", "", detail)
                             if origin.endswith(" [" + origin.split(":", 1)[0] + "]"):
                                 detail = origin.split(":", 1)[0]
+                    translations = {
+                        "Encrypted ZIP member; contents not inspected": "Archive ZIP chiffrée ; contenu non inspecté",
+                        "Potential automatic execution configuration": "Configuration d’exécution automatique potentielle",
+                        "Script interpreter referenced by shortcut": "Interpréteur de scripts référencé par le raccourci",
+                        "YARA reported a scan warning; some matches may be incomplete": "Avertissement YARA ; certaines correspondances peuvent être incomplètes",
+                    }
+                    if detail in translations:
+                        detail = tr(translations[detail], detail)
+                    elif detail.startswith("Static script indicator: "):
+                        detail = tr("Indicateur statique de script : ", "Static script indicator: ") + detail.split(": ", 1)[1]
+                    elif detail.startswith("Forensic magic signature: "):
+                        detail = tr("Signature de format forensique : ", "Forensic magic signature: ") + detail.split(": ", 1)[1]
                     label = ("[" + symbol + "] " + severities.get(severity, str(severity or "")) + " · " +
                              (str(record.get("tool", "")) + " · " if len(tools) != 1 else "") +
                              code + (" — " + detail if detail else ""))
@@ -3055,7 +3067,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
                     arrow.add(Line(2, 4, 10, 4, strokeColor=HexColor(ink)))
                     arrow.add(Polygon([7, 7, 11, 4, 7, 1], fillColor=HexColor(ink), strokeColor=HexColor(ink)))
                     row = len(rows)
-                    if index % 8 == 0:
+                    if index % 4 == 0:
                         group_start = row
                         rows.append([_ReportParagraph(esc(filename + (tr(" (suite)", " (continued)") if index else "")), path_style), ""])
                         commands.append(("SPAN", (0, row), (1, row)))
@@ -3063,7 +3075,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
                     rows.append([arrow, _ReportParagraph(esc(label), detail_style)])
                     commands.extend([("BACKGROUND", (0, row), (-1, row), HexColor(bg)),
                                      ("LINEBELOW", (0, row), (-1, row), 0.4, COLOR_BORDER)])
-                    if index % 8 == 7 or index == len(indicators) - 1:
+                    if index % 4 == 3 or index == len(indicators) - 1:
                         commands.append(("NOSPLIT", (0, group_start), (1, row)))
             block = Table(rows, colWidths=[8 * mm, 157 * mm], repeatRows=2,
                           splitByRow=1, splitInRow=0)
