@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "rules": [
+    {
+      "path": "standard/AsyncRAT.yar",
+      "repository": "reversinglabs/reversinglabs-yara-rules",
+      "revision": "e0a0be54aa1e11ccfd6854e4f19e9476f328fd84",
+      "source": "yara/backdoor/ByteCode.MSIL.Backdoor.AsyncRAT.yara",
+      "license": "MIT",
+      "review": "static review; corpus validation pending"
+    },
+    {
+      "path": "standard/WannaCry.yar",
+      "repository": "reversinglabs/reversinglabs-yara-rules",
+      "revision": "e0a0be54aa1e11ccfd6854e4f19e9476f328fd84",
+      "source": "yara/ransomware/Win32.Ransomware.WannaCry.yara",
+      "license": "MIT",
+      "review": "static review; corpus validation pending"
+    },
+    {
+      "path": "deep/LumarStealer.yar",
+      "repository": "reversinglabs/reversinglabs-yara-rules",
+      "revision": "e0a0be54aa1e11ccfd6854e4f19e9476f328fd84",
+      "source": "yara/infostealer/Win32.Infostealer.LumarStealer.yara",
+      "license": "MIT",
+      "review": "static review; corpus validation pending"
+    }
+  ]
+}
