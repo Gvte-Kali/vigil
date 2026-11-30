@@ -9,6 +9,7 @@ WARNING = "#E4BC72"
 VIOLET = "#B59AF0"
 SPACE = 8
 ICONS = {
+    "YARA catalogue": "database",
     "Dashboard": "home", "Configuration": "settings", "Entity": "folder", "System": "settings", "Current case": "folder", "Module catalogue": "database",
     "Quick actions": "play",
     "Evidence explorer": "folder-tree", "Evidence": "shield", "Analyses": "flask-conical",
