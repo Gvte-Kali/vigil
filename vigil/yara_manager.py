@@ -12,6 +12,11 @@ import tempfile
 import time
 import pwd
 
+if __package__:
+    from .yara_externals import DEFAULT_EXTERNALS
+else:
+    from yara_externals import DEFAULT_EXTERNALS
+
 ROOT = Path(__file__).resolve().parents[1]
 OFFICIAL = ROOT / "config/yara/vigil_triage.yar"
 CUSTOM = ROOT / "data/state/yara/custom.yar"
@@ -50,7 +55,7 @@ def _sources(official, custom, profile):
 
 def _compile(official, custom, profile='deep'):
     import yara
-    return yara.compile(sources=_deduplicate(_sources(official, custom, profile)), includes=False)
+    return yara.compile(sources=_deduplicate(_sources(official, custom, profile)), includes=False, externals=DEFAULT_EXTERNALS)
 
 
 def _deduplicate(sources):
@@ -141,7 +146,7 @@ def profile_status():
 def _cache_directory(yara):
     """Private per-UID cache; never load compiled data from shared catalogue storage."""
     identity = hashlib.sha256(
-        ("checksum-v1|" + str(ROOT) + "|" + str(yara.__version__) + "|" + sys.version +
+        ("checksum-v2-externals|" + str(ROOT) + "|" + str(yara.__version__) + "|" + sys.version +
          "|" + sys.platform + "|" + os.uname().machine).encode()
     ).hexdigest()
     home = Path(pwd.getpwuid(os.geteuid()).pw_dir)
@@ -154,11 +159,11 @@ def _cached_compile(yara, sources, fingerprint, profile, force=False):
         directory.mkdir(mode=0o700, exist_ok=True)
         fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError:
-        return yara.compile(sources=sources, includes=False)
+        return yara.compile(sources=sources, includes=False, externals=DEFAULT_EXTERNALS)
     try:
         info = os.fstat(fd)
         if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
-            return yara.compile(sources=sources, includes=False)
+            return yara.compile(sources=sources, includes=False, externals=DEFAULT_EXTERNALS)
         # Anchor operations to the verified directory descriptor.
         base = Path("/proc/self/fd") / str(fd)
         name = profile + "-" + fingerprint + ".yarc"
@@ -173,7 +178,7 @@ def _cached_compile(yara, sources, fingerprint, profile, force=False):
                     return yara.load(file=io.BytesIO(_verified_cache_bytes(stream)))
         except (OSError, yara.Error, ValueError):
             pass
-        compiled = yara.compile(sources=sources, includes=False)
+        compiled = yara.compile(sources=sources, includes=False, externals=DEFAULT_EXTERNALS)
         temporary = None
         try:
             tmpfd, temporary = tempfile.mkstemp(dir=base, prefix=".compiled-")
