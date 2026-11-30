@@ -336,6 +336,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             emit("format", path, "mismatch", "suspicious", "PDF extension does not match file signature")
         if kind == "pe" and suffix not in EXECUTABLE_SUFFIXES:
             emit("format", path, "hidden_pe", "suspicious", "PE executable with misleading extension")
+        if kind == "zip" and suffix not in ARCHIVE_SUFFIXES | {".jar", ".apk", ".odt", ".ods", ".epub", ".whl"}:
+            emit("format", path, "hidden_zip", "suspicious", "ZIP container with unexpected extension")
         if path.name.casefold() == "autorun.inf" or suffix in {".desktop", ".service"}:
             emit("autorun", path, "autorun_present", "suspicious", "Potential automatic execution configuration")
         if suffix in SCRIPT_SUFFIXES:
@@ -403,8 +405,9 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                         emit("lnkparse3", path, "launcher", "suspicious", "Script interpreter referenced by shortcut")
                 except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
                     skipped["lnk_errors"] += 1
-        yara_target = profile == "deep" or suffix in (
-            SCRIPT_SUFFIXES | OFFICE_SUFFIXES | PDF_SUFFIXES | LNK_SUFFIXES | EXECUTABLE_SUFFIXES)
+        yara_target = (profile == "deep" or kind in {"pe", "elf", "pdf", "ole"}
+                       or suffix in (SCRIPT_SUFFIXES | OFFICE_SUFFIXES | PDF_SUFFIXES
+                                     | LNK_SUFFIXES | EXECUTABLE_SUFFIXES))
         if yara_rules and yara_target:
             if metadata.st_size > settings["yara_size"] or tasks["yara"] >= settings["yara_max"]:
                 skipped["yara_budget"] += 1
