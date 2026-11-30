@@ -47,6 +47,50 @@ vigil_install_desktop_shortcut
 
 La GUI et la TUI ouvrent un terminal indépendant de bilan à la fermeture normale ; vérifiez la restitution USB et les montages résiduels avant de retirer les supports.
 
+## Dépendances antivirus et mise à jour d'un poste existant
+
+Le post-install et `scripts/post-install/update-cli.sh` installent automatiquement
+les moteurs complémentaires :
+
+- **APT** : `yara` (liste principale), puis `pdfid` et `osslsigncode` uniquement
+  s'ils existent dans les dépôts configurés. L'installation optionnelle commence
+  par une simulation APT et refuse toute transaction nécessitant une suppression.
+- **Environnement Python isolé** `/opt/vigil/.venv` :
+  `yara-python`, `oletools` et `LnkParse3`. Aucun `sudo pip` n'est utilisé.
+- Si un paquet facultatif est absent ou son installation échoue, Vigil conserve
+  le fonctionnement existant et **signale la couverture antivirus incomplète**.
+
+Pour une installation déjà présente, inutile de réinstaller tout Vigil :
+
+```bash
+cd /opt/vigil
+git pull --ff-only
+bash scripts/post-install/update-cli.sh
+/opt/vigil/.venv/bin/python vigil/av_enrichment.py --doctor
+vigil doctor
+```
+
+`--doctor` indique si ClamAV, les règles YARA, oletools, LnkParse3,
+PDFiD, osslsigncode et les signatures locales sont disponibles.
+Les outils facultatifs absents apparaissent explicitement.
+Pour un environnement de développement local sans installation système,
+`install_native.py --profile forensic` et `--profile complet` installent
+aussi les trois dépendances Python de sécurité.
+
+### Désinstallation et paquets préexistants
+
+**La suppression des dépendances est désactivée par défaut.** Le manifeste
+`data/apt-installed-by-vigil.txt` est complété par chaque installation APT
+optionnelle avec uniquement les paquets nouvellement installés.
+La commande `--purge-dependencies` simule la suppression, refuse tout paquet
+imprévu et emploie `--no-auto-remove`. Elle ne retire pas volontairement les
+paquets préexistants, mais **reste à valider sur une VM dédiée**.
+
+`--keep-data` conserve le site et son `.venv` dans une archive de sauvegarde ;
+`--purge` supprime cette archive après confirmation explicite.
+Avant toute suppression, fermer la GUI/TUI, terminer la restitution USB,
+sauvegarder les données, puis examiner `--dry-run`.
+
 ## Désinstaller
 
 Fermez Vigil, sauvegardez les affaires et démontez les supports. Examinez le plan :
