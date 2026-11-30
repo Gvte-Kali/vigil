@@ -512,6 +512,7 @@ class Workspace(QMainWindow):
                                        "Catalogue de modules", "Module catalogue")
         from .qt_yara_catalogue import CatalogueWorker
         from . import yara_catalogue
+        from .yara_manager import profile_status
         yara_page = self.workspace_tab(self.configuration_tabs, self.configuration_pages,
                                        "Catalogue YARA", "YARA catalogue")
         notice = QLabel()
@@ -559,9 +560,31 @@ class Workspace(QMainWindow):
         cache_label = QLabel()
         cache_label.setWordWrap(True)
         self.bind(cache_label.setText, "Bases YARA : état non vérifié", "YARA bases: status not checked")
-        auto_compile = QCheckBox()
-        self.bind(auto_compile.setText, "Compilation automatique", "Automatic compilation")
-        auto_compile.setChecked(True)
+        auto_compile = QComboBox()
+        auto_compile.addItems(["", ""])
+        self.bind(lambda _: auto_compile.setItemText(0, self.tr_pair("Compilation automatique : activée", "Automatic compilation: enabled")), "", "")
+        self.bind(lambda _: auto_compile.setItemText(1, self.tr_pair("Compilation automatique : désactivée", "Automatic compilation: disabled")), "", "")
+        settings = QSettings()
+        auto_compile.setCurrentIndex(0 if settings.value("yara/auto_compile", True, type=bool) else 1)
+        auto_compile.currentIndexChanged.connect(lambda index: settings.setValue("yara/auto_compile", index == 0))
+
+        def refresh_cache_status():
+            try:
+                states = profile_status()
+                labels = {"ready": ("À jour", "Ready"), "missing": ("Absent", "Missing"),
+                          "stale": ("À recompiler", "Stale"), "unsafe": ("Non sécurisé", "Unsafe"),
+                          "invalid": ("Invalide", "Invalid")}
+                lines = []
+                for key, row in states.items():
+                    name = "Standard" if key == "standard" else self.tr_pair("Approfondi", "Deep")
+                    label = self.tr_pair(*labels[row["state"]])
+                    if row["rules"] is not None:
+                        label += f" — {row['rules']} " + self.tr_pair("signatures", "rules")
+                    lines.append(f"{name}: {label}")
+                cache_label.setText("\n".join(lines))
+            except Exception as error:
+                cache_label.setText(self.tr_pair("Vérification impossible", "Verification failed"))
+                details.appendPlainText(str(error))
 
         def selected_key():
             item = table.item(table.currentRow(), 0)
@@ -606,7 +629,7 @@ class Workspace(QMainWindow):
             console.show()
             console.raise_()
             cache_label.setText(self.tr_pair("Bases YARA : opération en cours", "YARA bases: working"))
-            self.yara_worker.start_once(key, remove, rebuild, auto_compile.isChecked())
+            self.yara_worker.start_once(key, remove, rebuild, auto_compile.currentIndex() == 0)
             update_buttons()
 
         def finished_yara(result):
@@ -627,7 +650,6 @@ class Workspace(QMainWindow):
         self.button(actions, "Console", "Console", console.show)
         actions.addStretch(1)
         yara_page.addWidget(status_label)
-        yara_page.addWidget(table, 1)
         yara_page.addWidget(cache_label)
         cache_actions = QHBoxLayout()
         yara_page.addLayout(cache_actions)
@@ -635,12 +657,15 @@ class Workspace(QMainWindow):
         rebuild_button = self.button(cache_actions, "Recompiler les bases", "Rebuild bases",
                                      lambda: start_yara(rebuild=True))
         cache_actions.addStretch(1)
+        yara_page.addWidget(table, 1)
         self.yara_worker.cache_text.connect(cache_label.setText)
         table.itemSelectionChanged.connect(update_buttons)
         self.yara_worker.log_text.connect(details.appendPlainText)
         self.yara_worker.finished_text.connect(finished_yara)
         self.yara_worker.finished.connect(refresh_yara)
+        self.yara_worker.finished.connect(refresh_cache_status)
         refresh_yara()
+        QTimer.singleShot(0, refresh_cache_status)
         catalogue_actions = QHBoxLayout()
         catalogue.addLayout(catalogue_actions)
         self.catalogue_filter = QLineEdit()
