@@ -46,7 +46,21 @@ def _sources(official, custom, profile):
 
 def _compile(official, custom, profile='deep'):
     import yara
-    return yara.compile(sources=_sources(official, custom, profile), includes=False)
+    return yara.compile(sources=_deduplicate(_sources(official, custom, profile)), includes=False)
+
+
+def _deduplicate(sources):
+    """Deduplicate identical external source files, preserving native/custom rules."""
+    result = {}
+    seen = set()
+    for namespace, source in sorted(sources.items()):
+        if namespace not in {"vigil", "custom"}:
+            digest = hashlib.sha256(source.encode("utf-8")).digest()
+            if digest in seen:
+                continue
+            seen.add(digest)
+        result[namespace] = source
+    return result
 
 
 def snapshot(profile='deep'):
@@ -54,7 +68,7 @@ def snapshot(profile='deep'):
     import yara
     if profile not in {"standard", "deep"}:
         raise ValueError("Invalid YARA profile")
-    sources = _sources(_read(OFFICIAL), _custom(), profile)
+    sources = _deduplicate(_sources(_read(OFFICIAL), _custom(), profile))
     digest = hashlib.sha256()
     for namespace, source in sorted(sources.items()):
         for value in (namespace, source):
