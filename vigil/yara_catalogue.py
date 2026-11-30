@@ -1,0 +1,102 @@
+"""Download and validate analyst-selected YARA collections."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import fcntl
+
+ROOT = Path(__file__).resolve().parents[1]
+STORE = ROOT / "data/state/yara/catalogue"
+SOURCES = {
+    "reversinglabs": ("reversinglabs/reversinglabs-yara-rules", "standard"),
+    "signature-base": ("Neo23x0/signature-base", "deep"),
+    "elastic": ("elastic/protections-artifacts", "deep"),
+    "jpcert": ("JPCERTCC/jpcert-yara", "standard"),
+    "volexity": ("volexity/threat-intel", "standard"),
+    "community": ("Yara-Rules/rules", "deep"),
+    "bart-blaze": ("bartblaze/Yara-rules", "deep"),
+    "atr": ("advanced-threat-research/Yara-Rules", "deep"),
+    "mandiant": ("mandiant/red_team_tool_countermeasures", "deep"),
+}
+
+def status():
+    result = {}
+    for key in SOURCES:
+        try:
+            result[key] = json.loads((STORE / (key + ".json")).read_text())
+        except (OSError, ValueError):
+            result[key] = {}
+    return result
+
+def sources(profile):
+    result = {}
+    for key, meta in status().items():
+        if not meta or (profile == "standard" and SOURCES[key][1] != "standard"):
+            continue
+        for name, source in meta["sources"].items():
+            result[key.replace("-", "_") + "_" + name] = source
+    return result
+
+def install(key):
+    import yara
+    repo, profile = SOURCES[key]
+    STORE.mkdir(parents=True, exist_ok=True, mode=0o750)
+    with (STORE / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+            subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=never", "clone", "--depth", "1", "--", "https://github.com/" + repo + ".git", str(root)], env=env, check=True, timeout=300, capture_output=True)
+            revision = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=env, timeout=15, text=True).strip()
+            accepted, rejected, seen = {}, [], set()
+            total = 0
+            for path in sorted(root.rglob("*")):
+                if path.is_symlink() or not path.is_file() or path.suffix.lower() not in {".yar", ".yara"}:
+                    continue
+                try:
+                    if path.stat().st_size > 2 * 1024 * 1024:
+                        raise ValueError("file too large")
+                    source = path.read_text(encoding="utf-8")
+                    digest = hashlib.sha256(source.encode()).hexdigest()
+                    if digest in seen:
+                        continue
+                    yara.compile(source=source, includes=False)
+                    total += len(source.encode())
+                    if total > 64 * 1024 * 1024:
+                        raise RuntimeError("collection exceeds size limit")
+                    seen.add(digest)
+                    accepted[digest] = source
+                except (ValueError, UnicodeError, yara.Error) as error:
+                    rejected.append([str(path.relative_to(root)), str(error)])
+            if not accepted:
+                raise ValueError("No compatible YARA files")
+            yara.compile(sources=accepted, includes=False)
+            licenses = {p.name: p.read_text(errors="replace") for p in root.iterdir()
+                        if p.is_file() and not p.is_symlink() and p.name.lower().startswith(("license", "copying")) and p.stat().st_size < 262144}
+            meta = {"repo": repo, "revision": revision, "profile": profile, "sources": accepted,
+                    "rejected": rejected, "licenses": licenses}
+            fd, name = tempfile.mkstemp(dir=STORE)
+            try:
+                with os.fdopen(fd, "w") as stream:
+                    json.dump(meta, stream)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(name, STORE / (key + ".json"))
+            finally:
+                if os.path.exists(name):
+                    os.unlink(name)
+            return len(accepted), len(rejected)
+
+def describe():
+    return "\n".join(f"{key}: {len(meta.get('sources', {}))} files / {len(meta.get('rejected', []))} rejected" if meta else f"{key}: —" for key, meta in status().items())
+
+def install_all():
+    results = []
+    for key in SOURCES:
+        try:
+            results.append(f"{key}: {install(key)}")
+        except Exception as error:
+            results.append(f"{key}: {error}")
+    return "\n".join(results)
