@@ -2288,6 +2288,16 @@ class Workspace(QMainWindow):
                         "Quick scan requires an unmounted /investigation zone.",
                         "\n".join(f"{source} → {target}" for target, source, *_ in existing))
             return
+        profile_label, accepted = QInputDialog.getItem(
+            self, "Vigil",
+            self.tr_pair("Profil antivirus :", "Antivirus profile:"),
+            [self.tr_pair("Standard (macros, PDF, LNK, YARA ciblé)",
+                          "Standard (macros, PDF, LNK, targeted YARA)"),
+             self.tr_pair("Approfondi (contrôles supplémentaires)",
+                          "Deep (additional checks)")], 0, False)
+        if not accepted:
+            return
+        profile = "deep" if profile_label.startswith(self.tr_pair("Approfondi", "Deep")) else "standard"
         response = QMessageBox.question(
             self, "Vigil",
             self.tr_pair("Lancer le parcours montage, scan et démontage dans l’affaire Scan antivirus ?",
@@ -2301,10 +2311,10 @@ class Workspace(QMainWindow):
         try:
             with storage.database(self.database_path) as connection:
                 case_id = storage.antivirus_case(connection, operator)
-                storage.audit(connection, operator, case_id, "antivirus.request", {"run_id": run_id})
+                storage.audit(connection, operator, case_id, "antivirus.request", {"run_id": run_id, "profile": profile})
             self.refresh_cases()
             self.launch_external(legacy_mount_command(
-                "scan", self.database_path, case_id, "Scan antivirus", operator, run_id=run_id,
+                "scan", self.database_path, case_id, "Scan antivirus", operator, run_id=run_id, profile=profile,
             ), "antivirus", case_id=case_id, device_mode="operation")
         except (OSError, ValueError, sqlite3.Error) as error:
             self.fail(error)
