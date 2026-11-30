@@ -262,10 +262,10 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     if profile == "deep":
         engines.update({"entropy": "ok", "reputation": "not_configured", "signatures": "unavailable"})
     pdfid_binary = shutil.which("pdfid") or shutil.which("pdfid.py")
-    if not pdfid_binary and importlib.util.find_spec("pdfid"):
-        pdfid_binary = str(Path(sys.executable).parent / "pdfid")
-        if not Path(pdfid_binary).is_file():
-            pdfid_binary = None
+    if not pdfid_binary:
+        venv_pdfid = Path(sys.executable).parent / "pdfid"
+        if venv_pdfid.is_file():
+            pdfid_binary = str(venv_pdfid)
     engines["pdfid"] = "ok" if pdfid_binary else "unavailable"
     format_signatures = load_format_signatures()
     engines["forensic_signatures"] = "ok" if format_signatures else "unavailable"
