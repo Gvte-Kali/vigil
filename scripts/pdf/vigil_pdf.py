@@ -2205,7 +2205,7 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
     raw_alerts = total_infected
     encrypted = [entry for entry in all_infected if entry["signature"].startswith("Heuristics.Encrypted.")]
     all_infected = [entry for entry in all_infected if not entry["signature"].startswith("Heuristics.Encrypted.")]
-    total_infected = max(0, raw_alerts - len({(entry["target"], entry["path"]) for entry in encrypted}))
+    total_infected = max(0, raw_alerts - len({(entry["target"], entry["path"]) for entry in encrypted} - {(entry["target"], entry["path"]) for entry in all_infected}))
     is_clean = total_infected == 0
     multi = len(summaries) > 1
 
@@ -2338,7 +2338,7 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
         story.append(t)
 
     if all_infected:
-        story.append(PageBreak())
+        story.append(Spacer(1, 12))
         story.append(Paragraph("Détail des menaces détectées",
                                styles["SectionTitle"]))
         story.append(Paragraph(
@@ -2928,7 +2928,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
             story.append(Paragraph(tr("Ces correspondances ne modifient pas le verdict. Le détail technique reste dans le JSON.",
                                        "These matches do not affect the verdict. Technical details remain in JSON."), styles["StatusDesc"]))
             story.append(av_detail_table([tr("Indicateur", "Indicator"), tr("Occurrences", "Occurrences")],
-                                         [(key, str(value)) for key, value in sorted(informational.items(), key=lambda item: (-item[1], item[0]))],
+                                         [(key, str(value)) for key, value in sorted(informational.items(), key=lambda item: (-item[1], item[0]))[:10]] + ([(tr("Autres indicateurs (détail JSON)", "Other indicators (JSON detail)"), str(sum(value for _, value in sorted(informational.items(), key=lambda item: (-item[1], item[0]))[10:])))] if len(informational) > 10 else []),
                                          [135, 30], styles))
         findings = [r for r in summary.get("findings", []) if isinstance(r, dict)]
         groups = [
