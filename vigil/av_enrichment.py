@@ -123,14 +123,27 @@ def read_head(path: Path, limit: int = READ_LIMIT) -> bytes:
 def inventory(roots: list[Path], limit: int):
     """Single filesystem traversal, no symlinks or nested filesystems."""
     count = 0
+    directory_errors = []
+    def walk_error(error):
+        directory_errors.append(Path(error.filename or "<unknown>"))
     for root in roots:
         expected = root.lstat()
         if not stat.S_ISDIR(expected.st_mode) or root.is_symlink():
             raise ValueError(f"unsafe scan directory: {root}")
-        for current, dirs, names in os.walk(root, topdown=True, followlinks=False):
-            dirs[:] = [name for name in sorted(dirs)
-                       if not (Path(current) / name).is_symlink()
-                       and (Path(current) / name).lstat().st_dev == expected.st_dev]
+        for current, dirs, names in os.walk(root, topdown=True, followlinks=False,
+                                            onerror=walk_error):
+            safe_dirs = []
+            for name in sorted(dirs):
+                child = Path(current) / name
+                try:
+                    info = child.lstat()
+                    if stat.S_ISDIR(info.st_mode) and info.st_dev == expected.st_dev:
+                        safe_dirs.append(name)
+                    elif not stat.S_ISLNK(info.st_mode):
+                        directory_errors.append(child)
+                except OSError:
+                    directory_errors.append(child)
+            dirs[:] = safe_dirs
             for name in sorted(names):
                 path = Path(current) / name
                 try:
@@ -145,6 +158,8 @@ def inventory(roots: list[Path], limit: int):
                     yield path, "limit"
                     return
                 yield path, metadata
+    for failed in directory_errors:
+        yield failed, None
 
 
 def digest(path: Path, limit: int = 128 << 20) -> str | None:
