@@ -30,7 +30,7 @@ jobs:
           python-version: "3.13"
       - name: Install test dependencies and antivirus analyzers
         run: |
-          python -m pip install pydantic PyYAML typer textual Pillow reportlab yara-python oletools LnkParse3
+          python -m pip install -e ".[security]" reportlab
       - name: Check Python syntax
         run: |
           python -m py_compile vigil/av_enrichment.py vigil/antivirus_reports.py vigil/quick_actions.py vigil/tui.py vigil/desktop.py scripts/pdf/vigil_pdf.py
