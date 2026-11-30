@@ -18,7 +18,7 @@ class AVEnrichmentTest(unittest.TestCase):
             (root / "start.ps1").write_text("powershell -EncodedCommand ZgA=", encoding="utf-8")
             (root / "autorun.inf").write_text("[autorun]\nopen=setup.exe", encoding="utf-8")
             (root / "sample.pdf").write_bytes(b"%PDF-1.6\n1 0 obj\n<< /OpenAction 2 0 R >>\n")
-            with patch.object(av_enrichment, "compile_yara", return_value=(object(), None)):
+            with patch.object(av_enrichment, "compile_yara_snapshot", return_value=(object(), None, "test")):
                 with patch.object(av_enrichment, "PROFILE_CONFIG", {
                     "standard": {**av_enrichment.PROFILE_CONFIG["standard"], "yara_max": 0},
                     "deep": av_enrichment.PROFILE_CONFIG["deep"],
@@ -27,7 +27,7 @@ class AVEnrichmentTest(unittest.TestCase):
             found = {(f["tool"], f["code"]) for f in result["findings"]}
             self.assertIn(("scripts", "obfuscation"), found)
             self.assertIn(("autorun", "autorun_present"), found)
-            self.assertIn(("pdf", "openaction"), found)
+            self.assertEqual(result["informational_summary"].get("pdf:openaction"), 1)
             self.assertEqual(result["counts"]["files"], 3)
             self.assertEqual(result["verdict"], "suspicious")
 
@@ -66,14 +66,15 @@ class AVEnrichmentTest(unittest.TestCase):
             standard = av_enrichment.run_scan([root], "standard")
             deep = av_enrichment.run_scan([root], "deep")
             self.assertFalse(any(f["tool"] == "entropy" for f in standard["findings"]))
-            self.assertTrue(any(f["tool"] == "entropy" for f in deep["findings"]))
+            self.assertEqual(deep["informational_summary"].get("entropy:high_entropy"), 1)
+            self.assertFalse(any(f["tool"] == "entropy" for f in deep["findings"]))
 
     def test_unavailable_optional_yara_is_coverage_issue(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "sample.txt").write_text("safe")
-            with patch.object(av_enrichment, "compile_yara",
-                              return_value=(None, "yara-python unavailable")):
+            with patch.object(av_enrichment, "compile_yara_snapshot",
+                              return_value=(None, "yara-python unavailable", None)):
                 result = av_enrichment.run_scan([root], "standard")
             self.assertEqual(result["coverage"], "partial")
             self.assertIn("yara-python unavailable", result["coverage_issues"])
@@ -104,7 +105,7 @@ class AVEnrichmentTest(unittest.TestCase):
                 with patch.object(av_enrichment.shutil, "which", side_effect=executable):
                     result = av_enrichment.run_scan([root], "standard")
             self.assertEqual(result["engines"]["pdfid"], "ok")
-            self.assertTrue(any(f["tool"] == "pdfid" for f in result["findings"]))
+            self.assertEqual(result["informational_summary"].get("pdfid:openaction"), 1)
             pdfid.assert_called_once()
 
     def test_cli_writes_an_atomic_json_record(self):
