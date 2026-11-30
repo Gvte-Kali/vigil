@@ -8,6 +8,8 @@ from pathlib import Path
 import stat
 import sys
 import tempfile
+import time
+import pwd
 
 ROOT = Path(__file__).resolve().parents[1]
 OFFICIAL = ROOT / "config/yara/vigil_triage.yar"
@@ -64,7 +66,7 @@ def _deduplicate(sources):
     return result
 
 
-def snapshot(profile='deep'):
+def snapshot(profile='deep', force=False):
     """Fingerprint and compile the same immutable in-memory source snapshot."""
     import yara
     if profile not in {"standard", "deep"}:
@@ -77,16 +79,21 @@ def snapshot(profile='deep'):
             digest.update(len(data).to_bytes(8, "big"))
             digest.update(data)
     fingerprint = digest.hexdigest()
-    return _cached_compile(yara, sources, fingerprint, profile), fingerprint
+    return _cached_compile(yara, sources, fingerprint, profile, force=force), fingerprint
 
 
-def _cached_compile(yara, sources, fingerprint, profile):
+def _cache_directory(yara):
     """Private per-UID cache; never load compiled data from shared catalogue storage."""
     identity = hashlib.sha256(
         (str(ROOT) + "|" + str(yara.__version__) + "|" + sys.version +
          "|" + sys.platform + "|" + os.uname().machine).encode()
     ).hexdigest()
-    directory = Path("/tmp") / ("vigil-yara-" + str(os.geteuid()) + "-" + identity)
+    home = Path(pwd.getpwuid(os.geteuid()).pw_dir)
+    return home / (".vigil-yara-" + identity)
+
+
+def _cached_compile(yara, sources, fingerprint, profile, force=False):
+    directory = _cache_directory(yara)
     try:
         directory.mkdir(mode=0o700, exist_ok=True)
         fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -100,6 +107,8 @@ def _cached_compile(yara, sources, fingerprint, profile):
         base = Path("/proc/self/fd") / str(fd)
         name = profile + "-" + fingerprint + ".yarc"
         try:
+            if force:
+                raise FileNotFoundError("forced rebuild")
             cached = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
             with os.fdopen(cached, "rb") as stream:
                 info = os.fstat(stream.fileno())
@@ -137,6 +146,23 @@ def _cached_compile(yara, sources, fingerprint, profile):
         return compiled
     finally:
         os.close(fd)
+
+
+def prepare_profiles(log=print, force=False):
+    """Warm both profiles once after a catalogue operation."""
+    result = {}
+    for profile in ("standard", "deep"):
+        log(f"{profile}: preparing YARA cache")
+        start = time.monotonic()
+        compiled, fingerprint = snapshot(profile, force=force)
+        try:
+            count = sum(1 for _ in compiled)
+        except TypeError:
+            count = None
+        result[profile] = {"sha256": fingerprint, "rules": count,
+                           "seconds": round(time.monotonic() - start, 2)}
+        log(f"{profile}: {result[profile]}")
+    return result
 
 
 def validate():
