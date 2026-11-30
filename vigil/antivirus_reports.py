@@ -139,7 +139,7 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
                else "incomplete" if status != "complete" or coverage != "complete"
                     or any(item.get("severity") == "uninspected" for item in findings)
                else "clean")
-    if not completed and triage and (triage.get("block_fail_count") or triage.get("denylist_blocked_count")):
+    if not completed and triage and (triage.get("blocked_count") or triage.get("blacklisted_count")):
         verdict = "blocked"
     return {"status": status, "verdict": verdict, "profile": profile, "coverage": coverage,
             "enrichment": enrichment, "findings": findings,
