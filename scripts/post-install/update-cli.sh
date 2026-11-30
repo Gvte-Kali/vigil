@@ -11,3 +11,6 @@ fi
 printf '%s\n'     'FR — sudo met à jour les lanceurs système de Vigil. Les données d’enquête restent en place.'     'EN — sudo updates the Vigil system launchers. Investigation data stays in place.'
 vigil_install_cli /opt/vigil /usr/local/bin /usr/bin /usr/share/applications/vigil.desktop
 vigil_prepare_freshclam /opt/vigil/data/state/clamav
+printf '%s\n' 'Vigil: moteurs antivirus / Antivirus engines:'
+/opt/vigil/.venv/bin/python -m pip show yara-python oletools LnkParse3 pdfid 2>/dev/null |
+    awk '/^(Name|Version):/ { print }' || true
