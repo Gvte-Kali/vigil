@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -20,6 +21,19 @@ SOURCES = {
     "atr": ("advanced-threat-research/Yara-Rules", "deep"),
     "mandiant": ("mandiant/red_team_tool_countermeasures", "deep"),
 }
+
+def namespace_origin(namespace):
+    """Decode the exact collection and source digest used by the compiler."""
+    if namespace in {"vigil", "custom"}:
+        return {"collection": namespace, "source_sha256": None}
+    for key in SOURCES:
+        prefix = key.replace("-", "_") + "_"
+        if namespace.startswith(prefix):
+            digest = namespace[len(prefix):]
+            if re.fullmatch(r"[0-9a-f]{64}", digest):
+                return {"collection": key, "source_sha256": digest}
+    return {"collection": "unknown", "source_sha256": None}
+
 
 def status():
     result = {}
@@ -53,6 +67,7 @@ def install(key, log=print):
             log(f"{key}: download complete; validating sources")
             revision = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=env, timeout=15, text=True).strip()
             accepted, rejected, seen = {}, [], set()
+            source_paths = {}
             total = 0
             for path in sorted(root.rglob("*")):
                 if path.is_symlink() or not path.is_file() or path.suffix.lower() not in {".yar", ".yara"}:
@@ -70,6 +85,7 @@ def install(key, log=print):
                         raise RuntimeError("collection exceeds size limit")
                     seen.add(digest)
                     accepted[digest] = source
+                    source_paths[digest] = str(path.relative_to(root))
                 except (ValueError, UnicodeError, yara.Error) as error:
                     rejected.append([str(path.relative_to(root)), str(error)])
                     log(f"{key}: rejected {path.relative_to(root)}: {error}")
@@ -79,7 +95,7 @@ def install(key, log=print):
             licenses = {p.name: p.read_text(errors="replace") for p in root.iterdir()
                         if p.is_file() and not p.is_symlink() and p.name.lower().startswith(("license", "copying")) and p.stat().st_size < 262144}
             meta = {"repo": repo, "revision": revision, "profile": profile, "sources": accepted,
-                    "rejected": rejected, "licenses": licenses}
+                    "rejected": rejected, "licenses": licenses, "source_paths": source_paths}
             fd, name = tempfile.mkstemp(dir=STORE)
             try:
                 with os.fdopen(fd, "w") as stream:
