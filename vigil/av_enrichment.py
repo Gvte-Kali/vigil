@@ -65,7 +65,7 @@ def yara_origin(namespace):
     return namespace_origin(namespace)
 
 
-def yara_qualification(match, kind="unknown", policy=None):
+def yara_qualification(match, kind="unknown", policy=None, pdf_features=None):
     """Return severity and an auditable reason; unknown origins fail closed."""
     namespace = str(match.namespace)
     name = str(match.rule).casefold()
@@ -74,6 +74,15 @@ def yara_qualification(match, kind="unknown", policy=None):
         return "suspicious", "analyst_or_native_rule"
     if origin["collection"] == "unknown":
         return "suspicious", "unknown_origin"
+    # Reviewed upstream deprecated/Android/Android_Metasploit.yar.
+    # Only generic textual hits in a PDF with no PDFiD active-feature hits.
+    if (namespace == "community_254d1b0de30b47e2e0f246bfc9c8ea0fa1fbb4e2b07523643df6f3434964926f"
+            and str(match.rule) == "android_meterpreter" and kind == "pdf"
+            and pdf_features == []):
+        identifiers = {getattr(item, "identifier", None) if not isinstance(item, tuple)
+                       else item[1] for item in getattr(match, "strings", ())}
+        if identifiers and identifiers <= {"$stopEval", "$stopBase64"}:
+            return "informational", "reviewed_android_generic_text_in_pdf"
     decision = (policy or {}).get((namespace, str(match.rule), kind))
     if decision:
         return "informational", "reviewed_source: " + decision
@@ -401,6 +410,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             skipped["unreadable_files"] += 1
             continue
         kind = identify(path, header)
+        parsed_pdf = None
         if format_signatures:
             matched = [name for name, signature, offset in format_signatures
                        if (header.find(signature) >= 0 and header.find(signature) <= max(0, offset))]
@@ -497,7 +507,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 try:
                     matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"])
                     for match in matches:
-                        severity, reason = yara_qualification(match, kind, qualification_policy)
+                        severity, reason = yara_qualification(match, kind, qualification_policy, parsed_pdf)
                         origin = yara_origin(str(match.namespace))
                         audit_key = (str(match.namespace), str(match.rule), kind, severity)
                         if audit_key in yara_audit or len(yara_audit) < 10000:
