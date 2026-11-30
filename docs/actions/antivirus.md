@@ -3,7 +3,6 @@ layout: default
 parent: Analyse
 title: Antivirus
 nav_order: 265
-grand_parent: Actions
 grand_parent: Français
 ---
 
@@ -51,3 +50,64 @@ ci-dessus. Sans `--user`, il choisit un utilisateur configuré selon le contexte
 interactif ou actif. Cette variante n’a pas de bouton dédié dans l’accueil.
 
 Mettre les [signatures à jour](../configuration/clamav.md) avant un scan.
+
+
+## Deux profils : Standard et Approfondi
+
+Le bouton **Scan antivirus** dans la GUI et la TUI propose exactement deux profils.
+Le script de scan complet peut aussi être lancé avec `--profile standard` (par défaut)
+ou `--profile deep` (approfondi). Les contrôles statiques sont exécutés **avant le
+démontage**, sans lancer les fichiers du périphérique et sans exiger root.
+
+| Contrôle | Standard | Approfondi |
+|---|:---:|:---:|
+| ClamAV et triage HID | ✓ | ✓ |
+| YARA ciblé (règles locales compilées une fois) | ✓ | ✓ |
+| Scripts et autorun suspects | ✓ | ✓ |
+| Macro Office via oletools | ✓ | ✓ |
+| PDFiD (si installé) et indicateurs PDF intégrés | ✓ | ✓ |
+| Raccourcis LNK via LnkParse3 | ✓ | ✓ |
+| Archives ZIP chiffrées, fichiers cachés, exécutables | ✓ | ✓ |
+| Signatures magiques de l'audit de formats Vigil | ✓ | ✓ |
+| YARA élargi à tous les fichiers éligibles | — | ✓ |
+| Entropie ciblée | — | ✓ |
+| Réputation SHA-256 locale | — | ✓ |
+| Signature Authenticode avec osslsigncode (si installé) | — | ✓ |
+
+Les dépendances Python de sécurité (`yara-python`, `oletools`, `LnkParse3`)
+sont optionnelles : si elles ne sont pas disponibles, Vigil doit **signaler une
+couverture incomplète**, sans annoncer que tout le support est sûr. Le support
+reste monté en lecture seule. La détection PDF intégrée est heuristique ;
+PDFiD est utilisé uniquement lorsqu'il est installé.
+
+La liste de règles locales relues est `config/yara/vigil_triage.yar`.
+Le mode approfondi peut utiliser une liste SHA-256 locale et explicitement
+configurée dans `config/antivirus/sha256-denylist.txt`. Aucune interrogation
+de réputation sur Internet n'est effectuée. Une macro, un PDF actif, une
+signature absente ou une forte entropie représentent **des indicateurs**, et
+non une preuve suffisante de malware.
+
+Le rapport antivirus consolidé affiche le profil, la couverture, les moteurs,
+les indicateurs et l'un des cinq verdicts : **aucune menace détectée**,
+**éléments suspects**, **menaces détectées**, **analyse incomplète** ou
+**périphérique bloqué**. Le verdict et la couverture sont deux informations
+distinctes. Les limites de taille, de temps et de nombre de fichiers sont
+mentionnées comme limitations.
+
+### Tester le moteur sans périphérique
+
+```bash
+cd /opt/vigil
+mkdir -p /tmp/vigil-av-fixture
+printf '%s\n' 'powershell -EncodedCommand ZgA=' > /tmp/vigil-av-fixture/start.ps1
+/opt/vigil/.venv/bin/python vigil/av_enrichment.py --profile standard \\
+  --root /tmp/vigil-av-fixture --output /tmp/vigil-av-standard.json
+cat /tmp/vigil-av-standard.json
+```
+
+Le test doit trouver un indicateur sur `start.ps1`. Le code de sortie
+`2` signifie une couverture partielle, pas nécessairement un plantage.
+**Ne pas utiliser ce test pour certifier un périphérique sain.**
+
+Le service ClamAV `clamd` reste facultatif et n'est pas activé comme
+substitut au moteur historique sans vérification de la base de signatures.
