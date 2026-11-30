@@ -1297,7 +1297,13 @@ class Workspace(App):
                 self.ask(action, t("Mettre à jour l’antivirus", "Update antivirus"), message=t(*ONLINE_CONFIRMATION))
             case "quick-update-usb":
                 self.ask(action, t("Mettre à jour depuis USB", "Update from USB"))
-            case "quick-scan" | "storage-mount" | "storage-unmount" | "mount-case" | "unmount-case" | "run-analysis" | "export-audit":
+            case "quick-scan":
+                self.ask(action, t("Profil antivirus", "Antivirus profile"),
+                         choices=((t("Standard : macros, PDF, LNK et YARA ciblé",
+                                     "Standard: macros, PDF, LNK and targeted YARA"), "standard"),
+                                  (t("Approfondi : analyse élargie",
+                                     "Deep: extended analysis"), "deep")))
+            case "storage-mount" | "storage-unmount" | "mount-case" | "unmount-case" | "run-analysis" | "export-audit":
                 self.ask(action, str(self.query_one(f"#{action}", Button).label))
             case "save-terminal":
                 preference = self.query_one("#terminal-preference", Select).value
@@ -1374,10 +1380,12 @@ class Workspace(App):
                 run = uuid4().hex
                 with storage.database(self.state) as connection:
                     case = storage.antivirus_case(connection, operator)
-                    storage.audit(connection, operator, case, "antivirus.request", {"run_id": run})
+                    storage.audit(connection, operator, case, "antivirus.request",
+                                  {"run_id": run, "profile": fields.get("choice", "standard")})
                 mode = "operation"
                 argv = await asyncio.to_thread(legacy_mount_command, "scan", self.state, case,
-                                               storage.ANTIVIRUS_CASE_NAME, operator, run_id=run)
+                                               storage.ANTIVIRUS_CASE_NAME, operator, run_id=run,
+                                               profile=fields.get("choice", "standard"))
             case "review-session":
                 from .session import prepare_previous_report
 
