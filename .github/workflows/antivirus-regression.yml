@@ -14,6 +14,11 @@ on:
       - "config/antivirus/**"
       - "tests/test_av_enrichment.py"
       - "tests/test_antivirus_reports.py"
+      - "tests/test_antivirus_dependencies.py"
+      - "scripts/lib/vigil-antivirus-packages.sh"
+      - "scripts/lib/vigil-launchers.sh"
+      - "scripts/post-install/**"
+      - "pyproject.toml"
       - ".github/workflows/antivirus-regression.yml"
   workflow_dispatch:
 
@@ -38,10 +43,16 @@ jobs:
         run: |
           bash -n scripts/clamav/vigil_clamav_full_scan.sh
           bash -n scripts/clamav/vigil_clamav_scan.sh
+          bash -n scripts/lib/vigil-antivirus-packages.sh
+          bash -n scripts/lib/vigil-launchers.sh
+          bash -n scripts/post-install/post_install_vigil.sh
+          bash -n scripts/post-install/update-cli.sh
+          bash -n scripts/post-install/uninstall.sh
       - name: Test antivirus enhancements and reporting
         run: |
           python -m unittest discover -s tests -p test_av_enrichment.py -v
           python -m unittest discover -s tests -p test_antivirus_reports.py -v
+          python -m unittest discover -s tests -p test_antivirus_dependencies.py -v
           python -m unittest discover -s tests -p test_pdf_localization.py -v
       - name: Validate bundled YARA rules
         run: |
