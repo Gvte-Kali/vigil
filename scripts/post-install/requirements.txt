@@ -41,8 +41,13 @@ afflib-tools
 # sleuthkit/autopsy : examen des images disque RAW/E01 produites par Vigil
 sleuthkit
 autopsy
-# yara : regles de detection de malwares (reserves, non utilises actuellement)
+# yara : moteur CLI de signatures, utilise par le parc de regles local Vigil
 yara
+# osslsigncode : verification Authenticode en analyse approfondie
+osslsigncode
+# Les analyseurs Python yara-python, oletools, LnkParse3 et PDFiD sont
+# geres dans le venv dedie /opt/vigil/.venv (extra security).
+
 # guymager : alternative GUI d'acquisition d'images disque
 guymager
 # gnupg : signature/chiffrement des livrables (reserve, non utilise actuellement)
