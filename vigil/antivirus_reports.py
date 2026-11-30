@@ -98,11 +98,44 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
         issues.append(f"Code de l’opération / Workflow exit: {operation_status}")
     if completed != len(logs):
         issues.append("Résumé ClamAV manquant / Missing ClamAV summary.")
+    enrichment = read_json(run / "scan-enrichment.json")
+    profile_file = run / "scan-profile.txt"
+    profile = (profile_file.read_text(encoding="utf-8").strip()
+               if profile_file.is_file() and not profile_file.is_symlink() else "legacy")
+    if profile != "legacy" and enrichment is None:
+        issues.append("Analyse complémentaire absente / Additional analysis missing.")
+    findings = []
+    coverage = "complete"
+    if enrichment:
+        if enrichment.get("profile") not in {"standard", "deep"}:
+            issues.append("Profil antivirus invalide / Invalid antivirus profile.")
+        else:
+            profile = enrichment["profile"]
+        findings = enrichment.get("findings", [])
+        if not isinstance(findings, list):
+            findings = []
+            issues.append("Résultats complémentaires invalides / Invalid enrichment results.")
+        else:
+            findings = [item for item in findings[:250] if isinstance(item, dict)]
+        coverage = enrichment.get("coverage", "partial")
+        if coverage != "complete":
+            issues.extend(str(item)[:200] for item in enrichment.get("coverage_issues", [])[:40])
+            if not enrichment.get("coverage_issues"):
+                issues.append("Couverture antivirus complémentaire incomplète / Incomplete additional scan coverage.")
     if not completed:
         status = "failed"
     else:
         status = "partial" if issues else "complete"
-    return {"status": status, "threats": threats if completed else None, "scanned": scanned,
+    verdict = ("threat" if threats or any(item.get("severity") == "threat" for item in findings)
+               else "suspicious" if any(item.get("severity") == "suspicious" for item in findings)
+               else "incomplete" if status != "complete" or coverage != "complete"
+                    or any(item.get("severity") == "uninspected" for item in findings)
+               else "clean")
+    if not completed and triage and (triage.get("block_fail_count") or triage.get("denylist_blocked_count")):
+        verdict = "blocked"
+    return {"status": status, "verdict": verdict, "profile": profile, "coverage": coverage,
+            "enrichment": enrichment, "findings": findings,
+            "threats": threats if completed else None, "scanned": scanned,
             "expected": expected, "empty_files": len(empty_files), "issues": issues, "logs": logs, "triage": triage}
 
 
@@ -113,7 +146,9 @@ def publish_report(run, name, started, user, project, generator, scan_status, op
     summary = scan_summary(run, scan_status, operation_status, requires_triage=requires_triage)
     name = report_name(name, started)
     target = run / name
-    metadata = {"name": name, "started": started, "status": summary["status"], "threats": summary["threats"]}
+    metadata = {"name": name, "started": started, "status": summary["status"],
+                "verdict": summary["verdict"], "profile": summary["profile"],
+                "coverage": summary["coverage"], "threats": summary["threats"]}
     with tempfile.TemporaryDirectory(prefix=".antivirus-", dir=run) as directory:
         staged = Path(directory)
         pdf, index = staged / "report.pdf", staged / METADATA
@@ -137,6 +172,7 @@ class AntivirusReport:
     started: datetime | None
     status: str
     threats: int | None
+    verdict: str = "unknown"
 
     @property
     def timestamp(self):
@@ -146,6 +182,15 @@ class AntivirusReport:
         return self.started.astimezone().strftime("%Y-%m-%d %H:%M:%S") if self.started else "—"
 
     def result_label(self, tr):
+        labels = {
+            "clean": ("Aucune menace détectée", "No threats detected"),
+            "suspicious": ("Éléments suspects", "Suspicious findings"),
+            "threat": ("Menaces détectées", "Threats detected"),
+            "incomplete": ("Analyse incomplète", "Incomplete analysis"),
+            "blocked": ("Périphérique bloqué", "Device blocked"),
+        }
+        if self.verdict in labels:
+            return tr(*labels[self.verdict])
         if self.status == "failed":
             return tr("Échec", "Failed")
         if self.status == "partial":
@@ -180,7 +225,10 @@ def antivirus_reports(state):
             threats, status = data.get("threats"), data["status"]
             if (target.is_file() and not target.is_symlink() and status in {"complete", "partial", "failed"}
                     and (threats is None or type(threats) is int and threats >= 0)):
-                rows.append(AntivirusReport(target, started, status, threats))
+                verdict = data.get("verdict", "unknown")
+                if verdict not in {"clean", "suspicious", "threat", "incomplete", "blocked"}:
+                    verdict = "unknown"
+                rows.append(AntivirusReport(target, started, status, threats, verdict))
                 runs.add(run.name)
         except (KeyError, TypeError, ValueError):
             continue
