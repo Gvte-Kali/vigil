@@ -2737,7 +2737,12 @@ def build_antivirus_report(path, run, summary, started, user, project):
     story.pop()  # Move the cover page break after the handwritten comment and verdict.
     story.append(Spacer(1, 12))
     story.append(Paragraph(tr("Titre du rapport", "Report title"), styles["SectionTitle"]))
-    story.append(Paragraph(esc(summary.get("report_name", path.name)), styles["StatusDesc"]))
+    report_name = str(summary.get("report_name") or path.name)
+    report_title = re.sub(r"\.pdf$", "", report_name, flags=re.I).replace("_", " ")
+    title_style = ParagraphStyle("CustomReportTitle", fontName="Helvetica-Bold",
+                                 fontSize=18, leading=22, textColor=COLOR_DARK,
+                                 splitLongWords=1)
+    story.append(Paragraph(esc(report_title), title_style))
     story.append(Paragraph(tr("Commentaire", "Comment"), styles["SectionTitle"]))
     lines = Table([[""]] * 5, colWidths=[165 * mm], rowHeights=[9 * mm] * 5)
     lines.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, COLOR_BORDER)]))
@@ -2920,7 +2925,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
         severities = {"threat": tr("Menace", "Threat"),
                       "suspicious": tr("Suspect", "Suspicious"),
                       "uninspected": tr("Non inspecté", "Uninspected")}
-        story.append(Spacer(1, 8))
+        story.append(PageBreak())
         story.append(Paragraph(tr("Indicateurs relevés", "Recorded indicators"), styles["SectionTitle"]))
         if not findings:
             story.append(Paragraph(tr("Aucun indicateur suspect relevé par les contrôles complémentaires.",
