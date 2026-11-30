@@ -136,6 +136,8 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
         status = "failed"
     else:
         status = "partial" if issues else "complete"
+    if status != "complete":
+        coverage = "partial"
     verdict = ("threat" if threats or any(item.get("severity") == "threat" for item in findings)
                else "suspicious" if any(item.get("severity") == "suspicious" for item in findings)
                else "incomplete" if status != "complete" or coverage != "complete"
