@@ -60,6 +60,7 @@ ERRORS=0
 # --log/--no-log : conserver/ne pas conserver le fichier journal clamscan
 # --user NOM     : utilisateur passe directement (pas de sélection interactive)
 SCAN_ARGS=()
+SCAN_PROFILE=standard
 GEN_PDF=1
 CUSTOM_REPORT_NAME=
 REPORT_NAME_SET=0
@@ -67,6 +68,9 @@ SIZE_SET=0
 SIZE_MODE="unlimited"
 while [ $# -gt 0 ]; do
     case "$1" in
+        --profile) if [ "$#" -lt 2 ]; then echo "Missing scan profile / Profil manquant" >&2; exit 2; fi; shift; SCAN_PROFILE="$1" ;;
+        --profile=*) SCAN_PROFILE="${1#--profile=}" ;;
+        --help) printf 'Usage: %s [--profile standard|deep] [--user OPERATOR] [--report-name NAME] [--offline]\n' "$0"; exit 0 ;;
         --pdf)    GEN_PDF=1 ;;
         --no-pdf) GEN_PDF=0 ;;
         --report-name)
@@ -94,6 +98,12 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+# Only the two explicitly approved profiles are accepted.
+case "$SCAN_PROFILE" in
+    standard|deep) ;;
+    *) echo "Profil invalide / Invalid profile: $SCAN_PROFILE" >&2; exit 2 ;;
+esac
 
 # --- Options transmises au scan ClamAV ---
 # Archives (contenu scanné, --scan-archive=yes explicite), alerte sur les
@@ -299,6 +309,32 @@ else
     if [ "$_scan_rc" -ne 0 ]; then
         echo -e "${RED}❌ Le scan antivirus a signalé une erreur (code $_scan_rc).${NC}"
         ERRORS=$((ERRORS + 1))
+    fi
+fi
+
+# --- Complementary static analysis (unprivileged, before unmounting) ---
+ENRICH_SCRIPT="$SCRIPT_DIR/../vigil/av_enrichment.py"
+ENRICH_PYTHON="$VIGIL_BASE/.venv/bin/python"
+[ -x "$ENRICH_PYTHON" ] || ENRICH_PYTHON=$(command -v python3)
+if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
+    enrich_out="$VIGIL_ANTIVIRUS_REPORT_RUN/scan-enrichment.json"
+else
+    enrich_out=$(mktemp --tmpdir vigil-av-enrichment.XXXXXXXX.json) || exit 1
+    trap 'rm -f -- "$enrich_out"' EXIT
+fi
+if [ -f "$ENRICH_SCRIPT" ]; then
+    roots=()
+    for target in "${INVESTIGATION_MOUNTS[@]}"; do roots+=(--root "$target"); done
+    printf '%s\n' "$(vigil_text "Contrôles complémentaires ($SCAN_PROFILE)..." "Additional checks ($SCAN_PROFILE)...")"
+    "$ENRICH_PYTHON" "$ENRICH_SCRIPT" --profile "$SCAN_PROFILE" "${roots[@]}" --output "$enrich_out"
+    enrichment_rc=$?
+    if [ "$enrichment_rc" -ne 0 ]; then
+        echo "$(vigil_text "Contrôles complémentaires incomplets (code $enrichment_rc)." "Additional checks incomplete (code $enrichment_rc).")"
+    fi
+else
+    echo "$(vigil_text "Moteur de contrôles complémentaires introuvable." "Additional-check engine missing.")" >&2
+    if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
+        printf '{"profile":"%s","coverage":"partial","coverage_issues":["enrichment engine missing"],"findings":[],"counts":{},"engines":{}}\n' "$SCAN_PROFILE" > "$enrich_out"
     fi
 fi
 
