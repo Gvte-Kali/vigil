@@ -279,9 +279,11 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     if not lnk_ok:
         skipped["lnk_parser_unavailable"] += 1
     # A missing optional local hash corpus is informational, not a network request.
-    hash_file = (ROOT / "config/antivirus/sha256-denylist.txt")
+    hash_file = Path(os.environ.get("VIGIL_AV_HASH_LIST",
+                                     str(ROOT / "config/antivirus/sha256-denylist.txt")))
     denylist = set()
-    if profile == "deep" and hash_file.is_file():
+    if (profile == "deep" and hash_file.is_file() and not hash_file.is_symlink()
+            and hash_file.stat().st_size <= 1 << 20 and not hash_file.is_relative_to("/investigation")):
         for line in hash_file.read_text(encoding="utf-8", errors="replace").splitlines():
             value = line.split("#", 1)[0].strip().lower()
             if re.fullmatch(r"[a-f0-9]{64}", value):
