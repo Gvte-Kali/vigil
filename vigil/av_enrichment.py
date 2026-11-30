@@ -413,6 +413,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 skipped["yara_budget"] += 1
             else:
                 tasks["yara"] += 1
+                counts["yara_files"] += 1
+                counts["yara_bytes"] += metadata.st_size
                 try:
                     matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"])
                     for match in matches:
