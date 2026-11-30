@@ -2701,6 +2701,63 @@ def build_antivirus_report(path, run, summary, started, user, project):
                         status=summary["status"])
     else:
         story.append(Paragraph(tr("Aucun journal ClamAV exploitable.", "No usable ClamAV log."), styles["StatusDesc"]))
+    enrichment = summary.get("enrichment")
+    if enrichment:
+        story.append(Paragraph(tr("Contrôles de sécurité complémentaires", "Additional security checks"),
+                               styles["SectionTitle"]))
+        profile_label = {"standard": tr("Standard", "Standard"),
+                         "deep": tr("Approfondi", "Deep")}
+        coverage_label = (tr("Complète", "Complete") if summary.get("coverage") == "complete"
+                          else tr("Incomplète", "Incomplete"))
+        counts = enrichment.get("counts") or {}
+        story.append(info_table([
+            (tr("Profil du scan", "Scan profile"), profile_label.get(summary.get("profile"), "—")),
+            (tr("Couverture", "Coverage"), coverage_label),
+            (tr("Fichiers parcourus", "Files enumerated"), str(counts.get("files", 0))),
+            (tr("Scripts", "Scripts"), str(counts.get("scripts", 0))),
+            (tr("Fichiers PDF", "PDF files"), str(counts.get("pdf", 0))),
+            (tr("Documents Office", "Office documents"), str(counts.get("office", 0))),
+            (tr("Raccourcis LNK", "LNK shortcuts"), str(counts.get("lnk", 0))),
+            (tr("Exécutables", "Executables"), str(counts.get("executables", 0))),
+            (tr("Fichiers cachés", "Hidden files"), str(counts.get("hidden", 0))),
+        ]))
+        engines = enrichment.get("engines") or {}
+        if isinstance(engines, dict):
+            story.append(Paragraph(tr("Moteurs et disponibilité", "Engines and availability"),
+                                   styles["SectionTitle"]))
+            for tool, tool_status in sorted(engines.items()):
+                story.append(Paragraph(f"{esc(tool)} : {esc(tool_status)}",
+                                       styles["StatusDesc"]))
+        findings = summary.get("findings", [])
+        story.append(Paragraph(tr("Indicateurs relevés", "Recorded indicators"),
+                               styles["SectionTitle"]))
+        if findings:
+            for record in findings[:100]:
+                if not isinstance(record, dict):
+                    continue
+                tool = esc(str(record.get("tool", "")))
+                severity = esc(str(record.get("severity", "")))
+                indicator = esc(str(record.get("code", "")))
+                detail = esc(str(record.get("detail", "")))
+                story.append(Paragraph(f"{tool} · {severity} · {indicator}: {detail}",
+                                       styles["StatusDesc"]))
+                story.append(Paragraph(esc(str(record.get("path", ""))),
+                                       styles["FilePath"]))
+            if len(findings) > 100:
+                story.append(Paragraph(tr("Liste limitée aux 100 premiers indicateurs.",
+                                          "List limited to the first 100 indicators."),
+                                       styles["StatusDesc"]))
+        else:
+            story.append(Paragraph(tr("Aucun indicateur suspect relevé par les contrôles complémentaires.",
+                                      "No suspicious indicator detected by the additional checks."),
+                                   styles["StatusDesc"]))
+        if summary.get("coverage") != "complete":
+            story.append(Paragraph(
+                tr("Couverture incomplète : certaines analyses sont indisponibles ou limitées. "
+                   "Ce rapport ne constitue pas un certificat d'absence de malwares.",
+                   "Incomplete coverage: some analyses were unavailable or limited. "
+                   "This report does not certify the absence of malware."),
+                styles["StatusDesc"]))
     story.append(Paragraph(tr("Fichiers ignorés, erreurs et limites", "Skipped files, errors and limitations"), styles["SectionTitle"]))
     expected = summary["expected"]
     story.append(info_table([
@@ -2721,7 +2778,15 @@ def build_antivirus_report(path, run, summary, started, user, project):
     label = {"complete": tr("Scan terminé", "Scan completed"),
              "partial": tr("Scan incomplet", "Incomplete scan"),
              "failed": tr("Échec du scan", "Scan failed")}
-    story.append(Paragraph(label[summary["status"]], styles["StatusDesc"]))
+    verdict_names = {
+        "clean": tr("Aucune menace détectée", "No threats detected"),
+        "suspicious": tr("Éléments suspects", "Suspicious findings"),
+        "threat": tr("Menaces détectées", "Threats detected"),
+        "incomplete": tr("Analyse incomplète", "Incomplete analysis"),
+        "blocked": tr("Périphérique bloqué", "Device blocked"),
+    }
+    final_label = verdict_names.get(summary.get("verdict"), label[summary["status"]])
+    story.append(Paragraph(final_label, styles["StatusDesc"]))
     build_signature_page(story, styles, user, meta["title"])
     header_footer = make_header_footer(config, meta["header"])
     SimpleDocTemplate(str(path), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
