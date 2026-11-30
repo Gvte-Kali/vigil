@@ -1989,7 +1989,7 @@ def _parse_clamav_log(log_path):
     info = {"infected": "0", "scanned": "0", "scanned_dirs": "",
             "engine": "", "known_viruses": "", "data_scanned": "",
             "time": "", "start_date": "", "end_date": "",
-            "infected_files": []}
+            "infected_files": [], "warnings": []}
     if not log_path or not os.path.exists(log_path):
         return info
     # Nom du dossier scanné déduit du nom de fichier clamav_<target>_<stamp>.log
@@ -2019,7 +2019,9 @@ def _parse_clamav_log(log_path):
             info[key] = m.group(1).strip()
     for line in content.splitlines():
         stripped = line.strip()
-        if " FOUND" in stripped:
+        if re.match(r"^(?:LibClamAV\s+)?(?:Warning|Error)\b", stripped, re.I):
+            info["warnings"].append(stripped)
+        if stripped.endswith(" FOUND"):
             parts = stripped.rsplit(":", 1)
             if len(parts) == 2:
                 filepath = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", parts[0]).lstrip("\x07")
@@ -2900,6 +2902,16 @@ def build_antivirus_report(path, run, summary, started, user, project):
                                          diagnostic, [42, 123], styles))
         story.append(Paragraph(tr("Le statut global peut aussi refléter les limites des contrôles complémentaires.",
                                    "Overall status may also reflect additional analysis limitations."), styles["StatusDesc"]))
+    warnings_by_message = {}
+    for parsed in parsed_logs:
+        for message in parsed.get("warnings", []):
+            warnings_by_message[message] = warnings_by_message.get(message, 0) + 1
+    if warnings_by_message:
+        story.append(Paragraph(tr("Avertissements du moteur ClamAV", "ClamAV engine warnings"), styles["SectionTitle"]))
+        story.append(Paragraph(tr("Ces messages techniques ne constituent pas des signatures de malware. Ils peuvent signaler une analyse interne limitée.",
+                                   "These technical messages are not malware signatures. They may indicate limited internal analysis."), styles["StatusDesc"]))
+        story.append(av_detail_table([tr("Message original", "Original message"), tr("Occurrences", "Occurrences")],
+            [(message, str(count)) for message, count in sorted(warnings_by_message.items())], [135, 30], styles))
     story.append(Spacer(1, 10))
     options = run / "scan-options.txt"
     if summary["logs"]:
