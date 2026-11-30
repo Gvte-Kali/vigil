@@ -1,0 +1,3 @@
+# Optional OFFLINE SHA-256 reference list, one trusted hex digest per line.
+# Empty by default. Populate only from reviewed, trusted intelligence.
+# No data is sent to external reputation services.
