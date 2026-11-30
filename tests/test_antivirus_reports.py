@@ -150,6 +150,29 @@ printf '%s\n' '----------- SCAN SUMMARY -----------' 'Scanned files: 1' 'Infecte
                 self.assertNotIn("AUCUNE MENACE DÉTECTÉE", contents)
 
 
+    def test_enrichment_verdicts_and_encrypted_heuristics(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            fixture(run, expected=1, infected=1,
+                    text="/investigation/test.zip: Heuristics.Encrypted.Zip FOUND")
+            (run / "scan-profile.txt").write_text("standard")
+            (run / "scan-enrichment.json").write_text(json.dumps({
+                "profile": "standard", "coverage": "complete",
+                "findings": [{"tool": "office", "path": "/investigation/a.docm",
+                              "code": "vba_macro", "severity": "suspicious",
+                              "detail": "VBA macro present"}],
+                "coverage_issues": [], "counts": {"files": 1}, "engines": {"yara": "ok"},
+            }))
+            result = scan_summary(run, 0, 0)
+            self.assertEqual(result["threats"], 0)
+            self.assertEqual(result["encrypted_alerts"], 1)
+            self.assertEqual(result["status"], "partial")
+            self.assertEqual(result["verdict"], "suspicious")
+            self.assertEqual(result["profile"], "standard")
+            (run / "scan-enrichment.json").unlink()
+            missing = scan_summary(run, 0, 0)
+            self.assertTrue(any("Additional analysis missing" in x for x in missing["issues"]))
+
     def test_expected_empty_files_account_for_the_gap_but_symlinks_do_not(self):
         with tempfile.TemporaryDirectory() as directory:
             run = Path(directory)
