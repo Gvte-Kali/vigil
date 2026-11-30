@@ -70,14 +70,31 @@ def repair_source(key, path, source):
     return source
 
 
+USB_MALWARE_CATEGORIES = frozenset({
+    "backdoor", "downloader", "exploit", "infostealer",
+    "ransomware", "rootkit", "trojan", "virus",
+})
+
+
+def usb_source_allowed(key, path):
+    """Conservative initial USB policy; unreviewed collections remain installed."""
+    if key != "reversinglabs" or not path:
+        return False
+    parts = Path(path).parts
+    return (len(parts) == 3 and parts[0] == "yara"
+            and parts[1] in USB_MALWARE_CATEGORIES
+            and Path(path).suffix.lower() in {".yar", ".yara"}
+            and not deprecated_path(path))
+
+
 def sources(profile):
     result = {}
     for key, meta in status().items():
-        if not meta or (profile == "standard" and SOURCES[key][1] != "standard"):
+        if not meta or key != "reversinglabs":
             continue
         for name, source in meta["sources"].items():
             path = meta.get("source_paths", {}).get(name)
-            if path and (deprecated_path(path) or excluded_utility(key, path)):
+            if not usb_source_allowed(key, path):
                 continue
             repaired = repair_source(key, path, source)
             if repaired != source:
