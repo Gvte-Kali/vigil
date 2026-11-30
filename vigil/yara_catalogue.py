@@ -8,6 +8,11 @@ import subprocess
 import tempfile
 import fcntl
 
+if __package__:
+    from .yara_externals import DEFAULT_EXTERNALS
+else:
+    from yara_externals import DEFAULT_EXTERNALS
+
 ROOT = Path(__file__).resolve().parents[1]
 STORE = ROOT / "data/state/yara/catalogue"
 SOURCES = {
@@ -96,7 +101,7 @@ def install(key, log=print):
                     digest = hashlib.sha256(source.encode()).hexdigest()
                     if digest in seen:
                         continue
-                    yara.compile(source=source, includes=False)
+                    yara.compile(source=source, includes=False, externals=DEFAULT_EXTERNALS)
                     total += len(source.encode())
                     if total > 64 * 1024 * 1024:
                         raise RuntimeError("collection exceeds size limit")
@@ -108,7 +113,7 @@ def install(key, log=print):
                     log(f"{key}: rejected {path.relative_to(root)}: {error}")
             if not accepted:
                 raise ValueError("No compatible YARA files")
-            yara.compile(sources=accepted, includes=False)
+            yara.compile(sources=accepted, includes=False, externals=DEFAULT_EXTERNALS)
             licenses = {p.name: p.read_text(errors="replace") for p in root.iterdir()
                         if p.is_file() and not p.is_symlink() and p.name.lower().startswith(("license", "copying")) and p.stat().st_size < 262144}
             meta = {"repo": repo, "revision": revision, "profile": profile, "sources": accepted,
