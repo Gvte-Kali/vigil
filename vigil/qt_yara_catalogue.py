@@ -22,6 +22,21 @@ class CatalogueWorker(QThread):
         try:
             if self.rebuild:
                 result = "Manual rebuild"
+            elif isinstance(self.key, (list, tuple)):
+                results = []
+                for key in self.key:
+                    try:
+                        if self.remove:
+                            results.append(uninstall(key, self.log_text.emit))
+                        else:
+                            accepted, rejected = install(key, self.log_text.emit)
+                            results.append(f"{key}: {accepted} compatible / {rejected} rejected")
+                    except Exception as error:
+                        self.log_text.emit(traceback.format_exc())
+                        if isinstance(error, subprocess.CalledProcessError):
+                            self.log_text.emit((error.stderr or b"").decode("utf-8", "replace"))
+                        results.append(f"ERROR {key}: {error}")
+                result = "\n".join(results)
             elif self.remove:
                 result = uninstall(self.key, self.log_text.emit)
             elif self.key is None:
