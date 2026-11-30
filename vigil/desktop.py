@@ -556,6 +556,13 @@ class Workspace(QMainWindow):
             "mandiant": "Mandiant",
         }
 
+        cache_label = QLabel()
+        cache_label.setWordWrap(True)
+        self.bind(cache_label.setText, "Bases YARA : état non vérifié", "YARA bases: status not checked")
+        auto_compile = QCheckBox()
+        self.bind(auto_compile.setText, "Compilation automatique", "Automatic compilation")
+        auto_compile.setChecked(True)
+
         def selected_key():
             item = table.item(table.currentRow(), 0)
             return item.data(Qt.ItemDataRole.UserRole) if item else None
@@ -587,16 +594,19 @@ class Workspace(QMainWindow):
             busy = self.yara_worker.isRunning()
             selected_button.setEnabled(not busy and selected_key() is not None)
             all_button.setEnabled(not busy)
+            rebuild_button.setEnabled(not busy)
+            auto_compile.setEnabled(not busy)
             remove_button.setEnabled(not busy and selected_key() is not None)
 
-        def start_yara(key=None, remove=False):
+        def start_yara(key=None, remove=False, rebuild=False):
             if self.yara_worker.isRunning():
                 return
             status_label.setText(self.tr_pair("Téléchargement et validation en cours…", "Downloading and validating…"))
             details.clear()
             console.show()
             console.raise_()
-            self.yara_worker.start_once(key, remove)
+            cache_label.setText(self.tr_pair("Bases YARA : opération en cours", "YARA bases: working"))
+            self.yara_worker.start_once(key, remove, rebuild, auto_compile.isChecked())
             update_buttons()
 
         def finished_yara(result):
@@ -618,6 +628,14 @@ class Workspace(QMainWindow):
         actions.addStretch(1)
         yara_page.addWidget(status_label)
         yara_page.addWidget(table, 1)
+        yara_page.addWidget(cache_label)
+        cache_actions = QHBoxLayout()
+        yara_page.addLayout(cache_actions)
+        cache_actions.addWidget(auto_compile)
+        rebuild_button = self.button(cache_actions, "Recompiler les bases", "Rebuild bases",
+                                     lambda: start_yara(rebuild=True))
+        cache_actions.addStretch(1)
+        self.yara_worker.cache_text.connect(cache_label.setText)
         table.itemSelectionChanged.connect(update_buttons)
         self.yara_worker.log_text.connect(details.appendPlainText)
         self.yara_worker.finished_text.connect(finished_yara)
