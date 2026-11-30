@@ -581,7 +581,7 @@ class Workspace(QMainWindow):
                     if row["rules"] is not None:
                         label += f" — {row['rules']} " + self.tr_pair("signatures", "rules")
                     lines.append(f"{name}: {label}")
-                cache_label.setText("\n".join(lines))
+                cache_label.setText("<br>".join(f'<span style="color: {SUCCESS}">{line}</span>' if row["state"] == "ready" else line for line, row in zip(lines, states.values())))
             except Exception as error:
                 cache_label.setText(self.tr_pair("Vérification impossible", "Verification failed"))
                 details.appendPlainText(str(error))
