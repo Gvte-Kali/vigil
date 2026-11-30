@@ -18,7 +18,7 @@ class AVEnrichmentTest(unittest.TestCase):
             (root / "start.ps1").write_text("powershell -EncodedCommand ZgA=", encoding="utf-8")
             (root / "autorun.inf").write_text("[autorun]\nopen=setup.exe", encoding="utf-8")
             (root / "sample.pdf").write_bytes(b"%PDF-1.6\n1 0 obj\n<< /OpenAction 2 0 R >>\n")
-            with patch.object(av_enrichment, "compile_yara_snapshot", return_value=(object(), None, "test")):
+            with patch.object(av_enrichment.shutil, "which", return_value=None), patch.object(av_enrichment, "compile_yara_snapshot", return_value=(object(), None, "test")):
                 with patch.object(av_enrichment, "PROFILE_CONFIG", {
                     "standard": {**av_enrichment.PROFILE_CONFIG["standard"], "yara_max": 0},
                     "deep": av_enrichment.PROFILE_CONFIG["deep"],
