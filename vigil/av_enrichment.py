@@ -510,7 +510,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 counts["yara_files"] += 1
                 counts["yara_bytes"] += metadata.st_size
                 try:
-                    matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"], externals=file_externals(path))
+                    matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"], externals=file_externals(path, header))
                     for match in matches:
                         severity, reason = yara_qualification(match, kind, qualification_policy, parsed_pdf)
                         origin = yara_origin(str(match.namespace))
