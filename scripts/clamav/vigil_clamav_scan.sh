@@ -76,7 +76,11 @@ print_options_table() {
     echo -e "  Taille max       : ${BOLD}${size_label}${NC}"
     echo -e "  Chiffrées        : ${BOLD}${enc_label}${NC}"
     echo -e "  Journal clamscan : ${BOLD}$([ "$GEN_LOG" -eq 1 ] && echo "conservé" || echo "non conservé")${NC}"
-    echo -e "  Rapport PDF      : ${BOLD}$([ "$GEN_PDF" -eq 1 ] && echo "généré" || echo "non généré")${NC}"
+    if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
+        echo -e "  Rapport PDF      : ${BOLD}consolidé en fin d’analyse${NC}"
+    else
+        echo -e "  Rapport PDF      : ${BOLD}$([ "$GEN_PDF" -eq 1 ] && echo "activé" || echo "désactivé")${NC}"
+    fi
     echo ""
 }
 
@@ -168,6 +172,14 @@ fi
 # l'exécution elle-même a échoué (ERRORS > 0), pas si des virus sont trouvés.
 final_pause() {
     echo ""
+    if [ "${VIGIL_FULL_SCAN:-}" = 1 ]; then
+        if [ "$ERRORS" -gt 0 ]; then
+            echo -e "${RED}[ERREUR] ClamAV : $ERRORS erreur(s) d’exécution.${NC}"
+            exit 1
+        fi
+        echo -e "${BLUE}[TERMINÉ] Analyse ClamAV — voir le résumé ci-dessus.${NC}"
+        return 0
+    fi
     if [ "$ERRORS" -gt 0 ]; then
         echo -e "${RED}❌ Scan terminé avec $ERRORS erreur(s) d'exécution.${NC}"
         [ "$INFECTED_TOTAL" -gt 0 ] && echo -e "${RED}  ($INFECTED_TOTAL fichier(s) avec signature malveillante).${NC}"
@@ -300,8 +312,7 @@ progress_monitor() {
     fi
 }
 
-clear
-print_banner
+if [ "${VIGIL_FULL_SCAN:-}" != 1 ]; then clear; print_banner; fi
 
 echo -e "${BLUE}============================================${NC}"
 echo -e "${BLUE}  Vigil - Scan antivirus ClamAV               ${NC}"
@@ -507,8 +518,7 @@ if [ "$AUTO_YES" != "1" ]; then
 fi
 
 # --- Tableau récapitulatif des options (après clear + bannière) ---
-clear
-print_banner
+if [ "${VIGIL_FULL_SCAN:-}" != 1 ]; then clear; print_banner; fi
 print_options_table
 
 # --- Scan de chaque dossier ---
@@ -640,7 +650,7 @@ fi
 
 # --- Résumé final ---
 echo -e "${BLUE}========================================${NC}"
-echo -e "${BLUE}  Résumé du scan${NC}"
+echo -e "${BLUE}  Résumé ClamAV${NC}"
 echo -e "${BLUE}========================================${NC}"
 echo -e "Dossiers scannés : ${#SCANNED_DIRS[@]}"
 for d in "${SCANNED_DIRS[@]}"; do echo -e "  ${BLUE}- $d${NC}"; done
@@ -654,13 +664,13 @@ echo -e "Rapports : $RAPPORTS_DIR/clamav_*_${STAMP}.log"
 # détail par dossier + menaces). L'échec de la génération PDF n'échec pas le
 # scan (le scan lui-même a réussi ; le PDF est un rendu de présentation).
 echo ""
-echo -e "${BLUE}=== Génération du rapport PDF ===${NC}"
 PDF_GENERATED=0
-if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
-    vigil_text "Le PDF consolidé sera généré après le démontage." "The consolidated PDF will be generated after unmounting."
+if [ "${VIGIL_FULL_SCAN:-}" = 1 ] || [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
+    :
 elif [ "$GEN_PDF" -eq 0 ]; then
     echo -e "${YELLOW}⏏️  Génération du rapport PDF désactivée (--no-pdf).${NC}"
 else
+    echo -e "${BLUE}=== Génération du rapport PDF ===${NC}"
     PDF_SCRIPT="$(dirname "$0")/../pdf/vigil_pdf.py"
     if [ -f "$PDF_SCRIPT" ]; then
         mkdir -p "$RAPPORTS_DIR" 2>/dev/null || true
