@@ -141,10 +141,10 @@ vigil_install_cli() {
         python3 -m venv "$site/.venv" || return 1
     fi
     "$site/.venv/bin/python" -m pip install -e "$site[desktop]" || return 1
-    if ! "$site/.venv/bin/python" -c "import yara, oletools, LnkParse3" >/dev/null 2>&1; then
-        if ! "$site/.venv/bin/python" -m pip install -e "$site[security]"; then
-            printf 'Vigil: moteurs antivirus complémentaires indisponibles / optional antivirus engines unavailable; scans will be marked incomplete.\n' >&2
-        fi
+    # Keep security analyzers up to date even on an already configured dev VM.
+    # pip is always unprivileged and operates only inside the Vigil venv.
+    if ! "$site/.venv/bin/python" -m pip install -e "$site[security]"; then
+        printf '%s\n' 'Vigil: moteurs antivirus complémentaires indisponibles / optional antivirus engines unavailable; scans will be marked incomplete.' >&2
     fi
     vigil_publish_launchers "$@"
 }
