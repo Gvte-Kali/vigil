@@ -123,6 +123,21 @@ def pdfid_scan(path: Path, executable: str, timeout: int):
     return found
 
 
+def qualify_pdf_features(parsed, header):
+    """PDFiD takes precedence over raw byte matches; features are not proof of malware."""
+    if parsed is not None:
+        tokens = {token.lower(): count for token, count in parsed if count > 0}
+        for token, count in tokens.items():
+            severity = "suspicious" if token in {"javascript", "js", "launch", "aa"} else "informational"
+            yield "pdfid", token, severity, f"PDFiD reported {count} instance(s) of /{token}"
+    else:
+        for marker in PDF_MARKERS:
+            if re.search(re.escape(marker) + rb"(?=[\x00\t\n\x0c\r /<>\[\](){}%]|$)", header):
+                token = marker.decode("ascii").lstrip("/").lower()
+                severity = "suspicious" if token in {"javascript", "js", "launch", "aa"} else "informational"
+                yield "pdf", token, severity, "Unconfirmed raw PDF marker; parser unavailable or failed"
+
+
 def read_head(path: Path, limit: int = READ_LIMIT) -> bytes:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     descriptor = os.open(path, flags)
@@ -384,22 +399,19 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                     emit("scripts", path, label, "suspicious", f"Static script indicator: {label}")
         if kind == "pdf" or suffix == ".pdf":
             counts["pdf"] += 1
+            parsed_pdf = None
             if pdfid_binary and metadata.st_size <= settings["parser_size"] and tasks["pdfid"] < settings["parser_max"]:
                 tasks["pdfid"] += 1
                 try:
-                    for token, occurrences in pdfid_scan(path, pdfid_binary, settings["timeout"]):
-                        emit("pdfid", path, token.lower(), "suspicious",
-                             f"PDFiD reported {occurrences} instance(s) of /{token}")
+                    parsed_pdf = pdfid_scan(path, pdfid_binary, settings["timeout"])
                 except (OSError, ValueError, subprocess.TimeoutExpired):
                     skipped["pdfid_errors"] += 1
             elif not pdfid_binary:
                 skipped["pdfid_unavailable"] += 1
             else:
                 skipped["pdfid_budget"] += 1
-            for marker in PDF_MARKERS:
-                if re.search(re.escape(marker) + rb"(?=[\x00\t\n\x0c\r /<>\[\](){}%]|$)", header):
-                    emit("pdf", path, marker.decode("ascii").lstrip("/").lower(), "suspicious",
-                         "Potentially active PDF feature; confirm manually")
+            for tool, token, severity, detail in qualify_pdf_features(parsed_pdf, header):
+                emit(tool, path, token, severity, detail)
         if suffix in ARCHIVE_SUFFIXES and metadata.st_size <= settings["parser_size"]:
             try:
                 encrypted, too_many = inspect_zip(path)
@@ -470,7 +482,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             if kind == "unknown" and metadata.st_size:
                 sample = header[:1 << 20]
                 if entropy(sample) >= 7.5:
-                    emit("entropy", path, "high_entropy", "suspicious", "High sample entropy; not proof of encryption")
+                    emit("entropy", path, "high_entropy", "informational", "High sample entropy alone is not evidence of malware")
             if denylist:
                 if metadata.st_size > 128 << 20:
                     skipped["hash_budget"] += 1
