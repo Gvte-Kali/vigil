@@ -2731,6 +2731,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
     config = load_system_config(os.environ.get("VIGIL_DATA_DIR"))
     meta = _report_meta("clamav")
     styles = build_styles()
+    styles["SectionTitle"].keepWithNext = 1
     story = [Paragraph(tr("Rapport antivirus consolidé", "Consolidated antivirus report"), styles["ReportTitle"])]
     build_front_page(story, styles, config, user, project, started)
     story.pop()  # Move the cover page break after the handwritten comment and verdict.
@@ -2872,6 +2873,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
                                          diagnostic, [42, 123], styles))
         story.append(Paragraph(tr("Le statut global peut aussi refléter les limites des contrôles complémentaires.",
                                    "Overall status may also reflect additional analysis limitations."), styles["StatusDesc"]))
+    story.append(Spacer(1, 10))
     options = run / "scan-options.txt"
     if summary["logs"]:
         _section_clamav(story, styles, [str(log) for log in summary["logs"]], "Antivirus",
@@ -2918,7 +2920,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
         severities = {"threat": tr("Menace", "Threat"),
                       "suspicious": tr("Suspect", "Suspicious"),
                       "uninspected": tr("Non inspecté", "Uninspected")}
-        story.append(PageBreak())
+        story.append(Spacer(1, 8))
         story.append(Paragraph(tr("Indicateurs relevés", "Recorded indicators"), styles["SectionTitle"]))
         if not findings:
             story.append(Paragraph(tr("Aucun indicateur suspect relevé par les contrôles complémentaires.",
@@ -2930,46 +2932,66 @@ def build_antivirus_report(path, run, summary, started, user, project):
             if not records:
                 continue
             story.append(Paragraph(title, styles["SectionTitle"]))
+            from reportlab.graphics.shapes import Drawing, Line, Polygon
+            palette = {"threat": ("#F3D0D0", "#922B35", "!"),
+                       "suspicious": ("#FFF0B3", "#785600", "A"),
+                       "uninspected": ("#DCEBFA", "#24558A", "?")}
+            path_style = ParagraphStyle("IndicatorPath", fontName="Helvetica-Bold",
+                                        fontSize=8, leading=11, splitLongWords=1)
+            detail_style = ParagraphStyle("IndicatorDetail", fontName="Helvetica",
+                                          fontSize=8, leading=11, splitLongWords=1)
+            legend_style = ParagraphStyle("IndicatorLegend", fontName="Helvetica-Bold",
+                                          fontSize=8, leading=10)
+            legend_cells = []
+            legend_commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
+            for col, (severity, (bg, ink, symbol)) in enumerate(palette.items()):
+                legend_cells.append(_ReportParagraph(
+                    '<font color="' + ink + '">[' + symbol + '] ' +
+                    esc(severities[severity]) + '</font>', legend_style))
+                legend_commands.append(("BACKGROUND", (col, 0), (col, 0), HexColor(bg)))
+            legend = Table([legend_cells], colWidths=[51 * mm] * 3)
+            legend.setStyle(TableStyle(legend_commands))
+            category = _ReportParagraph(esc(tr("Indicateurs relevés", "Recorded indicators") +
+                                              " — " + title), legend_style)
+            rows = [[category, ""], [legend, ""]]
+            commands = [("SPAN", (0, 0), (1, 0)), ("SPAN", (0, 1), (1, 1)),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                        ("TOPPADDING", (0, 0), (-1, -1), 4),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]
             by_file = {}
             for record in records:
                 by_file.setdefault(str(record.get("path", "")), []).append(record)
             for filename, indicators in by_file.items():
+                # Repeat the full-width path for each indicator pair. This keeps
+                # every finding identifiable even when a group spans pages.
                 for index, record in enumerate(indicators):
                     severity = record.get("severity")
-                    bg = {"threat": "#FBE8E7", "suspicious": "#FFF4D6",
-                          "uninspected": "#F0F1F3"}.get(severity, "#F0F1F3")
-                    path_style = ParagraphStyle("IndicatorPath", fontName="Helvetica-Bold",
-                                                fontSize=8, leading=11, splitLongWords=1)
-                    detail_style = ParagraphStyle("IndicatorDetail", fontName="Helvetica",
-                                                  fontSize=8, leading=11, splitLongWords=1)
+                    bg, ink, symbol = palette.get(severity, ("#E5E7EB", "#374151", "?"))
                     code = str(record.get("code", ""))
                     detail = str(record.get("detail", ""))
                     if record.get("tool") == "yara" and detail == "Trusted YARA rule matched: " + code:
                         detail = ""
-                    label = (severities.get(severity, str(severity or "")) + " · " +
+                    label = ("[" + symbol + "] " + severities.get(severity, str(severity or "")) + " · " +
                              (str(record.get("tool", "")) + " · " if len(tools) != 1 else "") +
                              code + (" — " + detail if detail else ""))
-                    # Use a drawn corner arrow rather than a font-dependent Unicode glyph.
-                    from reportlab.graphics.shapes import Drawing, Line, Polygon
                     arrow = Drawing(12, 10)
-                    ink = HexColor("#94701F" if severity == "suspicious" else "#626975")
-                    arrow.add(Line(2, 9, 2, 4, strokeColor=ink))
-                    arrow.add(Line(2, 4, 10, 4, strokeColor=ink))
-                    arrow.add(Polygon([7, 7, 11, 4, 7, 1], fillColor=ink, strokeColor=ink))
-                    block = Table([
-                        [_ReportParagraph(esc(filename + (tr(" (suite)", " (continued)") if index else "")), path_style), ""],
-                        [arrow, _ReportParagraph(esc(label), detail_style)]
-                    ], colWidths=[8 * mm, 157 * mm], splitByRow=1, splitInRow=1)
-                    block.setStyle(TableStyle([
-                        *([("SPAN", (0, 0), (1, 0))] if not index else []), ("BACKGROUND", (0, 0), (-1, -1), HexColor(bg)),
-                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                        ("TOPPADDING", (0, 0), (-1, -1), 4),
-                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                        ("LINEBELOW", (0, -1), (-1, -1), 0.4, COLOR_BORDER),
-                    ]))
-                    story.append(block)
-                story.append(Spacer(1, 3))
+                    arrow.add(Line(2, 9, 2, 4, strokeColor=HexColor(ink)))
+                    arrow.add(Line(2, 4, 10, 4, strokeColor=HexColor(ink)))
+                    arrow.add(Polygon([7, 7, 11, 4, 7, 1], fillColor=HexColor(ink), strokeColor=HexColor(ink)))
+                    row = len(rows)
+                    rows.extend([[_ReportParagraph(esc(filename + (tr(" (suite)", " (continued)") if index else "")), path_style), ""],
+                                 [arrow, _ReportParagraph(esc(label), detail_style)]])
+                    commands.extend([("SPAN", (0, row), (1, row)),
+                                     ("NOSPLIT", (0, row), (1, row + 1)),
+                                     ("BACKGROUND", (0, row), (-1, row + 1), HexColor(bg)),
+                                     ("LINEBELOW", (0, row + 1), (-1, row + 1), 0.4, COLOR_BORDER)])
+            block = Table(rows, colWidths=[8 * mm, 157 * mm], repeatRows=2,
+                          splitByRow=1, splitInRow=0)
+            block.setStyle(TableStyle(commands))
+            story.append(block)
+            story.append(Spacer(1, 5))
         if summary.get("coverage") != "complete":
             story.append(Paragraph(
                 tr("Couverture incomplète : certaines analyses sont indisponibles ou limitées. "
