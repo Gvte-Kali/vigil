@@ -89,6 +89,10 @@ fi
 LC_ALL=C sort -u "$apt_work/new" > "$apt_work/manifest"
 install -m 0600 "$apt_work/manifest" "$manifest"
 [ "$apt_status" -eq 0 ] || exit "$apt_status"
+. "$script_directory/../lib/vigil-antivirus-packages.sh"
+if ! vigil_maintenance_run vigil_antivirus_optional_packages /opt/vigil; then
+    echo "$(vigil_text 'Analyseurs PDFiD/Authenticode non disponibles : ils seront signalés comme absents.' 'PDFiD/Authenticode analyzers unavailable; scans will report missing tools.')" >&2
+fi
 
 # --- 1. Verifier et creer les repertoires necessaires ---
 vigil_maintenance_step "$(vigil_text 'Répertoires et zones' 'Directories and zones')"
