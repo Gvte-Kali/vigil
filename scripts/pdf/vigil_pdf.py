@@ -915,7 +915,7 @@ def clamav_signature_category(signature):
     """Descriptive classification only; never suppress a ClamAV alert."""
     if signature.startswith("Heuristics.Encrypted."):
         return "Contenu chiffré — non inspecté"
-    if re.search(r"(?:^|[.:-])eicar(?:$|[.:-])", signature, re.I):
+    if re.search(r"(?:^|[._:-])eicar(?:$|[._:-])", signature, re.I):
         return "Signature de test antivirus"
     if re.search(r"(?:^|[.:-])(?:pwdump|hacktool)(?:$|[.:-])", signature, re.I):
         return "Outil potentiellement dangereux"
