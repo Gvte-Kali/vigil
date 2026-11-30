@@ -2,7 +2,7 @@ import subprocess
 import traceback
 from PySide6.QtCore import QThread, Signal
 from .yara_catalogue import install, install_all, uninstall, purge_legacy
-from .yara_manager import prepare_profiles
+from .yara_manager import prepare_profiles, import_rules
 
 
 class CatalogueWorker(QThread):
@@ -10,8 +10,9 @@ class CatalogueWorker(QThread):
     log_text = Signal(str)
     cache_text = Signal(str)
 
-    def start_once(self, key=None, remove=False, rebuild=False, auto=True):
+    def start_once(self, key=None, remove=False, rebuild=False, auto=True, custom_path=None):
         if not self.isRunning():
+            self.custom_path = custom_path
             self.key = key
             self.remove = remove
             self.rebuild = rebuild
@@ -20,9 +21,11 @@ class CatalogueWorker(QThread):
 
     def run(self):
         try:
-            if not self.remove and not self.rebuild:
+            if self.custom_path is None and not self.remove and not self.rebuild:
                 purge_legacy(self.log_text.emit)
-            if self.rebuild:
+            if self.custom_path is not None:
+                result = str(import_rules(self.custom_path))
+            elif self.rebuild:
                 result = "Manual rebuild"
             elif isinstance(self.key, (list, tuple)):
                 results = []
