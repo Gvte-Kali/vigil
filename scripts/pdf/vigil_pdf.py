@@ -470,7 +470,7 @@ _EN_LABELS = {
     "Le scan ne garantit pas l'absence de menaces.": "A scan does not guarantee the absence of threats."
 }
 _EN_LABELS.update({
-    "Je soussigné(e), atteste avoir procédé au scan antiviral documenté dans ce rapport et en valide les résultats.": "I, the undersigned, certify that I performed the antivirus scan documented in this report and validate its results.",
+    "Je soussigné(e), atteste avoir procédé au scan antivirus documenté dans ce rapport et en valide les résultats.": "I, the undersigned, certify that I performed the antivirus scan documented in this report and validate its results.",
     "Je soussigné(e), atteste avoir procédé à l'analyse forensique documentée dans ce rapport et en valide les résultats.": "I, the undersigned, certify that I performed the forensic analysis documented in this report and validate its results.",
     "Chemin de partition, signature SHA-256, taille, date de modification et type MIME de chaque fichier analysé.": "Partition path, SHA-256 checksum, size, modification date and MIME type of each analyzed file.",
     "Chemin de partition, signature SHA-256, taille, date de modification et extension de chaque fichier analysé.": "Partition path, SHA-256 checksum, size, modification date and extension of each analyzed file.",
@@ -1099,7 +1099,7 @@ def build_signature_page(story, styles, user, report_title=""):
     story.append(Paragraph("Validation du rapport", styles["SectionTitle"]))
     if report_title and ("antivir" in report_title.lower() or "clamav" in report_title.lower()):
         attestation = (
-            "Je soussigné(e), atteste avoir procédé au scan antiviral "
+            "Je soussigné(e), atteste avoir procédé au scan antivirus "
             "documenté dans ce rapport et en valide les résultats."
         )
     else:
@@ -2899,7 +2899,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
         story.append(Paragraph(tr("Aucun journal ClamAV exploitable.", "No usable ClamAV log."), styles["StatusDesc"]))
     enrichment = summary.get("enrichment")
     if enrichment:
-        story.append(PageBreak())
+        story.append(Spacer(1, 12))
         story.append(Paragraph(tr("Contrôles de sécurité complémentaires", "Additional security checks"),
                                styles["SectionTitle"]))
         profile_label = {"standard": tr("Standard", "Standard"),
@@ -2955,7 +2955,6 @@ def build_antivirus_report(path, run, summary, started, user, project):
                                                else r.get("tool") not in known)]
             if not records:
                 continue
-            story.append(Paragraph(title, styles["SectionTitle"]))
             from reportlab.graphics.shapes import Drawing, Line, Polygon
             palette = {"threat": ("#F3D0D0", "#922B35", "!"),
                        "suspicious": ("#FFF0B3", "#785600", "A"),
@@ -3003,6 +3002,9 @@ def build_antivirus_report(path, run, summary, started, user, project):
                             origin = detail[len(prefix):]
                             if origin.endswith(":" + code):
                                 detail = origin.rsplit(":", 1)[0]
+                            detail = re.sub(r" \[(?:vigil|custom)\]$", "", detail)
+                            if origin.endswith(" [" + origin.split(":", 1)[0] + "]"):
+                                detail = origin.split(":", 1)[0]
                     label = ("[" + symbol + "] " + severities.get(severity, str(severity or "")) + " · " +
                              (str(record.get("tool", "")) + " · " if len(tools) != 1 else "") +
                              code + (" — " + detail if detail else ""))
@@ -3048,6 +3050,11 @@ def build_antivirus_report(path, run, summary, started, user, project):
            "Le détail original est conservé dans les journaux techniques.",
            "Encrypted, unreadable or oversized files may escape analysis. "
            "The original details are retained in the technical logs."), styles["StatusDesc"]))
+    diagnostics = (enrichment or {}).get("parser_diagnostics", [])
+    if diagnostics:
+        story.append(Paragraph(tr("Diagnostics des parseurs", "Parser diagnostics"), styles["SectionTitle"]))
+        story.append(av_detail_table([tr("Moteur", "Engine"), tr("Fichier et cause", "File and cause")],
+            [(str(d.get("engine", "")), str(d.get("path", "")) + " — " + str(d.get("message", ""))) for d in diagnostics[:100]], [30, 135], styles))
     if summary["issues"]:
         story.append(av_detail_table([tr("Limite ou erreur", "Limitation or error")],
                                      [(issue,) for issue in summary["issues"]], [165], styles))
