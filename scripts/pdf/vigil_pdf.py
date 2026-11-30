@@ -2821,7 +2821,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
         _section_usbhid(story, styles, summary["triage"])
     else:
         story.append(Paragraph(tr("Aucun relevé de triage USB disponible.", "USB triage log unavailable."), styles["StatusDesc"]))
-    story.append(PageBreak())
+    story.append(Spacer(1, 12))
     story.append(Paragraph(tr("Moteurs et disponibilité", "Engines and availability"), styles["SectionTitle"]))
     signatures = run / "clamav-signatures.json"
     try:
@@ -2914,6 +2914,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
             (tr("Fichiers scannés par YARA", "Files scanned by YARA"), str(counts.get("yara_files", 0))),
             (tr("Durée des contrôles", "Additional checks duration"),
              f"{enrichment.get('duration_seconds', 0)} s"),
+            (tr("Empreinte SHA-256 des règles YARA", "YARA rules SHA-256"), str(enrichment.get("yara_rules_sha256") or "—")),
             (tr("Scripts", "Scripts"), str(counts.get("scripts", 0))),
             (tr("Fichiers PDF", "PDF files"), str(counts.get("pdf", 0))),
             (tr("Documents Office", "Office documents"), str(counts.get("office", 0))),
@@ -2944,7 +2945,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
         severities = {"threat": tr("Menace", "Threat"),
                       "suspicious": tr("Suspect", "Suspicious"),
                       "uninspected": tr("Non inspecté", "Uninspected")}
-        story.append(PageBreak())
+        story.append(Spacer(1, 12))
         story.append(Paragraph(tr("Indicateurs relevés", "Recorded indicators"), styles["SectionTitle"]))
         if not findings:
             story.append(Paragraph(tr("Aucun indicateur suspect relevé par les contrôles complémentaires.",
@@ -3013,7 +3014,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
                     arrow.add(Line(2, 4, 10, 4, strokeColor=HexColor(ink)))
                     arrow.add(Polygon([7, 7, 11, 4, 7, 1], fillColor=HexColor(ink), strokeColor=HexColor(ink)))
                     row = len(rows)
-                    if index % 4 == 0:
+                    if index % 8 == 0:
                         group_start = row
                         rows.append([_ReportParagraph(esc(filename + (tr(" (suite)", " (continued)") if index else "")), path_style), ""])
                         commands.append(("SPAN", (0, row), (1, row)))
@@ -3021,7 +3022,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
                     rows.append([arrow, _ReportParagraph(esc(label), detail_style)])
                     commands.extend([("BACKGROUND", (0, row), (-1, row), HexColor(bg)),
                                      ("LINEBELOW", (0, row), (-1, row), 0.4, COLOR_BORDER)])
-                    if index % 4 == 3 or index == len(indicators) - 1:
+                    if index % 8 == 7 or index == len(indicators) - 1:
                         commands.append(("NOSPLIT", (0, group_start), (1, row)))
             block = Table(rows, colWidths=[8 * mm, 157 * mm], repeatRows=2,
                           splitByRow=1, splitInRow=0)
