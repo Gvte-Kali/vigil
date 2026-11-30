@@ -141,6 +141,11 @@ vigil_install_cli() {
         python3 -m venv "$site/.venv" || return 1
     fi
     "$site/.venv/bin/python" -m pip install -e "$site[desktop]" || return 1
+    if ! "$site/.venv/bin/python" -c "import yara, oletools, LnkParse3" >/dev/null 2>&1; then
+        if ! "$site/.venv/bin/python" -m pip install -e "$site[security]"; then
+            printf 'Vigil: moteurs antivirus complémentaires indisponibles / optional antivirus engines unavailable; scans will be marked incomplete.\n' >&2
+        fi
+    fi
     vigil_publish_launchers "$@"
 }
 
