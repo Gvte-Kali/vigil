@@ -150,10 +150,15 @@ def pdfid_scan(path: Path, executable: str, timeout: int):
     if result.returncode:
         raise ValueError(f"PDFiD exit {result.returncode}")
     found = []
+    seen = set()
     for line in result.stdout.splitlines():
-        match = re.match(r"^\s*/(JavaScript|JS|OpenAction|AA|Launch|EmbeddedFile|RichMedia)\s+(\d+)\s*$", line)
-        if match and int(match.group(2)):
-            found.append((match.group(1), int(match.group(2))))
+        match = re.match(r"^\s*/(JavaScript|JS|OpenAction|AA|Launch|EmbeddedFile|RichMedia)\s+(\d+)(?:\s*\(\d+\))?\s*$", line)
+        if match:
+            seen.add(match.group(1))
+            if int(match.group(2)):
+                found.append((match.group(1), int(match.group(2))))
+    if not {"JavaScript", "JS", "OpenAction", "AA", "Launch", "EmbeddedFile"}.issubset(seen):
+        raise ValueError("Incomplete PDFiD output")
     return found
 
 
