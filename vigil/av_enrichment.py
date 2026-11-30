@@ -25,6 +25,7 @@ import tempfile
 import time
 from typing import Any
 import zipfile
+import warnings
 
 if __package__:
     from .yara_externals import file_externals
@@ -325,6 +326,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     begun = time.monotonic()
     evidence = []
     raw_yara = []
+    yara_diagnostics = []
     information = Counter()
     yara_audit = Counter()
     skipped = Counter()
@@ -510,7 +512,16 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 counts["yara_files"] += 1
                 counts["yara_bytes"] += metadata.st_size
                 try:
-                    matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"], externals=file_externals(path, header))
+                    with warnings.catch_warnings(record=True) as captured:
+                        warnings.simplefilter("always", RuntimeWarning)
+                        matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"], externals=file_externals(path, header))
+                    for warning in captured:
+                        skipped["yara_warnings"] += 1
+                        if len(yara_diagnostics) < 1000:
+                            yara_diagnostics.append({"path": str(path), "message": str(warning.message), "type": "warning"})
+                        print(f"YARA warning: {str(path)!r}: {str(warning.message)!r}", file=sys.stderr)
+                    if captured:
+                        emit("yara", path, "match_limit", "uninspected", "YARA reported a scan warning; some matches may be incomplete")
                     for match in matches:
                         severity, reason = yara_qualification(match, kind, qualification_policy, parsed_pdf)
                         origin = yara_origin(str(match.namespace))
@@ -527,8 +538,12 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                             skipped["yara_raw_truncated"] += 1
                         emit("yara", path, str(match.rule), severity,
                              f"YARA match: {origin['collection']}:{match.rule} [{match.namespace}]")
-                except Exception:
+                except Exception as error:
                     skipped["yara_errors"] += 1
+                    if len(yara_diagnostics) < 1000:
+                        yara_diagnostics.append({"path": str(path), "message": str(error), "type": "error"})
+                    print(f"YARA error: {str(path)!r}: {str(error)!r}", file=sys.stderr)
+                    emit("yara", path, "scan_error", "uninspected", "YARA scan failed: " + str(error))
         if profile == "deep":
             if kind == "unknown" and metadata.st_size:
                 sample = header[:1 << 20]
@@ -558,7 +573,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     issue_keys = ("unreadable_metadata", "unreadable_files", "file_limit", "findings_truncated",
                   "office_not_scanned", "lnk_not_scanned", "office_budget", "lnk_budget",
                   "office_errors", "lnk_errors", "pdfid_unavailable", "pdfid_budget",
-                  "pdfid_errors", "yara_budget", "yara_errors", "archive_member_limit",
+                  "pdfid_errors", "yara_budget", "yara_errors", "yara_warnings", "archive_member_limit",
                   "time_budget", "hash_budget", "signature_budget",
                   "archive_unreadable", "archive_too_large", "hash_errors", "signature_errors")
     coverage_issues = [f"{key}: {skipped[key]}" for key in issue_keys if skipped[key]]
@@ -575,7 +590,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
         "roots": [str(root) for root in roots],
         "counts": dict(counts), "engines": engines, "skipped": dict(skipped),
         "yara_rules_sha256": yara_digest,
-        "findings": evidence, "yara_matches": raw_yara,
+        "findings": evidence, "yara_matches": raw_yara, "yara_diagnostics": yara_diagnostics,
         "informational_summary": dict(information),
         "yara_audit": [{"namespace": ns, "rule": rule, "format": kind, "severity": severity,
                         "matches": count, **yara_origin(ns)}
