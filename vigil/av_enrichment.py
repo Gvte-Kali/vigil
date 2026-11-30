@@ -26,6 +26,11 @@ import time
 from typing import Any
 import zipfile
 
+if __package__:
+    from .yara_externals import file_externals
+else:
+    from yara_externals import file_externals
+
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "config/yara/vigil_triage.yar"
 PROFILE_CONFIG = {
@@ -505,7 +510,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 counts["yara_files"] += 1
                 counts["yara_bytes"] += metadata.st_size
                 try:
-                    matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"])
+                    matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"], externals=file_externals(path))
                     for match in matches:
                         severity, reason = yara_qualification(match, kind, qualification_policy, parsed_pdf)
                         origin = yara_origin(str(match.namespace))
