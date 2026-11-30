@@ -1,0 +1,48 @@
+name: Antivirus regression
+
+on:
+  push:
+    paths:
+      - "vigil/av_enrichment.py"
+      - "vigil/antivirus_reports.py"
+      - "vigil/desktop.py"
+      - "vigil/tui.py"
+      - "vigil/quick_actions.py"
+      - "scripts/clamav/**"
+      - "scripts/pdf/vigil_pdf.py"
+      - "config/yara/**"
+      - "config/antivirus/**"
+      - "tests/test_av_enrichment.py"
+      - "tests/test_antivirus_reports.py"
+      - ".github/workflows/antivirus-regression.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  antivirus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install test dependencies and antivirus analyzers
+        run: |
+          python -m pip install pydantic PyYAML typer textual Pillow reportlab yara-python oletools LnkParse3
+      - name: Check Python syntax
+        run: |
+          python -m py_compile vigil/av_enrichment.py vigil/antivirus_reports.py vigil/quick_actions.py vigil/tui.py vigil/desktop.py scripts/pdf/vigil_pdf.py
+      - name: Check shell syntax
+        run: |
+          bash -n scripts/clamav/vigil_clamav_full_scan.sh
+          bash -n scripts/clamav/vigil_clamav_scan.sh
+      - name: Test antivirus enhancements and reporting
+        run: |
+          python -m unittest discover -s tests -p test_av_enrichment.py -v
+          python -m unittest discover -s tests -p test_antivirus_reports.py -v
+          python -m unittest discover -s tests -p test_pdf_localization.py -v
+      - name: Validate bundled YARA rules
+        run: |
+          python -c "import yara; yara.compile(filepath='config/yara/vigil_triage.yar')"
