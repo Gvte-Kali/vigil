@@ -476,14 +476,32 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     }
 
 
+def diagnostic() -> dict[str, str]:
+    """Report each optional engine without requiring a mounted device or sudo."""
+    yara_rules, yara_issue = compile_yara()
+    return {
+        "clamav": shutil.which("clamscan") or "unavailable",
+        "yara_python": "ready" if yara_rules is not None else (yara_issue or "unavailable"),
+        "oletools": "ready" if importlib.util.find_spec("oletools") else "unavailable",
+        "LnkParse3": "ready" if importlib.util.find_spec("LnkParse3") else "unavailable",
+        "pdfid": shutil.which("pdfid") or shutil.which("pdfid.py") or "unavailable",
+        "osslsigncode": shutil.which("osslsigncode") or "unavailable",
+        "forensic_signatures": "ready" if load_format_signatures() else "unavailable",
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Vigil read-only antivirus enrichment")
     parser.add_argument("--root", type=Path, action="append", required=False)
     parser.add_argument("--profile", choices=sorted(PROFILE_CONFIG), default="standard")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--doctor", action="store_true", help="Report installed scanner engines")
     parser.add_argument("--worker", choices=("office", "lnk"))
     parser.add_argument("target", nargs="?")
     args = parser.parse_args(argv)
+    if args.doctor:
+        print(json.dumps(diagnostic(), ensure_ascii=False, indent=2))
+        return 0
     if args.worker:
         if not args.target:
             parser.error("worker requires a target")
