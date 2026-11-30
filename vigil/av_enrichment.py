@@ -640,7 +640,17 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
         coverage_issues.append(yara_issue or "YARA unavailable")
     if profile == "deep" and not denylist:
         coverage_issues.append("offline SHA-256 reference list is empty; reputation coverage unavailable")
+    # Correlation is descriptive: independent tools may share the same underlying evidence.
+    correlated = {}
+    for finding in evidence:
+        if finding["severity"] not in {"threat", "suspicious"}:
+            continue
+        row = correlated.setdefault(finding["path"], set())
+        tool = finding["tool"]
+        row.add({"pdfid": "pdf", "lnkparse3": "lnk"}.get(tool, tool))
     return {
+        "correlations": [{"path": path, "engines": sorted(tools)}
+                         for path, tools in sorted(correlated.items()) if len(tools) > 1],
         "schema_version": 1, "profile": profile,
         "started_utc": started_utc,
         "duration_seconds": round(time.monotonic() - begun, 2),
