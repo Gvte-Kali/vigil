@@ -162,6 +162,46 @@ printf '%s\n' '----------- SCAN SUMMARY -----------' 'Scanned files: 1' 'Infecte
             self.assertEqual(result["status"], "failed")
             self.assertEqual(result["verdict"], "blocked")
 
+    @unittest.skipUnless(importlib.util.find_spec("reportlab"), "ReportLab unavailable")
+    def test_pdf_separates_encrypted_alerts_and_groups_indicators(self):
+        generator = ROOT / "scripts/pdf/vigil_pdf.py"
+        spec = importlib.util.spec_from_file_location("vigil_pdf", generator)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            fixture(run, expected=1, errors=1, infected=2, text=(
+                "/investigation/test/eicar.com: Eicar-Test-Signature FOUND\\n"
+                "/investigation/test/encrypted.zip: Heuristics.Encrypted.Zip FOUND"))
+            (run / "scan-profile.txt").write_text("deep")
+            (run / "scan-enrichment.json").write_text(json.dumps({
+                "profile": "deep", "coverage": "partial",
+                "coverage_issues": ["archive_unreadable: 1"],
+                "findings": [
+                    {"tool": "yara", "path": "/investigation/test/rapport.pdf",
+                     "code": f"rule_{i}", "severity": "suspicious",
+                     "detail": f"YARA match: community:rule_{i} [community_" + "a" * 64 + "]"}
+                    for i in range(6)
+                ],
+                "informational_summary": {"yara:domain": 27},
+                "counts": {"files": 2, "yara_files": 2},
+                "engines": {"yara": "ok"},
+            }))
+            summary = scan_summary(run, 0, 0)
+            self.assertEqual(summary["threats"], 1)
+            self.assertEqual(summary["encrypted_alerts"], 1)
+            pdf, status = publish_report(run, "Integration PDF", START, "Analyst", "Demo",
+                                         module.build_antivirus_report, 0, 0)
+            self.assertTrue(pdf.is_file())
+            self.assertEqual(summary["verdict"], "threat")
+            if shutil.which("pdftotext"):
+                contents = subprocess.check_output(["pdftotext", "-layout", str(pdf), "-"], text=True)
+                self.assertIn("Archives chiffrées non inspectées", contents)
+                self.assertIn("Alertes ClamAV brutes", contents)
+                self.assertIn("Indicateurs informatifs", contents)
+                self.assertIn("rule_5", contents)
+                self.assertNotIn("community_" + "a" * 64, contents)
+
     def test_enrichment_verdicts_and_encrypted_heuristics(self):
         with tempfile.TemporaryDirectory() as directory:
             run = Path(directory)
