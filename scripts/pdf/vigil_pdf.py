@@ -2917,7 +2917,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
     if summary["logs"]:
         _section_clamav(story, styles, [str(log) for log in summary["logs"]], "Antivirus",
                         options.read_text(errors="replace").strip() if options.exists() else "",
-                        status=summary.get("execution_status", summary["status"]), show_engine=False)
+                        status=summary["status"], show_engine=False)
     else:
         story.append(Paragraph(tr("Aucun journal ClamAV exploitable.", "No usable ClamAV log."), styles["StatusDesc"]))
     enrichment = summary.get("enrichment")
