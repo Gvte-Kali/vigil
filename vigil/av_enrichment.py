@@ -361,9 +361,11 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
         raise ValueError("invalid profile")
     settings = PROFILE_CONFIG[profile]
     begun = time.monotonic()
+    started_utc = datetime.now(timezone.utc).isoformat()
     evidence = []
     raw_yara = []
     yara_diagnostics = []
+    parser_diagnostics = []
     information = Counter()
     yara_audit = Counter()
     skipped = Counter()
@@ -418,6 +420,13 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     if profile == "deep" and shutil.which("osslsigncode"):
         engines["signatures"] = "ok"
     tasks = Counter()
+    def parser_failure(engine, path, error):
+        skipped[engine + "_errors"] += 1
+        message = str(error)[:500]
+        if len(parser_diagnostics) < 1000:
+            parser_diagnostics.append({"engine": engine, "path": str(path), "message": message})
+        print(f"{engine} error: {str(path)!r}: {message!r}", file=sys.stderr)
+        emit(engine, path, "parser_error", "uninspected", message)
     def emit(tool, path, code, severity, detail):
         counts[severity] += 1
         if severity == "informational":
@@ -481,15 +490,15 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             for pattern, label in SUSPICIOUS_SCRIPT:
                 if pattern.search(header):
                     emit("scripts", path, label, "suspicious", f"Static script indicator: {label}")
-        if kind == "pdf" or suffix == ".pdf":
+        if kind == "pdf":
             counts["pdf"] += 1
             parsed_pdf = None
             if pdfid_binary and metadata.st_size <= settings["parser_size"] and tasks["pdfid"] < settings["parser_max"]:
                 tasks["pdfid"] += 1
                 try:
                     parsed_pdf = pdfid_scan(path, pdfid_binary, settings["timeout"])
-                except (OSError, ValueError, subprocess.TimeoutExpired):
-                    skipped["pdfid_errors"] += 1
+                except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                    parser_failure("pdfid", path, error)
             elif not pdfid_binary:
                 skipped["pdfid_unavailable"] += 1
             else:
@@ -521,7 +530,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                         emit("oletools", path, "vba_macro", "suspicious",
                              "VBA macro present: " + ", ".join(office.get("clues", []))[:150])
                 except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
-                    skipped["office_errors"] += 1
+                    parser_failure("office", path, error)
         if suffix in LNK_SUFFIXES:
             counts["lnk"] += 1
             if RISKY_LNK.search(header) or RISKY_LNK.search(header.decode("utf-16le", "ignore").encode("utf-8")):
@@ -536,8 +545,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                     parsed = isolated_parser("lnk", path, settings["timeout"])
                     if re.search(r"(?i)(powershell|mshta|wscript|cmd\.exe)", parsed.get("metadata", "")):
                         emit("lnkparse3", path, "launcher", "suspicious", "Script interpreter referenced by shortcut")
-                except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
-                    skipped["lnk_errors"] += 1
+                except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+                    parser_failure("lnk", path, error)
         yara_target = (profile == "deep" or kind in {"pe", "elf", "pdf", "ole"}
                        or suffix in (SCRIPT_SUFFIXES | OFFICE_SUFFIXES | PDF_SUFFIXES
                                      | LNK_SUFFIXES | EXECUTABLE_SUFFIXES))
@@ -546,12 +555,13 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 skipped["yara_budget"] += 1
             else:
                 tasks["yara"] += 1
-                counts["yara_files"] += 1
-                counts["yara_bytes"] += metadata.st_size
+                counts["yara_attempted"] += 1
                 try:
                     with warnings.catch_warnings(record=True) as captured:
                         warnings.simplefilter("always", RuntimeWarning)
                         matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"], externals=file_externals(path, header))
+                    counts["yara_files"] += 1
+                    counts["yara_bytes"] += metadata.st_size
                     for warning in captured:
                         skipped["yara_warnings"] += 1
                         if len(yara_diagnostics) < 1000:
@@ -614,6 +624,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                   "time_budget", "hash_budget", "signature_budget",
                   "archive_unreadable", "archive_too_large", "hash_errors", "signature_errors")
     coverage_issues = [f"{key}: {skipped[key]}" for key in issue_keys if skipped[key]]
+    if counts["uninspected"]:
+        coverage_issues.append(f"uninspected indicators: {counts['uninspected']}")
     if policy_error:
         coverage_issues.append("YARA qualification policy rejected: " + policy_error)
     if yara_rules is None:
@@ -622,12 +634,13 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
         coverage_issues.append("offline SHA-256 reference list is empty; reputation coverage unavailable")
     return {
         "schema_version": 1, "profile": profile,
-        "started_utc": datetime.now(timezone.utc).isoformat(),
+        "started_utc": started_utc,
         "duration_seconds": round(time.monotonic() - begun, 2),
         "roots": [str(root) for root in roots],
         "counts": dict(counts), "engines": engines, "skipped": dict(skipped),
         "yara_rules_sha256": yara_digest,
         "findings": evidence, "yara_matches": raw_yara, "yara_diagnostics": yara_diagnostics,
+        "parser_diagnostics": parser_diagnostics,
         "informational_summary": dict(information),
         "yara_audit": [{"namespace": ns, "rule": rule, "format": kind, "severity": severity,
                         "matches": count, **yara_origin(ns)}
