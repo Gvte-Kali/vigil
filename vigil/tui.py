@@ -308,6 +308,11 @@ class Workspace(App):
                                              value="all", allow_blank=False, id="tool-filter")
                                 yield DataTable(id="tool-table", cursor_type="row")
                                 yield b("diagnose", "Détails du diagnostic", "Diagnostic details")
+                        with TabPane(t("Catalogue YARA", "YARA catalogue"), id="yara-catalogue"):
+                            with VerticalScroll():
+                                yield Static(t("Connexion Internet nécessaire pour télécharger les règles. Utilisation hors ligne après installation.", "Internet required to download rules. Offline use after installation."))
+                                yield Static(id="yara-catalogue-status", markup=False)
+                                yield Button(t("Installer / actualiser toutes les collections", "Install / update all collections"), id="yara-install-all")
                         with TabPane(t("Catalogue de modules", "Module catalogue"), id="catalogue"):
                             yield Static(t("Catalogue de modules", "Module catalogue"), classes="heading")
                             with Horizontal(id="case-tools-modules"):
@@ -323,7 +328,17 @@ class Workspace(App):
         yield StatusIndicator(id="status-bar")
         yield Footer()
 
+    @work(exclusive=True, group="yara-catalogue", exit_on_error=False)
+    async def install_yara_catalogue(self):
+        from . import yara_catalogue
+        widget = self.query_one("#yara-catalogue-status", Static)
+        widget.update("Téléchargement / Downloading…")
+        result = await asyncio.to_thread(yara_catalogue.install_all)
+        widget.update(result + "\n" + yara_catalogue.describe())
+
     def on_mount(self):
+        from . import yara_catalogue
+        self.query_one("#yara-catalogue-status", Static).update(yara_catalogue.describe())
         self.adjust_sidebar()
         self.start_workspace()
 
@@ -615,6 +630,9 @@ class Workspace(App):
             storage.require_active_case(connection, case_id)
 
     def on_button_pressed(self, event):
+        if event.button.id == "yara-install-all":
+            self.install_yara_catalogue()
+            return
         action = event.button.id
         if action and action.startswith("nav-"):
             event.stop()
