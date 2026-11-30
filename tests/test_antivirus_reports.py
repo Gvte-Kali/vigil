@@ -33,6 +33,19 @@ def fake_generator(pdf, *_):
 
 
 class AntivirusReportsTest(unittest.TestCase):
+    def test_clamav_warning_and_signature_qualification(self):
+        spec = importlib.util.spec_from_file_location("vigil_pdf_warning_test", ROOT / "scripts/pdf/vigil_pdf.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "clamav.log"
+            log.write_text("LibClamAV Warning: vba_readdir_new: Record stretches past the end of the file\n/test: Win.Test.EICAR_HDB-1 FOUND\n")
+            parsed = module._parse_clamav_log(str(log))
+            self.assertEqual(len(parsed["warnings"]), 1)
+            self.assertEqual(len(parsed["infected_files"]), 1)
+            self.assertIn("test", module.clamav_signature_category("Win.Test.EICAR-HDB-1"))
+            self.assertIn("chiffré", module.clamav_signature_category("Heuristics.Encrypted.Zip"))
+
     def test_name_validation(self):
         self.assertEqual(report_name("", START), "rapport_antivirus_2026-11-26_14-22-35.pdf")
         self.assertEqual(report_name("Rapport équipe A", START), "Rapport équipe A.pdf")
