@@ -1,7 +1,7 @@
 import subprocess
 import traceback
 from PySide6.QtCore import QThread, Signal
-from .yara_catalogue import install, install_all, uninstall
+from .yara_catalogue import install, install_all, uninstall, purge_legacy
 from .yara_manager import prepare_profiles
 
 
@@ -20,6 +20,8 @@ class CatalogueWorker(QThread):
 
     def run(self):
         try:
+            if not self.remove and not self.rebuild:
+                purge_legacy(self.log_text.emit)
             if self.rebuild:
                 result = "Manual rebuild"
             elif isinstance(self.key, (list, tuple)):
