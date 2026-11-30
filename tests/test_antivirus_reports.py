@@ -157,7 +157,8 @@ printf '%s\n' '----------- SCAN SUMMARY -----------' 'Scanned files: 1' 'Infecte
                           "Fichiers ignorés, erreurs et limites", "Conclusion et statut final"]
                 positions = [contents.index(title) for title in titles]
                 self.assertEqual(positions, sorted(positions))
-                self.assertIn("Scan incomplet", contents)
+                self.assertIn("scan incomplet", contents.casefold())
+                self.assertIn("Couverture\n\nIncomplète", contents)
                 self.assertIn("/profile/clamav", contents)
                 self.assertIn("192 h", contents)
                 self.assertNotIn("AUCUNE MENACE DÉTECTÉE", contents)
