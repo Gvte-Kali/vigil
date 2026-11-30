@@ -555,6 +555,12 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
         if yara_rules and yara_target:
             if metadata.st_size > settings["yara_size"] or tasks["yara"] >= settings["yara_max"]:
                 skipped["yara_budget"] += 1
+                reason = ("file_size_limit" if metadata.st_size > settings["yara_size"] else "file_count_limit")
+                detail = (f"YARA file size {metadata.st_size} exceeds {settings['yara_size']} bytes"
+                          if reason == "file_size_limit" else f"YARA file count limit {settings['yara_max']} reached")
+                if len(yara_diagnostics) < 1000:
+                    yara_diagnostics.append({"path": str(path), "message": detail, "type": reason})
+                emit("yara", path, reason, "uninspected", detail)
             else:
                 tasks["yara"] += 1
                 counts["yara_attempted"] += 1
