@@ -517,14 +517,15 @@ class Workspace(QMainWindow):
                                        "Catalogue YARA", "YARA catalogue")
         notice = QLabel()
         self.bind(notice.setText,
-                  "Connexion Internet nécessaire pour télécharger les règles. Utilisation hors ligne après installation.",
-                  "Internet required to download rules. Offline use after installation.")
+                  "Cochez les collections ou sélectionnez les lignes avec Ctrl / Maj. Les deux sélections sont cumulées. Internet requis pour télécharger les règles.",
+                  "Check collections or select rows with Ctrl / Shift. Both selections are combined. Internet required for downloads.")
         notice.setWordWrap(True)
         yara_page.addWidget(notice)
         actions = QHBoxLayout()
         yara_page.addLayout(actions)
         table = self.data_table(6)
-        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setAlternatingRowColors(True)
         for column, width in enumerate((210, 170, 140, 110, 110)):
             table.setColumnWidth(column, width)
@@ -586,20 +587,23 @@ class Workspace(QMainWindow):
                 cache_label.setText(self.tr_pair("Vérification impossible", "Verification failed"))
                 details.appendPlainText(str(error))
 
-        def selected_key():
-            item = table.item(table.currentRow(), 0)
-            return item.data(Qt.ItemDataRole.UserRole) if item else None
+        def selected_keys():
+            return [table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+                    for row in range(table.rowCount())
+                    if table.item(row, 0).checkState() == Qt.CheckState.Checked
+                    or table.item(row, 0).isSelected()]
 
         def refresh_yara(*_):
-            previous = selected_key()
+            previous = set(selected_keys())
+            table.blockSignals(True)
             meta = yara_catalogue.status()
             table.setRowCount(0)
             for key, (repo, profile) in yara_catalogue.SOURCES.items():
                 entry = meta.get(key) or {}
                 first = self.add_table_row(table, [
                     names.get(key, key),
-                    self.tr_pair("Standard + Approfondi", "Standard + Deep") if profile == "standard"
-                    else self.tr_pair("Approfondi", "Deep"),
+                    self.tr_pair("Standard + Approfondi", "Standard + Deep") if key == "reversinglabs"
+                    else self.tr_pair("Inactive — audit", "Inactive — review"),
                     self.tr_pair("Installée", "Installed") if entry else self.tr_pair("Non installée", "Not installed"),
                     str(len(entry.get("sources", {}))) if entry else "—",
                     str(len(entry.get("rejected", []))) if entry else "—",
@@ -607,24 +611,24 @@ class Workspace(QMainWindow):
                 ])
                 first.setData(Qt.ItemDataRole.UserRole, key)
                 first.setToolTip(repo)
-                if key == previous:
-                    table.selectRow(first.row())
-            if table.currentRow() < 0 and table.rowCount():
-                table.selectRow(0)
+                first.setFlags(first.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                first.setCheckState(Qt.CheckState.Checked if key in previous else Qt.CheckState.Unchecked)
+            table.blockSignals(False)
             update_buttons()
 
         def update_buttons(*_):
             busy = self.yara_worker.isRunning()
-            selected_button.setEnabled(not busy and selected_key() is not None)
+            selected_button.setEnabled(not busy and bool(selected_keys()))
             all_button.setEnabled(not busy)
             rebuild_button.setEnabled(not busy)
             auto_compile.setEnabled(not busy)
-            remove_button.setEnabled(not busy and selected_key() is not None)
+            table.setEnabled(not busy)
+            remove_button.setEnabled(not busy and bool(selected_keys()))
 
         def start_yara(key=None, remove=False, rebuild=False):
             if self.yara_worker.isRunning():
                 return
-            status_label.setText(self.tr_pair("Téléchargement et validation en cours…", "Downloading and validating…"))
+            status_label.setText(self.tr_pair("Suppression en cours…", "Removing…") if remove else self.tr_pair("Opération YARA en cours…", "YARA operation in progress…"))
             details.clear()
             console.show()
             console.raise_()
@@ -637,16 +641,17 @@ class Workspace(QMainWindow):
             status_label.setText(self.tr_pair("Opération terminée — consulter le bilan.", "Operation finished — see results."))
 
         selected_button = self.button(actions, "Installer / actualiser la sélection",
-                                      "Install / update selection", lambda: start_yara(selected_key()), primary=True)
+                                      "Install / update selection", lambda: start_yara(selected_keys()), primary=True)
         all_button = self.button(actions, "Tout installer / actualiser",
                                  "Install / update all", lambda: start_yara())
         def remove_yara():
-            key = selected_key()
-            if key and QMessageBox.question(self, "YARA", self.tr_pair(
-                    f"Supprimer la collection {key} ?", f"Remove collection {key}?")) == QMessageBox.StandardButton.Yes:
-                start_yara(key, True)
+            keys = selected_keys()
+            names_text = ", ".join(keys)
+            if keys and QMessageBox.question(self, "YARA", self.tr_pair(
+                    f"Supprimer les collections : {names_text} ?", f"Remove collections: {names_text}?")) == QMessageBox.StandardButton.Yes:
+                start_yara(keys, True)
 
-        remove_button = self.button(actions, "Supprimer la collection", "Remove collection", remove_yara)
+        remove_button = self.button(actions, "Supprimer la sélection", "Remove selection", remove_yara)
         self.button(actions, "Console", "Console", console.show)
         actions.addStretch(1)
         yara_page.addWidget(status_label)
@@ -660,6 +665,7 @@ class Workspace(QMainWindow):
         yara_page.addWidget(table, 1)
         self.yara_worker.cache_text.connect(cache_label.setText)
         table.itemSelectionChanged.connect(update_buttons)
+        table.itemChanged.connect(update_buttons)
         self.yara_worker.log_text.connect(details.appendPlainText)
         self.yara_worker.finished_text.connect(finished_yara)
         self.yara_worker.finished.connect(refresh_yara)
