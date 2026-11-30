@@ -57,9 +57,17 @@ FINDING_LIMIT = 250
 INFORMATIONAL_YARA = {"domain", "ip", "url", "contains_base64", "base64_table", "big_numbers1"}
 
 
-def qualify_yara(match):
-    """Generic extraction rules are not standalone malware evidence."""
-    return "informational" if match.rule.casefold() in INFORMATIONAL_YARA else "suspicious"
+def qualify_yara(match, kind="unknown"):
+    """Conservative qualification: analyst and unknown rules remain suspicious."""
+    namespace = str(match.namespace)
+    name = str(match.rule).casefold()
+    if namespace in {"vigil", "custom"}:
+        return "suspicious"
+    if name in INFORMATIONAL_YARA:
+        return "informational"
+    if kind == "pdf" and name in {"vmware_detection", "qemu_detection", "vmdetect"}:
+        return "informational"
+    return "suspicious"
 
 ENGINE_LIMIT = 15
 MAX_RESULT_BYTES = 192 << 10
@@ -320,6 +328,12 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
         if len(evidence) < FINDING_LIMIT:
             evidence.append(finding(tool, str(path), code, severity, detail))
         else:
+            # Keep threats ahead of lower-priority evidence when the report fills.
+            if severity == "threat":
+                for index in range(len(evidence) - 1, -1, -1):
+                    if evidence[index]["severity"] != "threat":
+                        evidence[index] = finding(tool, str(path), code, severity, detail)
+                        break
             skipped["findings_truncated"] += 1
 
     for path, metadata in inventory(roots, settings["max_files"]):
@@ -441,10 +455,13 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 try:
                     matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"])
                     for match in matches:
-                        severity = qualify_yara(match)
-                        raw_yara.append({"path": str(path), "rule": str(match.rule),
-                                         "namespace": str(match.namespace), "severity": severity,
-                                         "format": kind})
+                        severity = qualify_yara(match, kind)
+                        if len(raw_yara) < 10000:
+                            raw_yara.append({"path": str(path), "rule": str(match.rule),
+                                             "namespace": str(match.namespace), "severity": severity,
+                                             "format": kind})
+                        else:
+                            skipped["yara_raw_truncated"] += 1
                         emit("yara", path, str(match.rule), severity,
                              f"YARA match: {match.namespace}:{match.rule}")
                 except Exception:
