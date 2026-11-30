@@ -76,6 +76,10 @@ REVIEWED_INFORMATIONAL = {
     ("community_716e0de505193587ea61deb82fa6d2a0526a960987886778e3ea7d2fb1d5dec7", "maldoc_OLE_file_magic_number"): "OLE file signature alone is not malicious",
     ("community_31d701c86633667bf0310c64ad768aba8d04811a6d4b8a61b9f946a63f97c400", "office_document_vba"): "Macro presence needs active-behaviour correlation",
     ("community_31ad71415c762b652abc3a16b12d56a6926f38cbc008411966900189ab464973", "powershell"): "Generic occurrence of the word PowerShell",
+    ("community_7185b83fcfe0225cc6765eedbd9ad344dea36cd29c1af2e3546b5211f4598ede", "rat_rdp"): "Any RDP registry string, not an observed remote-access action",
+    ("community_7185b83fcfe0225cc6765eedbd9ad344dea36cd29c1af2e3546b5211f4598ede", "cred_ff"): "Any Firefox profile database name, not credential theft",
+    ("community_7185b83fcfe0225cc6765eedbd9ad344dea36cd29c1af2e3546b5211f4598ede", "spreading_file"): "Any autorun.inf or desktop.ini name, not malware propagation",
+    ("community_7185b83fcfe0225cc6765eedbd9ad344dea36cd29c1af2e3546b5211f4598ede", "ldpreload"): "Common libc function names, not an observed LD_PRELOAD attack",
 }
 REVIEWED_PDF_CONDITIONAL = {
     ("community_7f95375550048b9ea308a5ccc1afc70ecccdf79f8f6f362382f0eb2f88fdadee",
