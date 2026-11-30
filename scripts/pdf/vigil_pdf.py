@@ -2921,6 +2921,14 @@ def build_antivirus_report(path, run, summary, started, user, project):
             (tr("Exécutables", "Executables"), str(counts.get("executables", 0))),
             (tr("Fichiers cachés", "Hidden files"), str(counts.get("hidden", 0))),
         ]))
+        informational = enrichment.get("informational_summary") or {}
+        if informational:
+            story.append(Paragraph(tr("Indicateurs informatifs", "Informational indicators"), styles["SectionTitle"]))
+            story.append(Paragraph(tr("Ces correspondances ne modifient pas le verdict. Le détail technique reste dans le JSON.",
+                                       "These matches do not affect the verdict. Technical details remain in JSON."), styles["StatusDesc"]))
+            story.append(av_detail_table([tr("Indicateur", "Indicator"), tr("Occurrences", "Occurrences")],
+                                         [(key, str(value)) for key, value in sorted(informational.items(), key=lambda item: (-item[1], item[0]))],
+                                         [135, 30], styles))
         findings = [r for r in summary.get("findings", []) if isinstance(r, dict)]
         groups = [
             (tr("Détections YARA", "YARA detections"), {"yara"}),
@@ -2987,8 +2995,15 @@ def build_antivirus_report(path, run, summary, started, user, project):
                     bg, ink, symbol = palette.get(severity, ("#E5E7EB", "#374151", "?"))
                     code = str(record.get("code", ""))
                     detail = str(record.get("detail", ""))
-                    if record.get("tool") == "yara" and detail == "Trusted YARA rule matched: " + code:
-                        detail = ""
+                    if record.get("tool") == "yara":
+                        if detail == "Trusted YARA rule matched: " + code:
+                            detail = ""
+                        elif detail.startswith("YARA match: "):
+                            detail = re.sub(r" \[[a-zA-Z0-9_]+_[0-9a-f]{64}\]$", "", detail)
+                            prefix = "YARA match: "
+                            origin = detail[len(prefix):]
+                            if origin.endswith(":" + code):
+                                detail = origin.rsplit(":", 1)[0]
                     label = ("[" + symbol + "] " + severities.get(severity, str(severity or "")) + " · " +
                              (str(record.get("tool", "")) + " · " if len(tools) != 1 else "") +
                              code + (" — " + detail if detail else ""))
