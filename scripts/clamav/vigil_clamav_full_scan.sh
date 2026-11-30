@@ -208,6 +208,7 @@ if [ "$GEN_PDF" = 1 ]; then
         export VIGIL_LEGACY_SCAN_DIR
     fi
     export VIGIL_ANTIVIRUS_REPORT_RUN="$VIGIL_LEGACY_SCAN_DIR"
+    printf '%s\n' "$SCAN_PROFILE" > "$VIGIL_ANTIVIRUS_REPORT_RUN/scan-profile.txt"
     export VIGIL_MOUNT_TRIAGE_JSON_OUT="$VIGIL_ANTIVIRUS_REPORT_RUN/usb-triage.json"
     _scan_rc=125
     finalize_report() {
