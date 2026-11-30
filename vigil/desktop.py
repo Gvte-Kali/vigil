@@ -538,8 +538,16 @@ class Workspace(QMainWindow):
         status_label.setWordWrap(True)
         details = QPlainTextEdit()
         details.setReadOnly(True)
-        details.setMaximumHeight(150)
-        details.hide()
+        console = QDialog(self)
+        console.setWindowTitle("Vigil — YARA")
+        console.resize(850, 500)
+        console_layout = QVBoxLayout(console)
+        console_layout.addWidget(details)
+        copy_button = QPushButton()
+        self.bind(copy_button.setText, "Copier les logs", "Copy logs")
+        copy_button.clicked.connect(lambda: QApplication.clipboard().setText(details.toPlainText()))
+        console_layout.addWidget(copy_button)
+        details.setMaximumBlockCount(20000)
         names = {
             "reversinglabs": "ReversingLabs", "signature-base": "Signature Base",
             "elastic": "Elastic Protections", "jpcert": "JPCERT/CC",
@@ -579,29 +587,39 @@ class Workspace(QMainWindow):
             busy = self.yara_worker.isRunning()
             selected_button.setEnabled(not busy and selected_key() is not None)
             all_button.setEnabled(not busy)
+            remove_button.setEnabled(not busy and selected_key() is not None)
 
-        def start_yara(key=None):
+        def start_yara(key=None, remove=False):
             if self.yara_worker.isRunning():
                 return
             status_label.setText(self.tr_pair("Téléchargement et validation en cours…", "Downloading and validating…"))
-            details.hide()
-            self.yara_worker.start_once(key)
+            details.clear()
+            console.show()
+            console.raise_()
+            self.yara_worker.start_once(key, remove)
             update_buttons()
 
         def finished_yara(result):
-            details.setPlainText(result)
-            details.show()
+            details.appendPlainText(result)
             status_label.setText(self.tr_pair("Opération terminée — consulter le bilan.", "Operation finished — see results."))
 
         selected_button = self.button(actions, "Installer / actualiser la sélection",
                                       "Install / update selection", lambda: start_yara(selected_key()), primary=True)
         all_button = self.button(actions, "Tout installer / actualiser",
                                  "Install / update all", lambda: start_yara())
+        def remove_yara():
+            key = selected_key()
+            if key and QMessageBox.question(self, "YARA", self.tr_pair(
+                    f"Supprimer la collection {key} ?", f"Remove collection {key}?")) == QMessageBox.StandardButton.Yes:
+                start_yara(key, True)
+
+        remove_button = self.button(actions, "Supprimer la collection", "Remove collection", remove_yara)
+        self.button(actions, "Console", "Console", console.show)
         actions.addStretch(1)
         yara_page.addWidget(status_label)
         yara_page.addWidget(table, 1)
-        yara_page.addWidget(details)
         table.itemSelectionChanged.connect(update_buttons)
+        self.yara_worker.log_text.connect(details.appendPlainText)
         self.yara_worker.finished_text.connect(finished_yara)
         self.yara_worker.finished.connect(refresh_yara)
         refresh_yara()
