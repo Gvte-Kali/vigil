@@ -150,6 +150,18 @@ printf '%s\n' '----------- SCAN SUMMARY -----------' 'Scanned files: 1' 'Infecte
                 self.assertNotIn("AUCUNE MENACE DÉTECTÉE", contents)
 
 
+    def test_blocked_usb_is_a_distinct_verdict(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            (run / "usb-triage.json").write_text(json.dumps({
+                "baseline_count": 1, "after_count": 2, "new_count": 1,
+                "hid_count": 1, "blocked_count": 1,
+                "blacklisted_count": 0, "block_fail_count": 0,
+            }))
+            result = scan_summary(run, 125, 1)
+            self.assertEqual(result["status"], "failed")
+            self.assertEqual(result["verdict"], "blocked")
+
     def test_enrichment_verdicts_and_encrypted_heuristics(self):
         with tempfile.TemporaryDirectory() as directory:
             run = Path(directory)
