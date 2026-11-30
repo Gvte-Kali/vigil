@@ -50,6 +50,11 @@ if [[ "$1" == "-s" ]]; then
 fi
 [[ "$1" == "install" ]] || exit 4
 printf '%s\\n' osslsigncode libvigilav >> "$FAKE_INSTALLED"
+for package in "$@"; do
+    if [[ "$package" == pdfid ]]; then
+        printf '%s\\n' pdfid >> "$FAKE_INSTALLED"
+    fi
+done
 sort -u "$FAKE_INSTALLED" -o "$FAKE_INSTALLED"
 """,
             "sudo": """#!/usr/bin/bash
@@ -82,6 +87,15 @@ exec "$@"
             self.assertNotIn("pdfid", manifest)
             self.assertNotIn("basecore", manifest)
             self.assertIn("osslsigncode", installed.read_text())
+
+    def test_both_missing_packages_are_tracked_for_safe_uninstall(self):
+        with tempfile.TemporaryDirectory() as directory:
+            site, installed, env = self.configure(directory, installed=["basecore"])
+            result = self.execute(site, env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = (site / "data/apt-installed-by-vigil.txt").read_text().splitlines()
+            self.assertEqual(manifest, ["libvigilav", "osslsigncode", "pdfid", "yara"])
+            self.assertNotIn("basecore", manifest)
 
     def test_simulation_refuses_removals_and_keeps_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
