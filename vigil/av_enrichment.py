@@ -30,6 +30,8 @@ import warnings
 if __package__:
     from .yara_externals import file_externals
 else:
+    # Python -I removes the script directory from sys.path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from yara_externals import file_externals
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +46,7 @@ PROFILE_CONFIG = {
 }
 SCRIPT_SUFFIXES = {".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
                    ".bat", ".cmd", ".hta", ".sh", ".py", ".scr"}
-OFFICE_SUFFIXES = {".doc", ".docm", ".dotm", ".xls", ".xlsm", ".xlam", ".ppt", ".pptm", ".ppsm"}
+OFFICE_SUFFIXES = {".doc", ".docm", ".dotm", ".xls", ".xlsm", ".xlam", ".ppt", ".pptm", ".ppsm", ".docx", ".xlsx", ".pptx"}
 PDF_SUFFIXES = {".pdf"}
 LNK_SUFFIXES = {".lnk"}
 ARCHIVE_SUFFIXES = {".zip", ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm"}
@@ -505,7 +507,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 skipped["pdfid_budget"] += 1
             for tool, token, severity, detail in qualify_pdf_features(parsed_pdf, header):
                 emit(tool, path, token, severity, detail)
-        if suffix in ARCHIVE_SUFFIXES and metadata.st_size <= settings["parser_size"]:
+        if (kind == "zip" or suffix in ARCHIVE_SUFFIXES) and metadata.st_size <= settings["parser_size"]:
             try:
                 encrypted, too_many = inspect_zip(path)
                 if encrypted:
@@ -514,9 +516,9 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                     skipped["archive_member_limit"] += 1
             except (zipfile.BadZipFile, OSError):
                 skipped["archive_unreadable"] += 1
-        elif suffix in ARCHIVE_SUFFIXES:
+        elif kind == "zip" or suffix in ARCHIVE_SUFFIXES:
             skipped["archive_too_large"] += 1
-        if suffix in OFFICE_SUFFIXES:
+        if kind == "ole" or (suffix in OFFICE_SUFFIXES and kind == "zip"):
             counts["office"] += 1
             if not office_ok:
                 skipped["office_not_scanned"] += 1
@@ -559,7 +561,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 try:
                     with warnings.catch_warnings(record=True) as captured:
                         warnings.simplefilter("always", RuntimeWarning)
-                        matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"], externals=file_externals(path, header))
+                        matches = yara_rules.match(filepath=str(path), timeout=min(60 if profile == "deep" else settings["timeout"], max(1, int(settings["duration"] - (time.monotonic() - begun)))), externals=file_externals(path, header))
                     counts["yara_files"] += 1
                     counts["yara_bytes"] += metadata.st_size
                     for warning in captured:
