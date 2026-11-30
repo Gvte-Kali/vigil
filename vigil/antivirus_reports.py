@@ -122,6 +122,8 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
             issues.extend(str(item)[:200] for item in enrichment.get("coverage_issues", [])[:40])
             if not enrichment.get("coverage_issues"):
                 issues.append("Couverture antivirus complémentaire incomplète / Incomplete additional scan coverage.")
+    if any(item.get("severity") == "uninspected" for item in findings):
+        issues.append("Fichiers chiffrés ou non inspectés / Encrypted or uninspected files.")
     if not completed:
         status = "failed"
     else:
