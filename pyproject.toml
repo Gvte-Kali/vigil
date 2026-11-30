@@ -10,6 +10,8 @@ dependencies = ["pydantic>=2,<3", "PyYAML>=6,<7", "typer>=0.12,<1", "textual>=3,
 
 [project.optional-dependencies]
 desktop = ["PySide6-Essentials>=6.7,<7"]
+# Optional, offline static-analysis engines. Failure must not prevent Vigil from launching.
+security = ["yara-python>=4.5,<5", "oletools>=0.60,<1", "LnkParse3>=1.5,<2"]
 
 [project.scripts]
 vigil = "vigil.cli:main"
