@@ -2930,14 +2930,46 @@ def build_antivirus_report(path, run, summary, started, user, project):
             if not records:
                 continue
             story.append(Paragraph(title, styles["SectionTitle"]))
-            rows = [(r.get("path", ""),
-                     (str(r.get("tool", "")) + " · " if len(tools) != 1 else "") +
-                     (severities.get(r.get("severity"), "") + " · " if r.get("severity") != "suspicious" else "") +
-                     str(r.get("code", "")) + " — " + str(r.get("detail", "")))
-                    for r in records]
-            story.append(av_detail_table(
-                [tr("Chemin du fichier", "File path"), tr("Indicateur et détail", "Indicator and detail")],
-                rows, [70, 95], styles))
+            by_file = {}
+            for record in records:
+                by_file.setdefault(str(record.get("path", "")), []).append(record)
+            for filename, indicators in by_file.items():
+                for index, record in enumerate(indicators):
+                    severity = record.get("severity")
+                    bg = {"threat": "#FBE8E7", "suspicious": "#FFF4D6",
+                          "uninspected": "#F0F1F3"}.get(severity, "#F0F1F3")
+                    path_style = ParagraphStyle("IndicatorPath", fontName="Helvetica-Bold",
+                                                fontSize=8, leading=11, splitLongWords=1)
+                    detail_style = ParagraphStyle("IndicatorDetail", fontName="Helvetica",
+                                                  fontSize=8, leading=11, splitLongWords=1)
+                    code = str(record.get("code", ""))
+                    detail = str(record.get("detail", ""))
+                    if record.get("tool") == "yara" and detail == "Trusted YARA rule matched: " + code:
+                        detail = ""
+                    label = (severities.get(severity, str(severity or "")) + " · " +
+                             (str(record.get("tool", "")) + " · " if len(tools) != 1 else "") +
+                             code + (" — " + detail if detail else ""))
+                    # Use a drawn corner arrow rather than a font-dependent Unicode glyph.
+                    from reportlab.graphics.shapes import Drawing, Line, Polygon
+                    arrow = Drawing(12, 10)
+                    ink = HexColor("#94701F" if severity == "suspicious" else "#626975")
+                    arrow.add(Line(2, 9, 2, 4, strokeColor=ink))
+                    arrow.add(Line(2, 4, 10, 4, strokeColor=ink))
+                    arrow.add(Polygon([7, 7, 11, 4, 7, 1], fillColor=ink, strokeColor=ink))
+                    block = Table([
+                        [_ReportParagraph(esc(filename + (tr(" (suite)", " (continued)") if index else "")), path_style), ""],
+                        [arrow, _ReportParagraph(esc(label), detail_style)]
+                    ], colWidths=[8 * mm, 157 * mm], splitByRow=1, splitInRow=1)
+                    block.setStyle(TableStyle([
+                        *([("SPAN", (0, 0), (1, 0))] if not index else []), ("BACKGROUND", (0, 0), (-1, -1), HexColor(bg)),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                        ("TOPPADDING", (0, 0), (-1, -1), 4),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                        ("LINEBELOW", (0, -1), (-1, -1), 0.4, COLOR_BORDER),
+                    ]))
+                    story.append(block)
+                story.append(Spacer(1, 3))
         if summary.get("coverage") != "complete":
             story.append(Paragraph(
                 tr("Couverture incomplète : certaines analyses sont indisponibles ou limitées. "
