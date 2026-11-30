@@ -642,11 +642,11 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
         coverage_issues.append("offline SHA-256 reference list is empty; reputation coverage unavailable")
     # Correlation is descriptive: independent tools may share the same underlying evidence.
     correlated = {}
-    for finding in evidence:
-        if finding["severity"] not in {"threat", "suspicious"}:
+    for record in evidence:
+        if record["severity"] not in {"threat", "suspicious"}:
             continue
-        row = correlated.setdefault(finding["path"], set())
-        tool = finding["tool"]
+        row = correlated.setdefault(record["path"], set())
+        tool = record["tool"]
         row.add({"pdfid": "pdf", "lnkparse3": "lnk"}.get(tool, tool))
     return {
         "correlations": [{"path": path, "engines": sorted(tools)}
