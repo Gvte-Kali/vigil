@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import io
 import os
 from pathlib import Path
 import stat
@@ -87,6 +88,17 @@ def snapshot(profile='deep', force=False):
     return _cached_compile(yara, sources, fingerprint, profile, force=force), fingerprint
 
 
+def _verified_cache_bytes(stream):
+    """Check a versioned checksum envelope before passing bytes to libyara."""
+    expected = stream.read(32)
+    payload = stream.read(256 * 1024 * 1024 + 1)
+    if len(expected) != 32 or len(payload) > 256 * 1024 * 1024:
+        raise ValueError("Invalid compiled cache size")
+    if hashlib.sha256(payload).digest() != expected:
+        raise ValueError("Compiled cache checksum mismatch")
+    return payload
+
+
 def profile_status():
     """Inspect current caches without compiling or modifying anything."""
     import yara
@@ -115,13 +127,13 @@ def profile_status():
                             and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1):
                         row["state"] = "unsafe"
                         continue
-                    compiled = yara.load(file=stream)
+                    compiled = yara.load(file=io.BytesIO(_verified_cache_bytes(stream)))
                     row.update(state="ready", rules=sum(1 for _ in compiled), bytes=info.st_size)
             finally:
                 os.close(fd)
         except FileNotFoundError:
             pass
-        except (OSError, yara.Error, TypeError):
+        except (OSError, yara.Error, TypeError, ValueError):
             row["state"] = "invalid"
     return result
 
@@ -129,7 +141,7 @@ def profile_status():
 def _cache_directory(yara):
     """Private per-UID cache; never load compiled data from shared catalogue storage."""
     identity = hashlib.sha256(
-        (str(ROOT) + "|" + str(yara.__version__) + "|" + sys.version +
+        ("checksum-v1|" + str(ROOT) + "|" + str(yara.__version__) + "|" + sys.version +
          "|" + sys.platform + "|" + os.uname().machine).encode()
     ).hexdigest()
     home = Path(pwd.getpwuid(os.geteuid()).pw_dir)
@@ -158,15 +170,21 @@ def _cached_compile(yara, sources, fingerprint, profile, force=False):
                 info = os.fstat(stream.fileno())
                 if (stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
                         and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1):
-                    return yara.load(file=stream)
-        except (OSError, yara.Error):
+                    return yara.load(file=io.BytesIO(_verified_cache_bytes(stream)))
+        except (OSError, yara.Error, ValueError):
             pass
         compiled = yara.compile(sources=sources, includes=False)
         temporary = None
         try:
             tmpfd, temporary = tempfile.mkstemp(dir=base, prefix=".compiled-")
             with os.fdopen(tmpfd, "wb") as stream:
-                compiled.save(file=stream)
+                buffer = io.BytesIO()
+                compiled.save(file=buffer)
+                payload = buffer.getvalue()
+                if len(payload) > 256 * 1024 * 1024:
+                    raise ValueError("Compiled cache exceeds size limit")
+                stream.write(hashlib.sha256(payload).digest())
+                stream.write(payload)
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, base / name)
@@ -179,7 +197,7 @@ def _cached_compile(yara, sources, fingerprint, profile, force=False):
                         os.unlink(old, dir_fd=fd)
                     except OSError:
                         pass
-        except (OSError, yara.Error):
+        except (OSError, yara.Error, ValueError):
             pass
         finally:
             if temporary is not None:
