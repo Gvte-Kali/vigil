@@ -17,6 +17,7 @@ case "${1:-}" in
         printf 'APT :'
         printf ' %s' "${packages[@]}"
         printf '\n%s\n' "$(vigil_text 'Le post-install prépare /opt/vigil/.venv, les zones, les lanceurs, udev et AppArmor si présent.' 'Post-install prepares /opt/vigil/.venv, mount zones, launchers, udev and AppArmor when available.')"
+        printf '%s\n' "$(vigil_text 'Analyseurs antivirus facultatifs : PDFiD et osslsigncode via APT si disponibles ; yara-python, oletools et LnkParse3 dans le venv.' 'Optional antivirus analyzers: PDFiD and osslsigncode via APT if available; yara-python, oletools and LnkParse3 in the venv.')"
         exit 0 ;;
     --skip-apt-update) skip_update=1 ;;
     '') ;;
