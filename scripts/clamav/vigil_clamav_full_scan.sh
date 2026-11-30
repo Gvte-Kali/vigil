@@ -55,6 +55,12 @@ SCAN_SCRIPT="$SCRIPT_DIR/clamav/vigil_clamav_scan.sh"
 UMOUNT_SCRIPT="$SCRIPT_DIR/analyse/vigil_usb_umount.sh"
 
 ERRORS=0
+export VIGIL_FULL_SCAN=1
+phase() {
+    printf "\n%b========================================%b\n" "$BLUE" "$NC"
+    printf "%b%s%b\n" "$BOLD$BLUE" "$1" "$NC"
+    printf "%b========================================%b\n" "$BLUE" "$NC"
+}
 # --- Parsing des arguments (transmis au scan ClamAV) ---
 # --pdf/--no-pdf : activer/désactiver le rapport PDF consolidé
 # --log/--no-log : conserver/ne pas conserver le fichier journal clamscan
@@ -214,6 +220,7 @@ if [ "$GEN_PDF" = 1 ]; then
     finalize_report() {
         local workflow_status="$?" report_status=0
         trap - EXIT
+        phase "$(vigil_text "[5/5] Génération du rapport PDF" "[5/5] PDF report generation")"
         python3 "$report_tool" publish "$VIGIL_ANTIVIRUS_REPORT_RUN" "$report_name" "$report_started" \
             "$ACTIVE_USER" "${VIGIL_LEGACY_PROJECT:-}" "$_scan_rc" "$workflow_status" || report_status=$?
         if [ "$workflow_status" -eq 0 ]; then exit "$report_status"; fi
@@ -233,7 +240,7 @@ fi
 
 clear
 print_banner
-echo -e "${BOLD}Scan antivirus complet — Étape 1/3 : Montage du périphérique${NC}"
+phase "$(vigil_text "[1/5] Configuration et montage du support" "[1/5] Configuration and mounting")"
 echo ""
 print_options_table
 
@@ -293,11 +300,7 @@ if [ "$GEN_PDF" = 1 ]; then
 fi
 
 # --- Etape 2 : Scan antivirus ---
-clear
-print_banner
-echo -e "${BOLD}Scan antivirus complet — Étape 2/3 : Scan antivirus ClamAV${NC}"
-echo ""
-print_options_table
+phase "$(vigil_text "[2/5] Analyse antivirus — ClamAV" "[2/5] Antivirus analysis — ClamAV")"
 
 if [ ! -f "$SCAN_SCRIPT" ]; then
     echo -e "${RED}❌ Script de scan introuvable : $SCAN_SCRIPT${NC}"
@@ -314,6 +317,7 @@ else
 fi
 
 # --- Complementary static analysis (unprivileged, before unmounting) ---
+phase "$(vigil_text "[3/5] Contrôles de sécurité complémentaires" "[3/5] Additional security checks")"
 ENRICH_SCRIPT="$SCRIPT_DIR/../vigil/av_enrichment.py"
 ENRICH_PYTHON="$VIGIL_BASE/.venv/bin/python"
 [ -x "$ENRICH_PYTHON" ] || ENRICH_PYTHON=$(command -v python3)
@@ -340,11 +344,7 @@ else
 fi
 
 # --- Etape 3 : Demontage ---
-clear
-print_banner
-echo -e "${BOLD}Scan antivirus complet — Étape 3/3 : Démontage du périphérique${NC}"
-echo ""
-print_options_table
+phase "$(vigil_text "[4/5] Finalisation et démontage" "[4/5] Finalization and unmounting")"
 
 if [ ! -f "$UMOUNT_SCRIPT" ]; then
     echo -e "${RED}❌ Script de démontage introuvable : $UMOUNT_SCRIPT${NC}"
@@ -363,7 +363,8 @@ echo ""
 if [ "$ERRORS" -gt 0 ]; then
     echo -e "${RED}❌ Scan antivirus complet terminé avec $ERRORS erreur(s).${NC}"
 elif [ "$GEN_PDF" = 0 ]; then
-    echo -e "${GREEN}✅ Scan antivirus terminé.${NC}"
+    phase "$(vigil_text "[5/5] Rapport PDF désactivé" "[5/5] PDF report disabled")"
+    echo -e "${BLUE}Analyses terminées — consulter les résultats des moteurs.${NC}"
 fi
 if [ "$GEN_PDF" = 0 ]; then
     echo -e "${YELLOW}$(vigil_text "Appuyez sur Entrée pour fermer ce terminal..." "Press Enter to close this terminal...")${NC}"
