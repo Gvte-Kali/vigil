@@ -65,17 +65,25 @@ def yara_origin(namespace):
     return namespace_origin(namespace)
 
 
-def qualify_yara(match, kind="unknown"):
-    """Conservative qualification: analyst and unknown rules remain suspicious."""
+def yara_qualification(match, kind="unknown"):
+    """Return severity and an auditable reason; unknown origins fail closed."""
     namespace = str(match.namespace)
     name = str(match.rule).casefold()
+    origin = yara_origin(namespace)
     if namespace in {"vigil", "custom"}:
-        return "suspicious"
-    if name in INFORMATIONAL_YARA:
-        return "informational"
-    if kind == "pdf" and name in {"vmware_detection", "qemu_detection", "vmdetect"}:
-        return "informational"
-    return "suspicious"
+        return "suspicious", "analyst_or_native_rule"
+    if origin["collection"] == "unknown":
+        return "suspicious", "unknown_origin"
+    if origin["collection"] == "community" and name in INFORMATIONAL_YARA:
+        return "informational", "community_generic_indicator"
+    if origin["collection"] == "community" and kind == "pdf" and name in {"vmware_detection", "qemu_detection", "vmdetect"}:
+        return "informational", "community_virtualization_indicator_in_pdf"
+    return "suspicious", "no_contextual_downgrade"
+
+
+def qualify_yara(match, kind="unknown"):
+    return yara_qualification(match, kind)[0]
+
 
 ENGINE_LIMIT = 15
 MAX_RESULT_BYTES = 192 << 10
@@ -476,7 +484,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 try:
                     matches = yara_rules.match(filepath=str(path), timeout=settings["timeout"])
                     for match in matches:
-                        severity = qualify_yara(match, kind)
+                        severity, reason = yara_qualification(match, kind)
                         origin = yara_origin(str(match.namespace))
                         audit_key = (str(match.namespace), str(match.rule), kind, severity)
                         if audit_key in yara_audit or len(yara_audit) < 10000:
@@ -486,7 +494,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                         if len(raw_yara) < 10000:
                             raw_yara.append({"path": str(path), "rule": str(match.rule),
                                              "namespace": str(match.namespace), "severity": severity,
-                                             "format": kind, **origin})
+                                             "format": kind, "qualification_reason": reason, **origin})
                         else:
                             skipped["yara_raw_truncated"] += 1
                         emit("yara", path, str(match.rule), severity,
