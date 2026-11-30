@@ -2171,7 +2171,7 @@ def _section_usbhid(story, styles, data):
         styles["StatusDesc"]))
 
 
-def _section_clamav(story, styles, log_paths, action, options, *, status=None):
+def _section_clamav(story, styles, log_paths, action, options, *, status=None, show_engine=True):
     """Section résultats : scan antivirus ClamAV (un ou plusieurs dossiers).
 
     ``log_paths`` est une liste de chemins de journaux clamscan. Quand elle
@@ -2273,7 +2273,6 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None):
         ("Action sur infectés", esc(action or "aucune")),
         ("Options clamscan", esc(options or "défaut")),
     ]))
-    story.append(Paragraph("Moteur antivirus", styles["SectionTitle"]))
     engine_rows = []
     if ref["engine"]:
         engine_rows.append(("Version ClamAV", esc(ref["engine"])))
@@ -2285,7 +2284,8 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None):
     if ref["end_date"]:
         engine_rows.append(("Fin du scan",
                             esc(_format_clamav_date(ref["end_date"]))))
-    if engine_rows:
+    if engine_rows and show_engine:
+        story.append(Paragraph("Moteur antivirus", styles["SectionTitle"]))
         engine_table = info_table(engine_rows)
         if status is not None:
             heading = story.pop()
@@ -2736,11 +2736,37 @@ def build_antivirus_report(path, run, summary, started, user, project):
     toc_position = len(story)
     story.append(Paragraph(tr("Identification du support", "Media identification"), styles["SectionTitle"]))
     support = run / "support.txt"
+    import shlex
+    rows = []
+    labels = {"MODEL": tr("Modèle", "Model"), "SERIAL": tr("Numéro de série", "Serial"),
+              "WWN": "WWN", "UUID": "UUID", "SIZE": tr("Capacité", "Capacity")}
     for line in (support.read_text(errors="replace").splitlines() if support.exists() else []):
-        story.append(Paragraph(esc(line), styles["StatusDesc"]))
+        parts = line.split(maxsplit=2)
+        if line.startswith("/dev/") and len(parts) == 3:
+            device, filesystem, opts = parts
+            flags = opts.split(",")
+            rows.extend([(tr("Périphérique", "Device"), device),
+                         (tr("Système de fichiers", "Filesystem"), filesystem),
+                         (tr("Mode de montage", "Mount mode"), tr("Lecture seule", "Read only") if "ro" in flags else tr("Lecture/écriture", "Read/write") if "rw" in flags else "—"),
+                         (tr("Protections", "Protections"), ", ".join(x for x in ("nosuid", "nodev", "noexec") if x in flags)),
+                         (tr("Options originales", "Original options"), opts)])
+        elif line.startswith("/investigation/"):
+            rows.append((tr("Point de montage", "Mount point"), line))
+        else:
+            try:
+                fields = shlex.split(line)
+            except ValueError:
+                fields = []
+            if fields and all("=" in x and x.split("=", 1)[0] in labels for x in fields):
+                for field in fields:
+                    key, value = field.split("=", 1)
+                    rows.append((labels[key], value or tr("Non renseigné", "Not available")))
+            else:
+                rows.append((tr("Relevé original", "Original record"), line))
+    if rows:
+        story.append(av_detail_table([tr("Information", "Information"), tr("Valeur", "Value")], rows, [52, 113], styles))
     if not support.exists() or not support.stat().st_size:
         story.append(Paragraph(tr("Support non documenté.", "Media details unavailable."), styles["StatusDesc"]))
-    story.append(PageBreak())
     story.append(Paragraph(tr("Triage USB", "USB triage"), styles["SectionTitle"]))
     story.append(Paragraph(tr("Contrôles HID, liste d’autorisation et liste de blocage.", "HID checks, allowlist and blocklist."), styles["StatusDesc"]))
     if summary["triage"] is not None:
@@ -2748,18 +2774,64 @@ def build_antivirus_report(path, run, summary, started, user, project):
     else:
         story.append(Paragraph(tr("Aucun relevé de triage USB disponible.", "USB triage log unavailable."), styles["StatusDesc"]))
     story.append(PageBreak())
-    story.append(Paragraph(tr("Analyse antivirus ClamAV", "ClamAV antivirus analysis"), styles["SectionTitle"]))
+    story.append(Paragraph(tr("Moteurs et disponibilité", "Engines and availability"), styles["SectionTitle"]))
     signatures = run / "clamav-signatures.json"
     try:
         database = json.loads(signatures.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         database = {}
+    engines = (summary.get("enrichment") or {}).get("engines") or {}
+    providers = {"archive": "Python zipfile", "lnk": "LnkParse3",
+                 "office": "oletools.olevba", "pdfid": "pdfid / pdfid.py",
+                 "yara": "yara-python", "signatures": "osslsigncode"}
+    internal = {"autorun", "forensic_signatures", "format", "pdf", "scripts", "entropy", "reputation"}
+    states = {"ok": tr("Opérationnel", "Operational"), "unavailable": tr("Indisponible", "Unavailable"),
+              "not_configured": tr("Non configuré", "Not configured")}
+    parsed_logs = [_parse_clamav_log(str(log)) for log in summary["logs"]]
+    rows = [("ClamAV", "clamscan", tr("Exécution constatée", "Execution recorded")
+             if any(item.get("engine") for item in parsed_logs) else tr("Non vérifié", "Not verified"))]
+    for tool, state in sorted(engines.items()):
+        provider = providers.get(tool, "Vigil av_enrichment.py" if tool in internal else tr("Non documenté", "Not documented"))
+        rows.append((tool, provider, states.get(state, state)))
+    story.append(av_detail_table([tr("Analyse", "Analysis"), tr("Application / module", "Application / module"),
+                                  tr("Disponibilité", "Availability")], rows, [50, 70, 45], styles))
+    story.append(Spacer(1, 8))
     append_signature_status(story, styles, database, tr)
+    for item in parsed_logs:
+        details = [(tr("Version ClamAV", "ClamAV version"), item.get("engine")),
+                   (tr("Signatures connues", "Known signatures"), item.get("known_viruses")),
+                   (tr("Début du scan", "Scan start"), item.get("start_date")),
+                   (tr("Fin du scan", "Scan end"), item.get("end_date"))]
+        if any(v for k, v in details):
+            story.append(av_detail_table([tr("Paramètre ClamAV", "ClamAV parameter"), tr("Valeur", "Value")],
+                                         [(k, v) for k, v in details if v], [55, 110], styles))
+    story.append(PageBreak())
+    story.append(Paragraph(tr("Analyse antivirus ClamAV", "ClamAV antivirus analysis"), styles["SectionTitle"]))
+    if summary["status"] != "complete":
+        diagnostic = []
+        try:
+            for index, line in enumerate((run / "scan-coverage.tsv").read_text().splitlines(), 1):
+                total, code = map(int, line.split())
+                diagnostic.append((f"clamscan #{index}", f"exit={code}; files={total}"))
+        except (OSError, ValueError):
+            diagnostic.append(("clamscan", tr("Code de sortie non enregistré", "Exit code not recorded")))
+        for log in summary["logs"]:
+            with log.open(encoding="utf-8", errors="replace") as stream:
+                for raw in stream:
+                    line = raw.rstrip("\n\r")
+                    if re.search(r"^(?:ERROR|WARNING|LibClamAV (?:Error|Warning))\b| ERROR$|Heuristics\.Encrypted\.|\b(?:skipped|limit exceeded)\b", line, re.I):
+                        diagnostic.append((log.name, line))
+        story.append(Paragraph(tr("Diagnostic ClamAV", "ClamAV diagnostics"), styles["SectionTitle"]))
+        if diagnostic:
+            story.append(av_detail_table([tr("Source", "Source"), tr("Sortie originale / code", "Original output / code")],
+                                         diagnostic, [42, 123], styles))
+        story.append(Paragraph(tr("Le statut global peut aussi refléter les limites des contrôles complémentaires.",
+                                   "Overall status may also reflect additional analysis limitations."), styles["StatusDesc"]))
     options = run / "scan-options.txt"
     if summary["logs"]:
         _section_clamav(story, styles, [str(log) for log in summary["logs"]], "Antivirus",
                         options.read_text(errors="replace").strip() if options.exists() else "",
-                        status=summary["status"])
+                        status=summary["status"], show_engine=False)
     else:
         story.append(Paragraph(tr("Aucun journal ClamAV exploitable.", "No usable ClamAV log."), styles["StatusDesc"]))
     enrichment = summary.get("enrichment")
@@ -2786,18 +2858,6 @@ def build_antivirus_report(path, run, summary, started, user, project):
             (tr("Exécutables", "Executables"), str(counts.get("executables", 0))),
             (tr("Fichiers cachés", "Hidden files"), str(counts.get("hidden", 0))),
         ]))
-        engines = enrichment.get("engines") or {}
-        if isinstance(engines, dict) and engines:
-            story.append(PageBreak())
-            story.append(Paragraph(tr("Moteurs et disponibilité", "Engines and availability"),
-                                   styles["SectionTitle"]))
-            states = {"ok": tr("Opérationnel", "Operational"),
-                      "unavailable": tr("Indisponible", "Unavailable"),
-                      "not_configured": tr("Non configuré", "Not configured")}
-            story.append(av_detail_table(
-                [tr("Moteur", "Engine"), tr("État", "Status")],
-                [(tool, states.get(state, state)) for tool, state in sorted(engines.items())],
-                [95, 70], styles))
         findings = [r for r in summary.get("findings", []) if isinstance(r, dict)]
         groups = [
             (tr("Détections YARA", "YARA detections"), {"yara"}),
@@ -2858,7 +2918,6 @@ def build_antivirus_report(path, run, summary, started, user, project):
     if summary["issues"]:
         story.append(av_detail_table([tr("Limite ou erreur", "Limitation or error")],
                                      [(issue,) for issue in summary["issues"]], [165], styles))
-    story.append(PageBreak())
     story.append(Paragraph(tr("Conclusion et statut final", "Conclusion and final status"), styles["SectionTitle"]))
     label = {"complete": tr("Scan terminé", "Scan completed"),
              "partial": tr("Scan incomplet", "Incomplete scan"),
