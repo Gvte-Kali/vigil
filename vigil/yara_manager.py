@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 import stat
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,9 +77,66 @@ def snapshot(profile='deep'):
             digest.update(len(data).to_bytes(8, "big"))
             digest.update(data)
     fingerprint = digest.hexdigest()
-    # Compiled artifacts are intentionally not loaded from disk until the
-    # catalogue storage trust boundary has been hardened.
-    return yara.compile(sources=sources, includes=False), fingerprint
+    return _cached_compile(yara, sources, fingerprint, profile), fingerprint
+
+
+def _cached_compile(yara, sources, fingerprint, profile):
+    """Private per-UID cache; never load compiled data from shared catalogue storage."""
+    identity = hashlib.sha256(
+        (str(ROOT) + "|" + str(yara.__version__) + "|" + sys.version +
+         "|" + sys.platform + "|" + os.uname().machine).encode()
+    ).hexdigest()
+    directory = Path("/tmp") / ("vigil-yara-" + str(os.geteuid()) + "-" + identity)
+    try:
+        directory.mkdir(mode=0o700, exist_ok=True)
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return yara.compile(sources=sources, includes=False)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            return yara.compile(sources=sources, includes=False)
+        # Anchor operations to the verified directory descriptor.
+        base = Path("/proc/self/fd") / str(fd)
+        name = profile + "-" + fingerprint + ".yarc"
+        try:
+            cached = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            with os.fdopen(cached, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if (stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                        and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1):
+                    return yara.load(file=stream)
+        except (OSError, yara.Error):
+            pass
+        compiled = yara.compile(sources=sources, includes=False)
+        temporary = None
+        try:
+            tmpfd, temporary = tempfile.mkstemp(dir=base, prefix=".compiled-")
+            with os.fdopen(tmpfd, "wb") as stream:
+                compiled.save(file=stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, base / name)
+            temporary = None
+            # Keep only the current cache for this profile. Concurrent scans
+            # retain their open descriptors and may safely rebuild on a miss.
+            for old in os.listdir(fd):
+                if old.startswith(profile + "-") and old.endswith(".yarc") and old != name:
+                    try:
+                        os.unlink(old, dir_fd=fd)
+                    except OSError:
+                        pass
+        except (OSError, yara.Error):
+            pass
+        finally:
+            if temporary is not None:
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
+        return compiled
+    finally:
+        os.close(fd)
 
 
 def validate():
