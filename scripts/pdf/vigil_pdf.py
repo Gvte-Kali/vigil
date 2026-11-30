@@ -2011,7 +2011,7 @@ def _parse_clamav_log(log_path):
         if " FOUND" in stripped:
             parts = stripped.rsplit(":", 1)
             if len(parts) == 2:
-                filepath = parts[0]
+                filepath = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", parts[0]).lstrip("\x07")
                 signature = parts[1].replace(" FOUND", "").strip()
             else:
                 filepath = stripped
@@ -2202,12 +2202,18 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
             entry = dict(f)
             entry["target"] = s.get("target", "")
             all_infected.append(entry)
+    raw_alerts = total_infected
+    encrypted = [entry for entry in all_infected if entry["signature"].startswith("Heuristics.Encrypted.")]
+    all_infected = [entry for entry in all_infected if not entry["signature"].startswith("Heuristics.Encrypted.")]
+    total_infected = max(0, raw_alerts - len({(entry["target"], entry["path"]) for entry in encrypted}))
     is_clean = total_infected == 0
     multi = len(summaries) > 1
 
     if status in {"partial", "failed"}:
         label = "SCAN INCOMPLET" if status == "partial" else "ÉCHEC DU SCAN"
         story.append(Paragraph(label, styles["StatusBigDanger"]))
+    elif is_clean and encrypted:
+        story.append(Paragraph("COUVERTURE INCOMPLÈTE — archives chiffrées", styles["StatusDesc"]))
     elif is_clean:
         status_box = Table([[
             Paragraph("AUCUNE MENACE DÉTECTÉE", styles["StatusBig"])
@@ -2251,7 +2257,9 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
             status, "AUCUNE MENACE DÉTECTÉE" if is_clean else "MENACES DÉTECTÉES")),
         ("Dossiers analysés", str(len(summaries))),
         ("Fichiers scannés", str(total_scanned)),
-        ("Fichiers infectés", str(total_infected)),
+        ("Alertes ClamAV brutes", str(raw_alerts)),
+        ("Fichiers avec détection", str(total_infected)),
+        ("Alertes de chiffrement", str(len(encrypted))),
     ]
     ref = summaries[0]
     total_dirs = 0
@@ -2298,7 +2306,7 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
         story.append(Spacer(1, 14))
         story.append(Paragraph("Résultat par dossier scanné",
                                styles["SectionTitle"]))
-        rows = [tuple(_display(label) for label in ("Dossier", "Fichiers scannés", "Fichiers infectés"))]
+        rows = [tuple(_display(label) for label in ("Dossier", "Fichiers scannés", "Alertes brutes"))]
         for s in summaries:
             try:
                 sc = int(s["scanned"] or "0")
@@ -2340,6 +2348,9 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
             styles["StatusDesc"]))
         story.append(Spacer(1, 12))
         story.append(threats_table(all_infected, styles))
+    if encrypted:
+        story.append(Paragraph("Archives chiffrées non inspectées", styles["SectionTitle"]))
+        story.append(threats_table(encrypted, styles))
     return {"summaries": summaries, "scanned_count": total_scanned,
             "infected_count": total_infected, "is_clean": is_clean}
 
