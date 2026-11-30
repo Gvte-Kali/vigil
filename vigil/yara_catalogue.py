@@ -103,6 +103,8 @@ def sources(profile):
     return result
 
 def install(key, log=print):
+    if key != "reversinglabs":
+        raise ValueError("Collection not approved for USB malware scanning")
     import yara
     repo, profile = SOURCES[key]
     STORE.mkdir(parents=True, exist_ok=True, mode=0o750)
@@ -119,6 +121,7 @@ def install(key, log=print):
             source_paths = {}
             excluded_deprecated = []
             excluded_utilities = []
+            excluded_policy = []
             total = 0
             for path in sorted(root.rglob("*")):
                 if path.is_symlink() or not path.is_file() or path.suffix.lower() not in {".yar", ".yara"}:
@@ -131,6 +134,9 @@ def install(key, log=print):
                 if excluded_utility(key, relative):
                     excluded_utilities.append(relative)
                     log(f"{key}: excluded non-detection utility: {relative}")
+                    continue
+                if not usb_source_allowed(key, relative):
+                    excluded_policy.append(relative)
                     continue
                 try:
                     if path.stat().st_size > 2 * 1024 * 1024:
@@ -155,7 +161,7 @@ def install(key, log=print):
             licenses = {p.name: p.read_text(errors="replace") for p in root.iterdir()
                         if p.is_file() and not p.is_symlink() and p.name.lower().startswith(("license", "copying")) and p.stat().st_size < 262144}
             meta = {"repo": repo, "revision": revision, "profile": profile, "sources": accepted,
-                    "rejected": rejected, "licenses": licenses, "source_paths": source_paths, "excluded_deprecated": excluded_deprecated, "excluded_utilities": excluded_utilities}
+                    "rejected": rejected, "licenses": licenses, "source_paths": source_paths, "excluded_deprecated": excluded_deprecated, "excluded_utilities": excluded_utilities, "excluded_policy": excluded_policy}
             fd, name = tempfile.mkstemp(dir=STORE)
             try:
                 with os.fdopen(fd, "w") as stream:
@@ -174,7 +180,7 @@ def describe():
 
 def install_all(log=print):
     results = []
-    for key in SOURCES:
+    for key in ("reversinglabs",):
         try:
             results.append(f"{key}: {install(key, log)}")
         except Exception as error:
@@ -194,3 +200,16 @@ def uninstall(key, log=print):
         (STORE / (key + ".json")).unlink(missing_ok=True)
     log(f"{key}: collection removed")
     return f"{key}: collection removed"
+
+def purge_legacy(log=print):
+    """Remove obsolete collection stores, preserving native and custom rules."""
+    STORE.mkdir(parents=True, exist_ok=True, mode=0o750)
+    with (STORE / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for key in SOURCES:
+            if key == "reversinglabs":
+                continue
+            path = STORE / (key + ".json")
+            if path.exists() or path.is_symlink():
+                path.unlink()
+                log(f"{key}: obsolete collection removed")
