@@ -1,0 +1,87 @@
+"""Safety and deterministic detection tests; no root or USB device required."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from vigil import av_enrichment
+
+
+class AVEnrichmentTest(unittest.TestCase):
+    def test_profiles_only_standard_and_deep(self):
+        self.assertEqual(set(av_enrichment.PROFILE_CONFIG), {"standard", "deep"})
+
+    def test_scripts_pdf_and_autorun(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "start.ps1").write_text("powershell -EncodedCommand ZgA=", encoding="utf-8")
+            (root / "autorun.inf").write_text("[autorun]\nopen=setup.exe", encoding="utf-8")
+            (root / "sample.pdf").write_bytes(b"%PDF-1.6\n1 0 obj\n<< /OpenAction 2 0 R >>\n")
+            with patch.object(av_enrichment, "compile_yara", return_value=(object(), None)):
+                with patch.object(av_enrichment, "PROFILE_CONFIG", {
+                    "standard": {**av_enrichment.PROFILE_CONFIG["standard"], "yara_max": 0},
+                    "deep": av_enrichment.PROFILE_CONFIG["deep"],
+                }):
+                    result = av_enrichment.run_scan([root], "standard")
+            found = {(f["tool"], f["code"]) for f in result["findings"]}
+            self.assertIn(("scripts", "obfuscation"), found)
+            self.assertIn(("autorun", "autorun_present"), found)
+            self.assertIn(("pdf", "openaction"), found)
+            self.assertEqual(result["counts"]["files"], 3)
+            self.assertEqual(result["verdict"], "suspicious")
+
+    def test_does_not_follow_file_symlinks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "media"
+            root.mkdir()
+            outside = Path(directory) / "outside.ps1"
+            outside.write_text("powershell -EncodedCommand ZgA=")
+            (root / "link.ps1").symlink_to(outside)
+            (root / "real.txt").write_text("safe")
+            result = av_enrichment.run_scan([root], "standard")
+            self.assertEqual(result["counts"]["files"], 1)
+            self.assertNotIn(str(outside), str(result["findings"]))
+
+    def test_encrypted_zip_is_not_claimed_clean(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(av_enrichment, "inspect_zip", return_value=(True, False)):
+                (root / "secret.zip").write_bytes(b"PK\x03\x04test")
+                result = av_enrichment.run_scan([root], "standard")
+            self.assertTrue(any(f["code"] == "encrypted" for f in result["findings"]))
+            self.assertEqual(result["verdict"], "incomplete")
+
+    def test_binary_masquerade(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "photo.jpg").write_bytes(b"MZ" + b"\x00" * 100)
+            result = av_enrichment.run_scan([root], "standard")
+            self.assertTrue(any(f["code"] == "hidden_pe" for f in result["findings"]))
+
+    def test_high_entropy_deep_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "blob.bin").write_bytes(bytes(range(256)) * 300)
+            standard = av_enrichment.run_scan([root], "standard")
+            deep = av_enrichment.run_scan([root], "deep")
+            self.assertFalse(any(f["tool"] == "entropy" for f in standard["findings"]))
+            self.assertTrue(any(f["tool"] == "entropy" for f in deep["findings"]))
+
+    def test_unavailable_optional_yara_is_coverage_issue(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "sample.txt").write_text("safe")
+            with patch.object(av_enrichment, "compile_yara",
+                              return_value=(None, "yara-python unavailable")):
+                result = av_enrichment.run_scan([root], "standard")
+            self.assertEqual(result["coverage"], "partial")
+            self.assertIn("yara-python unavailable", result["coverage_issues"])
+
+    def test_isolated_worker_rejects_bad_kind(self):
+        with self.assertRaises(ValueError):
+            av_enrichment.parser_worker("unknown", "/tmp/file")
+
+
+if __name__ == "__main__":
+    unittest.main()
