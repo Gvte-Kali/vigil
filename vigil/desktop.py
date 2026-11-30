@@ -512,13 +512,14 @@ class Workspace(QMainWindow):
                                        "Catalogue de modules", "Module catalogue")
         from .qt_yara_catalogue import CatalogueWorker
         from . import yara_catalogue
-        from .yara_manager import profile_status
+        from .yara_manager import profile_status, OFFICIAL, CUSTOM
+        import json
         yara_page = self.workspace_tab(self.configuration_tabs, self.configuration_pages,
                                        "Catalogue YARA", "YARA catalogue")
         notice = QLabel()
         self.bind(notice.setText,
-                  "Cochez les collections ou sélectionnez les lignes avec Ctrl / Maj. Les deux sélections sont cumulées. Internet requis pour télécharger les règles.",
-                  "Check collections or select rows with Ctrl / Shift. Both selections are combined. Internet required for downloads.")
+                  "Signatures officielles intégrées à Vigil. Importez vos fichiers YARA personnalisés.",
+                  "Official signatures bundled with Vigil. Import your custom YARA files.")
         notice.setWordWrap(True)
         yara_page.addWidget(notice)
         actions = QHBoxLayout()
@@ -596,36 +597,26 @@ class Workspace(QMainWindow):
         def refresh_yara(*_):
             previous = set(selected_keys())
             table.blockSignals(True)
-            meta = yara_catalogue.status()
             table.setRowCount(0)
-            for key, (repo, profile) in yara_catalogue.SOURCES.items():
-                entry = meta.get(key) or {}
-                first = self.add_table_row(table, [
-                    names.get(key, key),
-                    self.tr_pair("Standard + Approfondi", "Standard + Deep") if key == "reversinglabs"
-                    else self.tr_pair("Inactive — audit", "Inactive — review"),
-                    self.tr_pair("Installée", "Installed") if entry else self.tr_pair("Non installée", "Not installed"),
-                    str(len(entry.get("sources", {}))) if entry else "—",
-                    str(len(entry.get("rejected", []))) if entry else "—",
-                    entry.get("revision", "")[:12] or "—",
-                ])
-                first.setData(Qt.ItemDataRole.UserRole, key)
-                first.setToolTip(repo)
-                first.setFlags(first.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                first.setCheckState(Qt.CheckState.Checked if key in previous else Qt.CheckState.Unchecked)
+            manifest = json.loads((OFFICIAL.parent / "manifest.json").read_text())
+            for entry in manifest["rules"]:
+                path = entry["path"]
+                self.add_table_row(table, [path.split("/")[-1], path.split("/")[0],
+                    self.tr_pair("Intégrée", "Bundled"), "—", "—", entry["revision"][:12]])
+            self.add_table_row(table, ["Vigil Native", "standard + deep", self.tr_pair("Intégrée", "Bundled"), "—", "—", "—"])
+            self.add_table_row(table, ["Custom", "standard + deep", self.tr_pair("Présente", "Present") if CUSTOM.exists() else "—", "—", "—", "—"])
             table.blockSignals(False)
             update_buttons()
 
         def update_buttons(*_):
             busy = self.yara_worker.isRunning()
-            selected_button.setEnabled(not busy and bool(selected_keys()))
-            all_button.setEnabled(not busy)
+            selected_button.setEnabled(not busy)
             rebuild_button.setEnabled(not busy)
             auto_compile.setEnabled(not busy)
             table.setEnabled(not busy)
-            remove_button.setEnabled(not busy and bool(selected_keys()))
 
-        def start_yara(key=None, remove=False, rebuild=False):
+
+        def start_yara(key=None, remove=False, rebuild=False, custom_path=None):
             if self.yara_worker.isRunning():
                 return
             status_label.setText(self.tr_pair("Suppression en cours…", "Removing…") if remove else self.tr_pair("Opération YARA en cours…", "YARA operation in progress…"))
@@ -633,25 +624,19 @@ class Workspace(QMainWindow):
             console.show()
             console.raise_()
             cache_label.setText(self.tr_pair("Bases YARA : opération en cours", "YARA bases: working"))
-            self.yara_worker.start_once(key, remove, rebuild, auto_compile.currentIndex() == 0)
+            self.yara_worker.start_once(key, remove, rebuild, auto_compile.currentIndex() == 0, custom_path=custom_path)
             update_buttons()
 
         def finished_yara(result):
             details.appendPlainText(result)
             status_label.setText(self.tr_pair("Opération terminée — consulter le bilan.", "Operation finished — see results."))
 
-        selected_button = self.button(actions, "Installer / actualiser la sélection",
-                                      "Install / update selection", lambda: start_yara(selected_keys()), primary=True)
-        all_button = self.button(actions, "Tout installer / actualiser",
-                                 "Install / update all", lambda: start_yara())
-        def remove_yara():
-            keys = selected_keys()
-            names_text = ", ".join(keys)
-            if keys and QMessageBox.question(self, "YARA", self.tr_pair(
-                    f"Supprimer les collections : {names_text} ?", f"Remove collections: {names_text}?")) == QMessageBox.StandardButton.Yes:
-                start_yara(keys, True)
+        def import_yara():
+            path, _ = QFileDialog.getOpenFileName(self, "YARA", "", "YARA (*.yar *.yara)")
+            if path:
+                start_yara(custom_path=path)
 
-        remove_button = self.button(actions, "Supprimer la sélection", "Remove selection", remove_yara)
+        selected_button = self.button(actions, "Importer des règles", "Import rules", import_yara, primary=True)
         self.button(actions, "Console", "Console", console.show)
         actions.addStretch(1)
         yara_page.addWidget(status_label)
