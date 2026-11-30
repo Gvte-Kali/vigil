@@ -697,6 +697,10 @@ def build_styles():
         textColor=COLOR_DARK, alignment=TA_LEFT, leading=13,
     ))
     styles.add(ParagraphStyle(
+        name="FilePath", fontName="Courier", fontSize=7,
+        textColor=COLOR_DARK, alignment=TA_LEFT, leading=9,
+    ))
+    styles.add(ParagraphStyle(
         name="ThreatPath", fontName="Courier", fontSize=9,
         textColor=COLOR_DARK, alignment=TA_LEFT, leading=12,
     ))
@@ -956,9 +960,7 @@ def files_table(files, styles, kind):
         Paragraph("Date modif.", styles["TableLabel"]),
         Paragraph(last_header, styles["TableLabel"]),
     ]
-    path_style = ParagraphStyle(
-        name="FilePath", fontName="Courier", fontSize=7,
-        textColor=COLOR_DARK, alignment=TA_LEFT, leading=9)
+    path_style = styles["FilePath"]
     hash_style = ParagraphStyle(
         name="FileHash", fontName="Courier", fontSize=7,
         textColor=COLOR_DARK, alignment=TA_LEFT, leading=9)
