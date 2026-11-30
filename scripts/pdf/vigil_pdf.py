@@ -2988,8 +2988,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
             for record in records:
                 by_file.setdefault(str(record.get("path", "")), []).append(record)
             for filename, indicators in by_file.items():
-                # Repeat the full-width path for each indicator pair. This keeps
-                # every finding identifiable even when a group spans pages.
+                # Bound each group so a page break never loses its file path.
                 for index, record in enumerate(indicators):
                     severity = record.get("severity")
                     bg, ink, symbol = palette.get(severity, ("#E5E7EB", "#374151", "?"))
@@ -3012,12 +3011,16 @@ def build_antivirus_report(path, run, summary, started, user, project):
                     arrow.add(Line(2, 4, 10, 4, strokeColor=HexColor(ink)))
                     arrow.add(Polygon([7, 7, 11, 4, 7, 1], fillColor=HexColor(ink), strokeColor=HexColor(ink)))
                     row = len(rows)
-                    rows.extend([[_ReportParagraph(esc(filename + (tr(" (suite)", " (continued)") if index else "")), path_style), ""],
-                                 [arrow, _ReportParagraph(esc(label), detail_style)]])
-                    commands.extend([("SPAN", (0, row), (1, row)),
-                                     ("NOSPLIT", (0, row), (1, row + 1)),
-                                     ("BACKGROUND", (0, row), (-1, row + 1), HexColor(bg)),
-                                     ("LINEBELOW", (0, row + 1), (-1, row + 1), 0.4, COLOR_BORDER)])
+                    if index % 4 == 0:
+                        group_start = row
+                        rows.append([_ReportParagraph(esc(filename + (tr(" (suite)", " (continued)") if index else "")), path_style), ""])
+                        commands.append(("SPAN", (0, row), (1, row)))
+                        row += 1
+                    rows.append([arrow, _ReportParagraph(esc(label), detail_style)])
+                    commands.extend([("BACKGROUND", (0, row), (-1, row), HexColor(bg)),
+                                     ("LINEBELOW", (0, row), (-1, row), 0.4, COLOR_BORDER)])
+                    if index % 4 == 3 or index == len(indicators) - 1:
+                        commands.append(("NOSPLIT", (0, group_start), (1, row)))
             block = Table(rows, colWidths=[8 * mm, 157 * mm], repeatRows=2,
                           splitByRow=1, splitInRow=0)
             block.setStyle(TableStyle(commands))
