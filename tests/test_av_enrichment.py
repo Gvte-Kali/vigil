@@ -78,6 +78,50 @@ class AVEnrichmentTest(unittest.TestCase):
             self.assertEqual(result["coverage"], "partial")
             self.assertIn("yara-python unavailable", result["coverage_issues"])
 
+    def test_real_bundled_yara_rules_when_installed(self):
+        try:
+            import yara
+        except ImportError:
+            self.skipTest("optional yara-python not installed")
+        rules = yara.compile(filepath=str(av_enrichment.RULES))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "script.ps1").write_text("powershell -EncodedCommand ZgA=")
+            result = av_enrichment.run_scan([root], "standard")
+            self.assertTrue(any(f["tool"] == "yara" and
+                                f["code"] == "Vigil_PowerShell_EncodedCommand"
+                                for f in result["findings"]))
+            self.assertEqual(result["engines"]["yara"], "ok")
+
+    def test_optional_pdfid_is_used_if_available(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "active.pdf").write_bytes(b"%PDF-1.6\n")
+            with patch.object(av_enrichment, "pdfid_scan",
+                              return_value=[("OpenAction", 1)]) as pdfid:
+                def executable(name):
+                    return "/usr/bin/pdfid" if name == "pdfid" else None
+                with patch.object(av_enrichment.shutil, "which", side_effect=executable):
+                    result = av_enrichment.run_scan([root], "standard")
+            self.assertEqual(result["engines"]["pdfid"], "ok")
+            self.assertTrue(any(f["tool"] == "pdfid" for f in result["findings"]))
+            pdfid.assert_called_once()
+
+    def test_cli_writes_an_atomic_json_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "media"
+            root.mkdir()
+            (root / "start.ps1").write_text("powershell -EncodedCommand ZgA=")
+            output = Path(directory) / "result.json"
+            with patch.object(av_enrichment.os, "geteuid", return_value=1000):
+                result = av_enrichment.main(["--root", str(root), "--profile", "standard",
+                                             "--output", str(output)])
+            self.assertIn(result, (0, 2))
+            record = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(record["profile"], "standard")
+            self.assertEqual(record["counts"]["files"], 1)
+            self.assertTrue(any(f["tool"] in {"scripts", "yara"} for f in record["findings"]))
+
     def test_isolated_worker_rejects_bad_kind(self):
         with self.assertRaises(ValueError):
             av_enrichment.parser_worker("unknown", "/tmp/file")
