@@ -32,20 +32,29 @@ def _custom():
         return ""
 
 
-def _compile(official, custom):
+def _compile(official, custom, profile='deep'):
     import yara
     sources = {"vigil": official}
     if custom.strip():
         sources["custom"] = custom
+    if __package__:
+        from .yara_catalogue import sources as catalogue_sources
+    else:
+        from yara_catalogue import sources as catalogue_sources
+    sources.update(catalogue_sources(profile))
     return yara.compile(sources=sources, includes=False)
 
 
-def snapshot():
+def snapshot(profile='deep'):
     """Return compiled rules and fingerprint of the exact source snapshot."""
     official, custom = _read(OFFICIAL), _custom()
-    compiled = _compile(official, custom)
+    compiled = _compile(official, custom, profile)
     digest = hashlib.sha256()
-    for source in (official, custom):
+    if __package__:
+        from .yara_catalogue import sources as catalogue_sources
+    else:
+        from yara_catalogue import sources as catalogue_sources
+    for source in (official, custom, *catalogue_sources(profile).values()):
         data = source.encode("utf-8")
         digest.update(len(data).to_bytes(8, "big"))
         digest.update(data)
