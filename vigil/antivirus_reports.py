@@ -39,9 +39,10 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
     logs = sorted(path for path in run.glob("clamav_*.log") if path.is_file() and not path.is_symlink())
     issues = []
     empty_files = set()
-    threats = scanned = completed = 0
+    threats = scanned = completed = encrypted_alerts = 0
     for log in logs:
         scanned_count = infected_count = None
+        encrypted_in_log = 0
         summary = False
         with log.open(encoding="utf-8", errors="replace") as stream:
             for raw in stream:
@@ -57,6 +58,8 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
                     scanned_count = int(match[1])
                 if summary and (match := re.fullmatch(r"Infected files:\s*(\d+)", line)):
                     infected_count = int(match[1])
+                if line.endswith(" FOUND") and re.search(r":\s*Heuristics\.Encrypted\.[^:]+\s+FOUND$", line):
+                    encrypted_in_log += 1
                 if (not line.endswith(": OK") and re.search(
                         r"^(?:ERROR|WARNING)\b|\b(?:skipped|ignored|limit exceeded|encrypted)\b| ERROR$",
                         line, re.I)):
@@ -64,7 +67,10 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
         if scanned_count is not None and infected_count is not None:
             completed += 1
             scanned += scanned_count
-            threats += infected_count
+            threats += max(0, infected_count - encrypted_in_log)
+            encrypted_alerts += encrypted_in_log
+    if encrypted_alerts:
+        issues.append(f"Archives chiffrées non inspectées / Encrypted archive alerts: {encrypted_alerts}")
     try:
         counts = [tuple(map(int, line.split())) for line in (run / "scan-coverage.tsv").read_text().splitlines()]
         expected = sum(total for total, _ in counts)
@@ -73,7 +79,7 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
         unexplained = expected - scanned - len(empty_files)
         if unexplained > 0:
             issues.append(f"Écart inexpliqué inventaire/scan / Unexplained inventory to scan gap: {unexplained}")
-        if any(code == 1 for _, code in counts) and not threats:
+        if any(code == 1 for _, code in counts) and not (threats or encrypted_alerts):
             issues.append("Menace signalée sans total cohérent / Threat reported without a consistent count.")
     except (OSError, ValueError):
         expected = None
@@ -138,7 +144,8 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
     return {"status": status, "verdict": verdict, "profile": profile, "coverage": coverage,
             "enrichment": enrichment, "findings": findings,
             "threats": threats if completed else None, "scanned": scanned,
-            "expected": expected, "empty_files": len(empty_files), "issues": issues, "logs": logs, "triage": triage}
+            "expected": expected, "empty_files": len(empty_files), "encrypted_alerts": encrypted_alerts,
+            "issues": issues, "logs": logs, "triage": triage}
 
 
 def publish_report(run, name, started, user, project, generator, scan_status, operation_status, *,
