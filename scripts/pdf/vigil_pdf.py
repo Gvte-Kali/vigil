@@ -911,17 +911,28 @@ def mime_ext_table(rows, styles):
     return table
 
 
+def clamav_signature_category(signature):
+    """Descriptive classification only; never suppress a ClamAV alert."""
+    if signature.startswith("Heuristics.Encrypted."):
+        return "Contenu chiffré — non inspecté"
+    if re.search(r"(?:^|[.:-])eicar(?:$|[.:-])", signature, re.I):
+        return "Signature de test antivirus"
+    if re.search(r"(?:^|[.:-])(?:pwdump|hacktool)(?:$|[.:-])", signature, re.I):
+        return "Outil potentiellement dangereux"
+    return "Détection ClamAV — nature à confirmer"
+
+
 def threats_table(infected_files, styles):
     """Tableau des menaces ClamAV (chemin + signature)."""
     headers = [
         Paragraph("Chemin du fichier", styles["TableLabel"]),
-        Paragraph("Signature détectée", styles["TableLabel"]),
+        Paragraph("Signature détectée / qualification", styles["TableLabel"]),
     ]
     data = [headers]
     for f in infected_files:
         data.append([
             Paragraph(esc(f["path"]), styles["ThreatPath"]),
-            Paragraph(esc(f["signature"]), styles["ThreatSig"]),
+            Paragraph(esc(f["signature"]) + "<br/>" + esc(clamav_signature_category(f["signature"])), styles["ThreatSig"]),
         ])
     col_widths = [110 * mm, 60 * mm]
     table = Table(data, colWidths=col_widths, repeatRows=1)
