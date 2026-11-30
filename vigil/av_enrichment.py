@@ -29,9 +29,11 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "config/yara/vigil_triage.yar"
 PROFILE_CONFIG = {
-    "standard": {"max_files": 50000, "yara_max": 2000, "yara_size": 32 << 20,
+    "standard": {"max_files": 50000, "yara_max": 2000, "yara_size": 16 << 20,
+                 "duration": 1800,
                  "parser_max": 300, "parser_size": 16 << 20, "timeout": 12},
     "deep": {"max_files": 150000, "yara_max": 12000, "yara_size": 64 << 20,
+             "duration": 5400,
              "parser_max": 2000, "parser_size": 32 << 20, "timeout": 18},
 }
 SCRIPT_SUFFIXES = {".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
@@ -48,7 +50,7 @@ SUSPICIOUS_SCRIPT = (
 )
 PDF_MARKERS = (b"/JavaScript", b"/JS", b"/OpenAction", b"/AA", b"/Launch", b"/EmbeddedFile")
 RISKY_LNK = re.compile(rb"(?i)(?:powershell(?:\.exe)?|cmd(?:\.exe)?|mshta(?:\.exe)?|wscript(?:\.exe)?)")
-READ_LIMIT = 4 << 20
+READ_LIMIT = 128 << 10
 FORMAT_SIGNATURES = ROOT / "config/forensic_signatures.json"
 PDFID_PATTERNS = ("JavaScript", "JS", "OpenAction", "AA", "Launch", "EmbeddedFile", "RichMedia")
 FINDING_LIMIT = 250
@@ -226,7 +228,7 @@ def compile_yara():
     try:
         import yara
         return yara.compile(filepath=str(RULES)), None
-    except (ImportError, OSError, SyntaxError) as error:
+    except Exception as error:
         return None, f"yara-python unavailable or rules invalid: {error}"
 
 
@@ -269,7 +271,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             value = line.split("#", 1)[0].strip().lower()
             if re.fullmatch(r"[a-f0-9]{64}", value):
                 denylist.add(value)
-        engines["reputation"] = "ok"
+        engines["reputation"] = "ok" if denylist else "not_configured"
     if profile == "deep" and shutil.which("osslsigncode"):
         engines["signatures"] = "ok"
     tasks = Counter()
@@ -281,6 +283,9 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             skipped["findings_truncated"] += 1
 
     for path, metadata in inventory(roots, settings["max_files"]):
+        if time.monotonic() - begun > settings["duration"]:
+            skipped["time_budget"] += 1
+            break
         if metadata == "limit":
             skipped["file_limit"] += 1
             break
@@ -400,12 +405,17 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 sample = header[:1 << 20]
                 if entropy(sample) >= 7.5:
                     emit("entropy", path, "high_entropy", "suspicious", "High sample entropy; not proof of encryption")
-            if denylist and metadata.st_size <= 128 << 20:
-                try:
-                    if digest(path) in denylist:
-                        emit("reputation", path, "known_hash", "threat", "SHA-256 matches the local trusted denylist")
-                except OSError:
-                    skipped["hash_errors"] += 1
+            if denylist:
+                if metadata.st_size > 128 << 20:
+                    skipped["hash_budget"] += 1
+                else:
+                    try:
+                        if digest(path) in denylist:
+                            emit("reputation", path, "known_hash", "threat", "SHA-256 matches the local trusted denylist")
+                    except OSError:
+                        skipped["hash_errors"] += 1
+            if kind == "pe" and engines["signatures"] == "ok" and tasks["signatures"] >= 100:
+                skipped["signature_budget"] += 1
             if kind == "pe" and engines["signatures"] == "ok" and tasks["signatures"] < 100:
                 tasks["signatures"] += 1
                 try:
@@ -420,10 +430,13 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                   "office_not_scanned", "lnk_not_scanned", "office_budget", "lnk_budget",
                   "office_errors", "lnk_errors", "pdfid_unavailable", "pdfid_budget",
                   "pdfid_errors", "yara_budget", "yara_errors", "archive_member_limit",
+                  "time_budget", "hash_budget", "signature_budget",
                   "archive_unreadable", "archive_too_large", "hash_errors", "signature_errors")
     coverage_issues = [f"{key}: {skipped[key]}" for key in issue_keys if skipped[key]]
     if yara_rules is None:
         coverage_issues.append(yara_issue or "YARA unavailable")
+    if profile == "deep" and not denylist:
+        coverage_issues.append("offline SHA-256 reference list is empty; reputation coverage unavailable")
     return {
         "schema_version": 1, "profile": profile,
         "started_utc": datetime.now(timezone.utc).isoformat(),
