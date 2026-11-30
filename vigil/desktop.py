@@ -510,6 +510,20 @@ class Workspace(QMainWindow):
 
         catalogue = self.workspace_tab(self.configuration_tabs, self.configuration_pages,
                                        "Catalogue de modules", "Module catalogue")
+        from . import yara_catalogue
+        yara_page = self.workspace_tab(self.configuration_tabs, self.configuration_pages,
+                                       "Catalogue YARA", "YARA catalogue")
+        notice = QLabel(self.tr_pair("Connexion Internet nécessaire pour télécharger les règles. Utilisation hors ligne après installation.", "Internet required to download rules. Offline use after installation."))
+        notice.setWordWrap(True)
+        yara_page.addWidget(notice)
+        yara_status = QPlainTextEdit()
+        yara_status.setReadOnly(True)
+        yara_status.setPlainText(yara_catalogue.describe())
+        yara_page.addWidget(yara_status, 1)
+        from .qt_yara_catalogue import CatalogueWorker
+        self.yara_worker = CatalogueWorker(self)
+        self.yara_worker.finished_text.connect(lambda result: yara_status.setPlainText(result + "\n" + yara_catalogue.describe()))
+        self.button(yara_page, "Installer / actualiser toutes les collections", "Install / update all collections", self.yara_worker.start_once)
         catalogue_actions = QHBoxLayout()
         catalogue.addLayout(catalogue_actions)
         self.catalogue_filter = QLineEdit()
