@@ -66,9 +66,7 @@ def _deduplicate(sources):
     return result
 
 
-def snapshot(profile='deep', force=False):
-    """Fingerprint and compile the same immutable in-memory source snapshot."""
-    import yara
+def _source_snapshot(profile):
     if profile not in {"standard", "deep"}:
         raise ValueError("Invalid YARA profile")
     sources = _deduplicate(_sources(_read(OFFICIAL), _custom(), profile))
@@ -79,7 +77,53 @@ def snapshot(profile='deep', force=False):
             digest.update(len(data).to_bytes(8, "big"))
             digest.update(data)
     fingerprint = digest.hexdigest()
+    return sources, fingerprint
+
+
+def snapshot(profile='deep', force=False):
+    """Fingerprint and compile the same immutable in-memory source snapshot."""
+    import yara
+    sources, fingerprint = _source_snapshot(profile)
     return _cached_compile(yara, sources, fingerprint, profile, force=force), fingerprint
+
+
+def profile_status():
+    """Inspect current caches without compiling or modifying anything."""
+    import yara
+    result = {}
+    for profile in ("standard", "deep"):
+        _, fingerprint = _source_snapshot(profile)
+        row = {"state": "missing", "rules": None, "bytes": None}
+        result[profile] = row
+        try:
+            fd = os.open(_cache_directory(yara), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                info = os.fstat(fd)
+                if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                    row["state"] = "unsafe"
+                    continue
+                name = profile + "-" + fingerprint + ".yarc"
+                try:
+                    cached = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+                except FileNotFoundError:
+                    if any(n.startswith(profile + "-") and n.endswith(".yarc") for n in os.listdir(fd)):
+                        row["state"] = "stale"
+                    continue
+                with os.fdopen(cached, "rb") as stream:
+                    info = os.fstat(stream.fileno())
+                    if not (stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                            and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1):
+                        row["state"] = "unsafe"
+                        continue
+                    compiled = yara.load(file=stream)
+                    row.update(state="ready", rules=sum(1 for _ in compiled), bytes=info.st_size)
+            finally:
+                os.close(fd)
+        except FileNotFoundError:
+            pass
+        except (OSError, yara.Error, TypeError):
+            row["state"] = "invalid"
+    return result
 
 
 def _cache_directory(yara):
