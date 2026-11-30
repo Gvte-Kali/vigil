@@ -68,7 +68,8 @@ def main():
         if args.system_packages and not family:
             raise ValueError("Unsupported distribution for native package installation")
         target = args.venv.expanduser().resolve()
-        source = ".[desktop]" if args.profile == "complet" else "."
+        source = (".[desktop,security]" if args.profile == "complet" else
+                  ".[security]" if args.profile == "forensic" else ".")
         create = [sys.executable, "-m", "venv", str(target)]
         install = [str(target / "bin/python"), "-m", "pip", "install", "-e", source]
         print(f"Distribution: {family or 'unknown'} | Profile: {args.profile}", flush=True)
