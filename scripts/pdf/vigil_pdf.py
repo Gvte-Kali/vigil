@@ -2922,6 +2922,13 @@ def build_antivirus_report(path, run, summary, started, user, project):
             (tr("Exécutables", "Executables"), str(counts.get("executables", 0))),
             (tr("Fichiers cachés", "Hidden files"), str(counts.get("hidden", 0))),
         ]))
+        correlations = enrichment.get("correlations") or []
+        if correlations:
+            story.append(Paragraph(tr("Indicateurs concordants", "Correlated indicators"), styles["SectionTitle"]))
+            story.append(Paragraph(tr("Plusieurs moteurs ont signalé le même fichier. Cette concordance ne prouve pas une infection.",
+                                       "Multiple engines flagged the same file. This does not prove infection."), styles["StatusDesc"]))
+            story.append(av_detail_table([tr("Fichier", "File"), tr("Moteurs", "Engines")],
+                [(str(row["path"]), ", ".join(row["engines"])) for row in correlations[:30]], [115, 50], styles))
         informational = enrichment.get("informational_summary") or {}
         if informational:
             story.append(Paragraph(tr("Indicateurs informatifs", "Informational indicators"), styles["SectionTitle"]))
