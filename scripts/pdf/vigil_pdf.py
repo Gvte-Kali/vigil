@@ -29,7 +29,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph as _ReportParagraph, Spacer, Table, TableStyle, PageBreak, Image,
+    SimpleDocTemplate, Paragraph as _ReportParagraph, Spacer, Table, TableStyle, PageBreak, Image, KeepTogether,
 )
 from reportlab.platypus.tableofcontents import TableOfContents
 from reportlab.lib.enums import TA_LEFT, TA_CENTER
@@ -2286,7 +2286,12 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None):
         engine_rows.append(("Fin du scan",
                             esc(_format_clamav_date(ref["end_date"]))))
     if engine_rows:
-        story.append(info_table(engine_rows))
+        engine_table = info_table(engine_rows)
+        if status is not None:
+            heading = story.pop()
+            story.append(KeepTogether([heading, engine_table]))
+        else:
+            story.append(engine_table)
 
     # --- Détail par dossier (uniquement si plusieurs dossiers scannés) ---
     if multi:
@@ -2357,6 +2362,34 @@ _SECTION_DISPATCH = {
     "formataudit": _section_formataudit,
     "custody": _section_custody,
 }
+
+
+class VigilTOCDoc(SimpleDocTemplate):
+    """Register stable destinations during each TOC layout pass."""
+    def afterFlowable(self, flowable):
+        key = getattr(flowable, "_vigil_toc_key", None)
+        if key is not None:
+            title = flowable.getPlainText()
+            self.canv.bookmarkPage(key)
+            self.notify("TOCEntry", (0, esc(title), self.page, key))
+
+
+def insert_report_toc(story, styles, position):
+    """Index result headings without changing module-specific flowables."""
+    headings = [p for p in story[position:]
+                if isinstance(p, _ReportParagraph)
+                and p.style.name == "SectionTitle"]
+    for index, heading in enumerate(headings):
+        heading._vigil_toc_key = f"vigil_section_{index}"
+    toc = TableOfContents()
+    toc.dotsMinLevel = 0
+    toc.levelStyles = [ParagraphStyle(
+        name="VigilToc", fontName="Helvetica", fontSize=10,
+        textColor=COLOR_ACCENT, leading=16, spaceAfter=4,
+        leftIndent=0, firstLineIndent=0)]
+    story[position:position] = [
+        Paragraph("Contents" if _english() else "Sommaire", styles["ReportTitle"]),
+        Spacer(1, 12), toc, PageBreak()]
 
 
 def build_multi_report(sections, user, project, out_dir, sys_config=None,
@@ -2573,6 +2606,8 @@ def build_report(kind, source_path, user, project, out_dir,
     build_front_page(story, styles, sys_config, user, project, date_scan,
                      comment=comment if kind == "clamav" else None)
 
+    toc_position = len(story)
+
     # --- Section résultats propre au type ---
     if kind == "images":
         _section_images(story, styles, data)
@@ -2630,7 +2665,8 @@ def build_report(kind, source_path, user, project, out_dir,
     fname = f"{meta['fname_prefix']}_{stamp}.pdf"
     out_path = os.path.join(out_dir, fname)
 
-    doc = SimpleDocTemplate(
+    insert_report_toc(story, styles, toc_position)
+    doc = VigilTOCDoc(
         out_path, pagesize=A4,
         leftMargin=20 * mm, rightMargin=20 * mm,
         topMargin=22 * mm, bottomMargin=18 * mm,
@@ -2638,7 +2674,7 @@ def build_report(kind, source_path, user, project, out_dir,
         subject=meta["doc_subject"],
     )
     header_footer = make_header_footer(sys_config, meta["header"])
-    doc.build(story, onFirstPage=header_footer, onLaterPages=header_footer,
+    doc.multiBuild(story, onFirstPage=header_footer, onLaterPages=header_footer,
               canvasmaker=NumberedCanvas)
     return out_path
 
@@ -2663,6 +2699,28 @@ def append_signature_status(story, styles, database, tr):
                                styles["StatusDesc"]))
 
 
+def av_detail_table(headers, rows, widths, styles):
+    """Compact, wrapping cells with repeated headers and intact evidence."""
+    cell = ParagraphStyle("AvCell", fontName="Helvetica", fontSize=8,
+                          leading=11, textColor=COLOR_DARK, splitLongWords=1)
+    data = [[Paragraph(esc(h), styles["TableLabel"]) for h in headers]]
+    for row in rows:
+        data.append([_ReportParagraph(esc(str(value)), cell) for value in row])
+    table = Table(data, colWidths=[w * mm for w in widths], repeatRows=1,
+                  splitByRow=1, splitInRow=1)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [white, COLOR_ROW_ALT]),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.4, COLOR_BORDER),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    return table
+
+
 def build_antivirus_report(path, run, summary, started, user, project):
     """Reuse the Vigil cover, USB and ClamAV sections for a single workflow PDF."""
     english = os.environ.get("VIGIL_LANG") == "en"
@@ -2675,6 +2733,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
     styles = build_styles()
     story = [Paragraph(tr("Rapport antivirus consolidé", "Consolidated antivirus report"), styles["ReportTitle"])]
     build_front_page(story, styles, config, user, project, started)
+    toc_position = len(story)
     story.append(Paragraph(tr("Identification du support", "Media identification"), styles["SectionTitle"]))
     support = run / "support.txt"
     for line in (support.read_text(errors="replace").splitlines() if support.exists() else []):
@@ -2705,6 +2764,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
         story.append(Paragraph(tr("Aucun journal ClamAV exploitable.", "No usable ClamAV log."), styles["StatusDesc"]))
     enrichment = summary.get("enrichment")
     if enrichment:
+        story.append(PageBreak())
         story.append(Paragraph(tr("Contrôles de sécurité complémentaires", "Additional security checks"),
                                styles["SectionTitle"]))
         profile_label = {"standard": tr("Standard", "Standard"),
@@ -2727,35 +2787,52 @@ def build_antivirus_report(path, run, summary, started, user, project):
             (tr("Fichiers cachés", "Hidden files"), str(counts.get("hidden", 0))),
         ]))
         engines = enrichment.get("engines") or {}
-        if isinstance(engines, dict):
+        if isinstance(engines, dict) and engines:
+            story.append(PageBreak())
             story.append(Paragraph(tr("Moteurs et disponibilité", "Engines and availability"),
                                    styles["SectionTitle"]))
-            for tool, tool_status in sorted(engines.items()):
-                story.append(Paragraph(f"{esc(tool)} : {esc(tool_status)}",
-                                       styles["StatusDesc"]))
-        findings = summary.get("findings", [])
-        story.append(Paragraph(tr("Indicateurs relevés", "Recorded indicators"),
-                               styles["SectionTitle"]))
-        if findings:
-            for record in findings[:100]:
-                if not isinstance(record, dict):
-                    continue
-                tool = esc(str(record.get("tool", "")))
-                severity = esc(str(record.get("severity", "")))
-                indicator = esc(str(record.get("code", "")))
-                detail = esc(str(record.get("detail", "")))
-                story.append(Paragraph(f"{tool} · {severity} · {indicator}: {detail}",
-                                       styles["StatusDesc"]))
-                story.append(Paragraph(esc(str(record.get("path", ""))),
-                                       styles["FilePath"]))
-            if len(findings) > 100:
-                story.append(Paragraph(tr("Liste limitée aux 100 premiers indicateurs.",
-                                          "List limited to the first 100 indicators."),
-                                       styles["StatusDesc"]))
-        else:
+            states = {"ok": tr("Opérationnel", "Operational"),
+                      "unavailable": tr("Indisponible", "Unavailable"),
+                      "not_configured": tr("Non configuré", "Not configured")}
+            story.append(av_detail_table(
+                [tr("Moteur", "Engine"), tr("État", "Status")],
+                [(tool, states.get(state, state)) for tool, state in sorted(engines.items())],
+                [95, 70], styles))
+        findings = [r for r in summary.get("findings", []) if isinstance(r, dict)]
+        groups = [
+            (tr("Détections YARA", "YARA detections"), {"yara"}),
+            (tr("Analyse des macros Office", "Office macro analysis"), {"oletools"}),
+            (tr("Analyse des documents PDF", "PDF analysis"), {"pdf", "pdfid"}),
+            (tr("Analyse des scripts et raccourcis", "Scripts and shortcuts"),
+             {"scripts", "lnk", "lnkparse3", "autorun"}),
+            (tr("Anomalies de formats et extensions", "Format and extension anomalies"), {"format"}),
+            (tr("Archives et fichiers non inspectés", "Archives and uninspected files"), {"archive"}),
+            (tr("Autres indicateurs", "Other indicators"), set()),
+        ]
+        known = set().union(*(tools for _, tools in groups))
+        severities = {"threat": tr("Menace", "Threat"),
+                      "suspicious": tr("Suspect", "Suspicious"),
+                      "uninspected": tr("Non inspecté", "Uninspected")}
+        story.append(PageBreak())
+        story.append(Paragraph(tr("Indicateurs relevés", "Recorded indicators"), styles["SectionTitle"]))
+        if not findings:
             story.append(Paragraph(tr("Aucun indicateur suspect relevé par les contrôles complémentaires.",
                                       "No suspicious indicator detected by the additional checks."),
                                    styles["StatusDesc"]))
+        for title, tools in groups:
+            records = [r for r in findings if (r.get("tool") in tools if tools
+                                               else r.get("tool") not in known)]
+            if not records:
+                continue
+            story.append(Paragraph(title, styles["SectionTitle"]))
+            rows = [(r.get("path", ""), r.get("tool", ""),
+                     severities.get(r.get("severity"), r.get("severity", "")),
+                     str(r.get("code", "")) + " — " + str(r.get("detail", "")))
+                    for r in records]
+            story.append(av_detail_table(
+                [tr("Chemin du fichier", "File path"), tr("Moteur", "Engine"),
+                 tr("Statut", "Status"), tr("Indicateur et détail", "Indicator and detail")],
+                rows, [62, 22, 24, 57], styles))
         if summary.get("coverage") != "complete":
             story.append(Paragraph(
                 tr("Couverture incomplète : certaines analyses sont indisponibles ou limitées. "
@@ -2763,6 +2840,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
                    "Incomplete coverage: some analyses were unavailable or limited. "
                    "This report does not certify the absence of malware."),
                 styles["StatusDesc"]))
+    story.append(PageBreak())
     story.append(Paragraph(tr("Fichiers ignorés, erreurs et limites", "Skipped files, errors and limitations"), styles["SectionTitle"]))
     expected = summary["expected"]
     story.append(info_table([
@@ -2777,8 +2855,10 @@ def build_antivirus_report(path, run, summary, started, user, project):
            "Le détail original est conservé dans les journaux techniques.",
            "Encrypted, unreadable or oversized files may escape analysis. "
            "The original details are retained in the technical logs."), styles["StatusDesc"]))
-    for issue in summary["issues"]:
-        story.append(Paragraph(esc(issue), styles["StatusDesc"]))
+    if summary["issues"]:
+        story.append(av_detail_table([tr("Limite ou erreur", "Limitation or error")],
+                                     [(issue,) for issue in summary["issues"]], [165], styles))
+    story.append(PageBreak())
     story.append(Paragraph(tr("Conclusion et statut final", "Conclusion and final status"), styles["SectionTitle"]))
     label = {"complete": tr("Scan terminé", "Scan completed"),
              "partial": tr("Scan incomplet", "Incomplete scan"),
@@ -2791,12 +2871,17 @@ def build_antivirus_report(path, run, summary, started, user, project):
         "blocked": tr("Périphérique bloqué", "Device blocked"),
     }
     final_label = verdict_names.get(summary.get("verdict"), label[summary["status"]])
-    story.append(Paragraph(final_label, styles["StatusDesc"]))
+    story.append(info_table([
+        (tr("Verdict", "Verdict"), final_label),
+        (tr("Couverture", "Coverage"), tr("Complète", "Complete")
+         if summary.get("coverage") == "complete" else tr("Incomplète", "Incomplete")),
+    ]))
     build_signature_page(story, styles, user, meta["title"])
     header_footer = make_header_footer(config, meta["header"])
-    SimpleDocTemplate(str(path), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
+    insert_report_toc(story, styles, toc_position)
+    VigilTOCDoc(str(path), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
                       topMargin=22 * mm, bottomMargin=18 * mm, title=meta["doc_title"],
-                      author="Vigil", subject=meta["doc_subject"]).build(
+                      author="Vigil", subject=meta["doc_subject"]).multiBuild(
                           story, onFirstPage=header_footer, onLaterPages=header_footer,
                           canvasmaker=NumberedCanvas)
 
