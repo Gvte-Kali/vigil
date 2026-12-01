@@ -109,7 +109,7 @@ class AcquisitionTest(unittest.TestCase):
                 self.assertEqual(result.returncode, status)
                 self.assertEqual(result.stdout, "")
 
-    def test_shared_usb_triage_keeps_baseline_port_and_serial_exclusions(self):
+    def test_shared_usb_triage_only_excludes_unchanged_connections(self):
         library = SCRIPT.parents[1] / "lib"
         with tempfile.TemporaryDirectory() as tmp:
             result = subprocess.run(["/usr/bin/bash", "-u", "-c", """
@@ -134,7 +134,10 @@ class AcquisitionTest(unittest.TestCase):
             """, "fixture", str(library), tmp],
                 input="\n\n", text=True, capture_output=True, check=True)
             self.assertIn("Baseline USB enregistrée", result.stdout)
-            self.assertEqual((Path(tmp) / "usb_new.txt").read_text(), "1:10|99-3|1234|5678|||drive\n")
+            self.assertEqual((Path(tmp) / "usb_new.txt").read_text().splitlines(), [
+                "1:8|99-1|1234|5678|||keyboard", "1:9|99-2|1234|5678|||mouse",
+                "1:10|99-3|1234|5678|||drive",
+            ])
 
     def test_palette_is_applied_only_to_interactive_output(self):
         from unittest.mock import Mock

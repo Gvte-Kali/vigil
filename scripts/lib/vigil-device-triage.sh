@@ -48,6 +48,12 @@ usb_snapshot() {
 
 # Interfaces HID clavier du peripherique : chemins d'interface
 # bInterfaceClass=03 (HID) bInterfaceSubClass=01 (clavier).
+usb_new_devices() {
+    # Port and connection address identify an instance; serials are untrusted metadata.
+    awk -F'|' 'FILENAME==ARGV[1] { seen[$1 FS $2 FS $3 FS $4]; next }
+               !($1 FS $2 FS $3 FS $4 in seen) && $1 != ""' "$1" "$2"
+}
+
 usb_hid_keyboard_ifaces() {
     # Les interfaces sont des sous-dossiers du peripherique, nommes
     # "<bus-port>:<config>.<interface>" (ex. 1-2:1.0 pour la 1re interface).
@@ -160,23 +166,7 @@ run_usb_triage() {
     echo -e "${GREEN}✅ $after_count $(vigil_text "périphérique(s) USB détecté(s) au total." "USB device(s) detected in total.")${NC}"
 
     : > "$new_file"
-    # Whitelist de securite : un peripherique DEJA VU a la baseline (meme port
-    # physique ou meme numero de serie) n'est JAMAIS bloque, meme s'il expose
-    # une interface clavier. Objectif : ne jamais bloquer le clavier et la
-    # souris de travail du poste d'analyse, meme s'ils sont rebranches pendant
-    # le triage.
-    awk -F'|' 'NR > 0 { print $2 }' "$base_file" | sort -u > "$TRIAGE_DIR/base_ports.txt"
-    awk -F'|' 'NR > 0 && $7 != "" { print $7 }' "$base_file" | sort -u > "$TRIAGE_DIR/base_serials.txt"
-    while IFS='|' read -r busdev port vid pid mfr prod ser; do
-        [ -z "$busdev" ] && continue
-        if grep -qxF "$port" "$TRIAGE_DIR/base_ports.txt" 2>/dev/null; then
-            continue
-        fi
-        if [ -n "$ser" ] && grep -qxF "$ser" "$TRIAGE_DIR/base_serials.txt" 2>/dev/null; then
-            continue
-        fi
-        echo "${busdev}|${port}|${vid}|${pid}|${mfr}|${prod}|${ser}" >> "$new_file"
-    done < "$after_file"
+    usb_new_devices "$base_file" "$after_file" > "$new_file"
     new_count=$(grep -cve '^[[:space:]]*$' "$new_file" 2>/dev/null)
     new_count=${new_count:-0}
     HID_NEW_COUNT=$new_count
@@ -204,6 +194,7 @@ run_usb_triage() {
         [ -z "$busdev" ] && continue
         devdir="/sys/bus/usb/devices/$port"
         [ -d "$devdir" ] || continue
+        [ "$(cat "$devdir/busnum" 2>/dev/null):$(cat "$devdir/devnum" 2>/dev/null)" = "$busdev" ] || continue
         local iface ifname
         if usb_is_listed "$devdir" "$USB_BLACKLIST_FILE"; then
             # Blacklist : blocage total, quel que soit le type du périphérique.
@@ -221,6 +212,7 @@ run_usb_triage() {
             if echo 0 | triage_tee "$devdir/authorized" >/dev/null 2>&1; then
                 echo -e "$(vigil_text "${RED}🚨 $(vigil_text "Périphérique blacklisté bloqué :" "Blocked denylisted device:")${NC} ${BOLD}${mfr:-?} ${prod:-?}${NC} ${GREY}($vid:$pid)${NC} ${YELLOW}— non analysable (blacklist)${NC}" "${RED}🚨 Blocked denylisted device:${NC} ${BOLD}${mfr:-?} ${prod:-?}${NC} ${GREY}($vid:$pid)${NC} ${YELLOW}— cannot be analyzed (denylist)${NC}")"
             else
+                unblockable=$((unblockable + 1))
                 echo -e "${RED}🚨 $(vigil_text "Périphérique blacklisté détecté :" "Denylisted device detected:")${NC} ${BOLD}${mfr:-?} ${prod:-?}${NC} ${GREY}($vid:$pid)${NC} ${RED}$(vigil_text "— ÉCHEC du blocage, DÉBRANCHEZ-LE" "— blocking FAILED, DISCONNECT IT")${NC}"
             fi
             log_action "usb_triage_hid" "" "$devdir" "alert" "Périphérique blacklisté : ${mfr:-?} ${prod:-?} ($vid:$pid) — blocage appliqué"
@@ -255,16 +247,18 @@ run_usb_triage() {
             HID_LISTING+=("${mfr:-?} ${prod:-?}|${vid}:${pid}|${ser:-}")
             HID_BLOCKED_PORTS+=("$port")
             # Blocage : delier le driver usbhid de chaque interface clavier
-            local one_blocked=0
+            local one_blocked=0 interface_failures=0
             while IFS= read -r iface; do
                 [ -z "$iface" ] && continue
                 ifname="${iface%/}"
                 ifname="${ifname##*/}"
                 if echo "$ifname" | triage_tee "/sys/bus/usb/drivers/usbhid/unbind" >/dev/null 2>&1; then
                     one_blocked=1
+                else
+                    interface_failures=$((interface_failures + 1))
                 fi
             done < <(usb_hid_keyboard_ifaces "$devdir")
-            if [ "$one_blocked" -gt 0 ]; then
+            if [ "$one_blocked" -gt 0 ] && [ "$interface_failures" -eq 0 ]; then
                 blocked=$((blocked + 1))
                 echo -e "${RED}🚨 $(vigil_text "Clavier HID détecté :" "HID keyboard detected:")${NC} ${BOLD}${mfr:-?} ${prod:-?}${NC} ${GREY}($vid:$pid)${NC} ${YELLOW}$(vigil_text "— frappes bloquées, non montable" "— keystrokes blocked, device cannot be mounted")${NC}"
                 log_action "usb_triage_hid" "" "$devdir" "alert" "Clavier HID détecté et bloqué : ${mfr:-?} ${prod:-?} ($vid:$pid, série $ser)"
@@ -403,6 +397,73 @@ triage_port_blocked() {
         [ "$1" = "$port" ] && return 0
     done
     return 1
+}
+
+usb_disk_port() {
+    local path
+    path=$(readlink -f "/sys/class/block/$1" 2>/dev/null) || return 1
+    while [ "$path" != / ] && [ -n "$path" ]; do
+        if [ -r "$path/idVendor" ] && [ -r "$path/idProduct" ]; then
+            printf '%s\n' "${path##*/}"
+            return 0
+        fi
+        path=${path%/*}
+    done
+    return 1
+}
+
+triage_disk_is_new() {
+    local port directory busdev vid pid
+    port=$(usb_disk_port "$1") || return 1
+    directory="/sys/bus/usb/devices/$port"
+    busdev="$(cat "$directory/busnum" 2>/dev/null):$(cat "$directory/devnum" 2>/dev/null)"
+    vid=$(cat "$directory/idVendor" 2>/dev/null) || return 1
+    pid=$(cat "$directory/idProduct" 2>/dev/null) || return 1
+    awk -F'|' -v port="$port" -v busdev="$busdev" -v vid="$vid" -v pid="$pid" '
+         $1==busdev && $2==port && $3==vid && $4==pid {found=1}
+         END {exit !found}' "$TRIAGE_DIR/usb_new.txt" &&
+        [ "$(cat "$directory/authorized" 2>/dev/null)" = 1 ] &&
+        ! triage_disk_blocked "$1" &&
+        { [ -z "$(usb_hid_keyboard_ifaces "$directory")" ] ||
+          usb_is_listed "$directory" "$USB_WHITELIST_FILE"; }
+}
+
+select_usb_devices() {
+    local answer number index kind name size model parent
+    local -a choices
+    local -A selected whole
+    while true; do
+        printf '%s ' "$(vigil_text 'Sélection [1,2 / all / q] :' 'Selection [1,2 / all / q]:')"
+        read -r answer || return 1
+        case "$answer" in q|Q) return 1 ;; esac
+        selected=(); whole=()
+        if [[ "$answer" == all ]]; then
+            for (( index=0; index<DEVICE_NUM; index++ )); do selected[$index]=1; done
+        elif [[ "$answer" =~ ^[0-9]{1,6}(,[0-9]{1,6})*$ ]]; then
+            IFS=',' read -r -a choices <<< "$answer"
+            for number in "${choices[@]}"; do
+                index=$((10#$number - 1))
+                if (( index < 0 || index >= DEVICE_NUM )); then selected=(); break; fi
+                selected[$index]=1
+            done
+        fi
+        if [ "${#selected[@]}" -eq 0 ]; then
+            printf '%s\n' "$(vigil_text 'Sélection invalide.' 'Invalid selection.')"
+            continue
+        fi
+        for index in "${!selected[@]}"; do
+            IFS='|' read -r kind name _ <<< "${USB_DEVICES[$index]}"
+            if [ "$kind" = whole ]; then whole[$name]=1; fi
+        done
+        SELECTED_INDICES=()
+        for (( index=0; index<DEVICE_NUM; index++ )); do
+            [ -n "${selected[$index]:-}" ] || continue
+            IFS='|' read -r kind name size model _ _ _ parent <<< "${USB_DEVICES[$index]}"
+            if [ "$kind" = part ] && [ -n "${whole[$parent]:-}" ]; then continue; fi
+            SELECTED_INDICES+=("$index")
+        done
+        return 0
+    done
 }
 
 triage_disk_blocked() {

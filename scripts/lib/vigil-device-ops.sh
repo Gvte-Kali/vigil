@@ -97,13 +97,20 @@ detect_usb_devices() {
                 ;;
             part)
                 triage_disk_blocked "$parent" && continue
+                if [ "${VIGIL_TRIAGE_REQUIRE_NEW:-0}" = 1 ]; then
+                    triage_disk_is_new "$parent" || continue
+                fi
                 USB_DEVICES[$DEVICE_NUM]="$record"
                 DEVICE_NUM=$((DEVICE_NUM + 1))
                 DISK_PARTS["$parent"]="${DISK_PARTS["$parent"]:-}$name "
                 DISK_PARTCOUNT["$parent"]=$((${DISK_PARTCOUNT["$parent"]:-0} + 1))
                 ;;
             rawdisk)
-                triage_disk_blocked "$name" || raw_disks+=("$record")
+                triage_disk_blocked "$name" && continue
+                if [ "${VIGIL_TRIAGE_REQUIRE_NEW:-0}" = 1 ]; then
+                    triage_disk_is_new "$name" || continue
+                fi
+                raw_disks+=("$record")
                 ;;
         esac
     done <<< "$inventory"
@@ -213,11 +220,10 @@ report_usb_triage() {
             grep -qxF "$busdev" "$prot_file" 2>/dev/null && protflag=true
             grep -qxF "${vid}:${pid}" "$USB_BLACKLIST_FILE" 2>/dev/null && blflag=true
             { [ -n "$ser" ] && grep -qxF "$ser" "$USB_BLACKLIST_FILE" 2>/dev/null; } && blflag=true
-            jq -cn --arg bus_dev "$busdev" --arg vid "$vid" --arg pid "$pid" \
+            jq -cn --arg bus_dev "$busdev" --arg port "$port" --arg vid "$vid" --arg pid "$pid" \
                 --arg manufacturer "$mfr" --arg product "$prod" --arg serial "$ser" \
                 --argjson hid "$hidflag" --argjson protected "$protflag" --argjson blacklisted "$blflag" \
-                '{$bus_dev, $vid, $pid, $manufacturer, $product, $serial, $hid, $protected, $blacklisted}'
-                "$busdev" "$vid" "$pid" "$mfr" "$prod" "$ser" "$hidflag" "$protflag" "$blflag"
+                '{$bus_dev, $port, $vid, $pid, $manufacturer, $product, $serial, $hid, $protected, $blacklisted}'
         done < "$new_file"
         printf ']}'
     } > "$USBHID_JSON"

@@ -268,7 +268,10 @@ fi
 
 bash "$MOUNT_SCRIPT"
 _mount_rc=$?
-if [ "$_mount_rc" -ne 0 ]; then
+if [ "$_mount_rc" -eq 3 ]; then
+    printf '%s\n' "$(vigil_text 'Montage partiel. Analyse des volumes montés et démontage en fin de parcours.' 'Partial mounting. Scanning mounted volumes and unmounting at the end.')"
+    ERRORS=$((ERRORS + 1))
+elif [ "$_mount_rc" -ne 0 ]; then
     echo -e "${RED}❌ Échec du montage (code $_mount_rc). Abandon du scan.${NC}"
     ERRORS=$((ERRORS + 1))
     echo ""

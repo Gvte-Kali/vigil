@@ -279,7 +279,6 @@ if [ -n "${VIGIL_DEVICE_SELECTION:-}" ]; then
     HID_LISTING=()
     HID_ALERT_COUNT=0
     HID_PROTECTED_COUNT=0
-    DEVICE_MODE=usb_storage
 else
 if ! run_usb_triage; then
     echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"
@@ -292,210 +291,65 @@ if [ "$END_AFTER_TRIAGE" -eq 1 ]; then
 fi
 
 
-# --- 1. Sélection du type de périphérique ---
-echo ""
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "$(vigil_text "${BLUE}  Sélection du type de périphérique          ${NC}" "${BLUE}  Select device type                         ${NC}")"
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${GREY}$(vigil_text "Quel type de périphérique souhaitez-vous analyser ?" "Which device type do you want to examine?")${NC}"
-echo ""
-echo -e "  ${BOLD}${BLUE}[1]${NC}  ${BOLD}Smartphone${NC}  ${GREY}(MTP/PTP)${NC}"
-echo -e "$(vigil_text "  ${BOLD}${BLUE}[2]${NC}  ${BOLD}Périphérique de stockage USB${NC}  ${GREY}(clé, disque dur, etc.)${NC}" "  ${BOLD}${BLUE}[2]${NC}  ${BOLD}USB storage device${NC}  ${GREY}(flash drive, hard disk, etc.)${NC}")"
-echo -e "$(vigil_text "  ${BOLD}${BLUE}[3]${NC}  ${BOLD}Autre${NC}  ${GREY}(scanner tous les types de périphériques)${NC}" "  ${BOLD}${BLUE}[3]${NC}  ${BOLD}Other${NC}  ${GREY}(scan all device types)${NC}")"
-echo ""
-echo -e "$(vigil_text "  ${BOLD}${BLUE}[q]${NC}  ${BOLD}Quitter${NC}" "  ${BOLD}${BLUE}[q]${NC}  ${BOLD}Quit${NC}")"
-echo ""
-echo -ne "$(vigil_text "${BOLD}${YELLOW}Entrez votre choix (1-3, q pour quitter) : ${NC}" "${BOLD}${YELLOW}Enter your choice (1-3, q to quit): ${NC}")"
-read -r DEVICE_TYPE_CHOICE
-
-case "$DEVICE_TYPE_CHOICE" in
-    1)
-        DEVICE_MODE="smartphone"
-        echo -e "$(vigil_text "${GREEN}Mode : Détection des smartphones (MTP/PTP)${NC}" "${GREEN}Mode: Detect smartphones (MTP/PTP)${NC}")"
-        log_action "device_type_selection" "" "" "success" "Type : Smartphone (MTP/PTP)"
-        ;;
-    2)
-        DEVICE_MODE="usb_storage"
-        echo -e "$(vigil_text "${GREEN}Mode : Périphériques de stockage USB uniquement${NC}" "${GREEN}Mode: USB storage devices only${NC}")"
-        log_action "device_type_selection" "" "" "success" "Type : Stockage USB"
-        ;;
-    3)
-        DEVICE_MODE="all"
-        echo -e "$(vigil_text "${GREEN}Mode : Détection de tous les types de périphériques${NC}" "${GREEN}Mode: Detect all device types${NC}")"
-        log_action "device_type_selection" "" "" "success" "Type : Tous"
-        ;;
-    q|Q)
-        echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"
-        log_action "device_type_selection" "" "" "success" "Quitter à la sélection du type de périphérique"
-        final_pause
-        exit 0
-        ;;
-    *)
-        fail "$(vigil_text "Choix invalide : $DEVICE_TYPE_CHOICE" "Invalid choice: $DEVICE_TYPE_CHOICE")"
-        ;;
-esac
-
-# --- Nouvel écran avec ASCII art avant la sélection du périphérique ---
-# Banniere en ROUGE si un périphérique suspect a été détecté au triage,
-# bleu sinon. Le résumé du contrôle est rappelé pour les non-techniciens.
-clear
-if [ "$HID_ALERT_COUNT" -gt 0 ]; then
-    print_banner
-    echo -e "$(vigil_text "${RED}${BOLD}  ⚠ ATTENTION : $HID_ALERT_COUNT périphérique(s) suspect(s) détecté(s)${NC}" "${RED}${BOLD}  ⚠ WARNING: $HID_ALERT_COUNT suspicious device(s) detected${NC}")"
-    echo -e "$(vigil_text "${RED}  Un périphérique se fait passer pour un clavier : ses frappes sont${NC}" "${RED}  A device is impersonating a keyboard: its keystrokes are${NC}")"
-    echo -e "$(vigil_text "${RED}  bloquées et il ne peut PAS être monté. Voir le rapport PDF de triage.${NC}" "${RED}  blocked and it CANNOT be mounted. See the USB triage PDF.${NC}")"
-    echo ""
-elif [ "$HID_PROTECTED_COUNT" -gt 0 ]; then
-    print_banner
-    echo -e "$(vigil_text "${GREEN}${BOLD}  Contrôle USB terminé : $HID_PROTECTED_COUNT périphérique(s) protégé(s) par vos soins${NC}" "${GREEN}${BOLD}  USB check complete: $HID_PROTECTED_COUNT device(s) protected by the operator${NC}")"
-    echo -e "$(vigil_text "${GREEN}  (clavier/souris de travail) — ils fonctionnent normalement.${NC}" "${GREEN}  (trusted keyboard/mouse) — they continue working normally.${NC}")"
-    echo ""
-else
-    print_banner
-    echo -e "$(vigil_text "${GREEN}  ✅ Contrôle USB terminé : aucun périphérique suspect détecté.${NC}" "${GREEN}  ✅ USB check complete: no suspicious devices found.${NC}")"
-    echo ""
+# The inventory follows USB triage directly. Only newly connected, validated
+# USB block devices are mountable in interactive mode.
+VIGIL_TRIAGE_REQUIRE_NEW=1
 fi
 
-fi
-
-# --- 1.5. Autorisation des périphériques USB bloqués (authorized=0) ---
-# usbguard a été purgé du système mais les périphériques branchés pendant
-# qu'il tournait (ou juste branchés) restent bloqués au niveau noyau
-# (authorized=0), invisibles dans lsblk. Cette fonction autorise tous les
-# périphériques USB bloqués et attend que le noyau les enregistre.
-
-# --- 2. Détection des périphériques selon le mode sélectionné ---
-
-# --- 2.1. Détection des DVD/CD-ROM (uniquement en mode "Autre") ---
-if [ "$DEVICE_MODE" = "all" ] && [ -e /dev/cdrom ]; then
-    echo -e "$(vigil_text "${YELLOW}Recherche de lecteurs CD-ROM...${NC}" "${YELLOW}Looking for CD-ROM drives...${NC}")"
-    if command -v eject >/dev/null 2>&1 && eject -t /dev/cdrom 2>/dev/null; then
-        sleep 2
-        sudo mkdir -p /investigation/cdrom 2>/dev/null || true
-        if mount /dev/cdrom /investigation/cdrom -o ro,noexec,nosuid,nodev,noatime 2>/dev/null; then
-            echo -e "$(vigil_text "${GREEN}✅ Média optique monté dans /investigation/cdrom${NC}" "${GREEN}✅ Optical media mounted at /investigation/cdrom${NC}")"
-            log_action "mount" "/dev/cdrom" "/investigation/cdrom" "success" "Média optique monté en lecture seule"
-            echo -e "$(vigil_text "\n${GREEN}✅ Montage terminé sans erreur.${NC}" "\n${GREEN}✅ Mount completed without errors.${NC}")"
-            exit 0
-        else
-            echo -e "$(vigil_text "${YELLOW}⚠️  Aucun média optique détecté ou échec du montage.${NC}" "${YELLOW}⚠️  No optical media detected or mount failed.${NC}")"
-            log_action "mount_attempt" "/dev/cdrom" "/investigation/cdrom" "warning" "Échec du montage du média optique"
-            sudo rmdir /investigation/cdrom 2>/dev/null || true
-        fi
-    fi
-fi
-
-# --- 2.2. Détection des périphériques MTP (Smartphone ou Autre) ---
-if [ "$DEVICE_MODE" = "smartphone" ] || [ "$DEVICE_MODE" = "all" ]; then
-    if command -v jmtpfs >/dev/null 2>&1; then
-        echo -e "$(vigil_text "${YELLOW}Recherche de périphériques MTP...${NC}" "${YELLOW}Looking for MTP devices...${NC}")"
-        MTP_DEVICES=$(jmtpfs -l 2>/dev/null | grep -E "^Device [0-9]+" || true)
-        if [ -n "$MTP_DEVICES" ]; then
-            echo -e "$(vigil_text "${GREEN}✅ Périphérique MTP détecté :${NC}" "${GREEN}✅ MTP device detected:${NC}")"
-            echo "$MTP_DEVICES" | while IFS= read -r line; do
-                echo -e "   ${line}"
-            done
-            sudo mkdir -p /investigation/mtp 2>/dev/null || true
-            if sudo jmtpfs /investigation/mtp -o ro 2>/dev/null; then
-                echo -e "$(vigil_text "${GREEN}✅ Périphérique MTP monté dans /investigation/mtp${NC}" "${GREEN}✅ MTP device mounted at /investigation/mtp${NC}")"
-                log_action "mount" "MTP" "/investigation/mtp" "success" "Périphérique MTP monté en lecture seule"
-                echo -e "$(vigil_text "\n${GREEN}✅ Montage terminé sans erreur.${NC}" "\n${GREEN}✅ Mount completed without errors.${NC}")"
-                exit 0
-            else
-                echo -e "$(vigil_text "${YELLOW}⚠️  Échec du montage MTP.${NC}" "${YELLOW}⚠️  MTP mount failed.${NC}")"
-                log_action "mount_attempt" "MTP" "/investigation/mtp" "failed" "Échec du montage MTP"
-                sudo rmdir /investigation/mtp 2>/dev/null || true
-            fi
-        else
-            echo -e "$(vigil_text "${YELLOW}⚠️  Aucun périphérique MTP détecté.${NC}" "${YELLOW}⚠️  No MTP device detected.${NC}")"
-            log_action "mount_attempt" "MTP" "" "warning" "Aucun périphérique MTP détecté"
-        fi
-    else
-        echo -e "$(vigil_text "${YELLOW}⚠️  jmtpfs non installé. Impossible de détecter les périphériques MTP.${NC}" "${YELLOW}⚠️  jmtpfs is not installed. MTP devices cannot be detected.${NC}")"
-        log_action "mount_attempt" "MTP" "" "warning" "jmtpfs non disponible"
-    fi
-fi
-
-# --- 2.3. Détection des périphériques USB (Stockage USB ou Autre) ---
-# Détection robuste avec retry automatique : on tente la détection, et si rien
-# n'est trouvé on autorise les périphériques USB bloqués (authorized=0) puis
-# on réessaie, jusqu'à 3 passes. On détecte les partitions ET les disques USB
-# sans partition (filesystem direct sur le disque, ex. /dev/sdb sans table).
-if [ "$DEVICE_MODE" = "usb_storage" ] || [ "$DEVICE_MODE" = "all" ]; then
-    echo -e "$(vigil_text "${YELLOW}Recherche des périphériques USB/Disques...${NC}" "${YELLOW}Looking for USB devices/disks...${NC}")"
-
-    # Boucle de retry : jusqu'à 3 passes. À chaque passe on tente la détection ;
-    # si rien n'est trouvé on autorise les USB bloqués puis on réessaie.
-    ATTEMPT=0
-    MAX_ATTEMPTS=3
-    while [ "$ATTEMPT" -lt "$MAX_ATTEMPTS" ]; do
-        ATTEMPT=$((ATTEMPT + 1))
-        detect_usb_devices || fail "$(vigil_text 'Impossible de relever les périphériques de stockage.' 'Unable to inventory storage devices.')"
-        if [ "$DEVICE_NUM" -gt 0 ]; then
-            break
-        fi
-        [ -z "${VIGIL_DEVICE_SELECTION:-}" ] || break
-        if [ "$ATTEMPT" -lt "$MAX_ATTEMPTS" ]; then
-            echo -e "$(vigil_text "${GREY}    (tentative $ATTEMPT/$MAX_ATTEMPTS : aucun périphérique, vérification des USB bloqués...)${NC}" "${GREY}    (attempt $ATTEMPT/$MAX_ATTEMPTS: no device, checking blocked USB devices...)${NC}")"
-            authorize_blocked_usb
+detect_usb_devices || fail "$(vigil_text 'Impossible de relever les périphériques de stockage.' 'Unable to inventory storage devices.')"
+record_triage_choice() {
+    local output="${VIGIL_MOUNT_TRIAGE_JSON_OUT:-}"
+    [ -n "$output" ] && [ -f "$output" ] || return 0
+    jq --arg port "$1" --arg state "$2" --arg access "$3" '
+        .selection_version = 1 |
+        (.devices[] | select(.port == $port)) |= (
+            if $state == "mounted" or $state == "incomplete" then
+                .operations = ((.operations // []) + [{device: $access, result: $state}]) |
+                .selection_state = (if any(.operations[]; .result == "incomplete") then "incomplete" else "mounted" end)
+            else .selection_state = $state end |
+            if $access == "" then . else .access = ((.access // []) + [$access] | unique) end
+        )
+    ' "$output" > "$TRIAGE_DIR/selection.json" &&
+        mv -- "$TRIAGE_DIR/selection.json" "$output"
+}
+if [ "${VIGIL_TRIAGE_REQUIRE_NEW:-0}" = 1 ]; then
+    declare -A eligible_ports=() supported_paths=()
+    unsupported_count=0
+    blocked_count=0
+    for entry in "${USB_DEVICES[@]}"; do
+        IFS='|' read -r kind name size model _ _ _ parent <<< "$entry"
+        if port=$(usb_disk_port "${parent:-$name}"); then
+            eligible_ports[$port]=1
+            supported_paths[$port]="${supported_paths[$port]:-} /dev/$name"
+            record_triage_choice "$port" available "/dev/$name"
         fi
     done
-
-    if [ "$DEVICE_NUM" -eq 0 ]; then
-        echo -e "$(vigil_text "${RED}❌ Aucun périphérique USB/Disque non monté détecté.${NC}" "${RED}❌ No unmounted USB/disk device detected.${NC}")"
-        # Cas fréquent : un périphérique USB est déjà monté ailleurs
-        # (ex. dans /stockage via le montage de stockage). On le signale et
-        # on propose de le démonter pour pouvoir l'analyser en lecture seule.
-        if [ "$MOUNTED_NUM" -gt 0 ] && [ "${VIGIL_CASE_CENSUS:-0}" != "1" ] && [ -z "${VIGIL_DEVICE_SELECTION:-}" ]; then
-            echo ""
-            echo -e "$(vigil_text "${YELLOW}⚠️  ${MOUNTED_NUM} périphérique(s) USB déjà monté(s) :${NC}" "${YELLOW}⚠️  ${MOUNTED_NUM} USB device(s) already mounted:${NC}")"
-            for i in "${!MOUNTED_USB[@]}"; do
-                IFS='|' read -r m_name m_mount m_size m_model <<< "${MOUNTED_USB[$i]}"
-                echo -e "$(vigil_text "  ${BOLD}/dev/$m_name${NC}  ${GREY}• Monté dans :${NC} ${BOLD}$m_mount${NC}  ${GREY}• Taille :${NC} ${BOLD}$m_size${NC}" "  ${BOLD}/dev/$m_name${NC}  ${GREY}• Mounted at:${NC} ${BOLD}$m_mount${NC}  ${GREY}• Size:${NC} ${BOLD}$m_size${NC}")"
-            done
-            echo ""
-            echo -ne "${BOLD}${YELLOW}$(vigil_text "Démonter ces périphériques et relancer la détection ? (o/n, q pour quitter) :" "Unmount these devices and rescan? (o=yes, n=no, q=quit):") ${NC}"
-            read -r UM_ANSWER
-            if [ "$UM_ANSWER" = "q" ] || [ "$UM_ANSWER" = "Q" ]; then
-                echo -e "$(vigil_text "${YELLOW}Quitter.${NC}" "${YELLOW}Quit.${NC}")"
-                final_pause
-                exit 0
-            fi
-            if [ "$UM_ANSWER" = "o" ] || [ "$UM_ANSWER" = "O" ] || [ "$UM_ANSWER" = "y" ] || [ "$UM_ANSWER" = "Y" ]; then
-                for i in "${!MOUNTED_USB[@]}"; do
-                    IFS='|' read -r m_name m_mount m_size m_model <<< "${MOUNTED_USB[$i]}"
-                    echo -e "$(vigil_text "${YELLOW}Démontage de /dev/$m_name ($m_mount)...${NC}" "${YELLOW}Unmounting /dev/$m_name ($m_mount)...${NC}")"
-                    if sudo umount "$m_mount" 2>/dev/null; then
-                        echo -e "$(vigil_text "  ${GREEN}✅ /dev/$m_name démonté.${NC}" "  ${GREEN}✅ /dev/$m_name unmounted.${NC}")"
-                        log_action "umount_for_ro" "/dev/$m_name" "$m_mount" "success" "Démonté pour analyse RO"
-                    else
-                        echo -e "$(vigil_text "  ${RED}❌ Échec du démontage de /dev/$m_name.${NC}" "  ${RED}❌ Failed to unmount /dev/$m_name.${NC}")"
-                    fi
-                done
-                # Replacer le disque en read-only après démontage
-                for i in "${!MOUNTED_USB[@]}"; do
-                    IFS='|' read -r m_name m_mount m_size m_model <<< "${MOUNTED_USB[$i]}"
-                    sudo blockdev --setro "/dev/$m_name" 2>/dev/null || true
-                done
-                sleep 1
-                # Relancer la détection une dernière fois
-                detect_usb_devices || fail "$(vigil_text "Impossible de relever les périphériques de stockage." "Unable to inventory storage devices.")"
-            fi
+    printf '\n%s\n' "$(vigil_text 'Nouveaux périphériques USB' 'New USB devices')"
+    while IFS='|' read -r busdev port vid pid mfr prod ser; do
+        if [ -n "${eligible_ports[$port]:-}" ]; then
+            printf '%s · %s %s · %s · %s\n' "$port" "$mfr" "$prod" "${ser:-—}" "${supported_paths[$port]}"
+            continue
         fi
-        if [ "$DEVICE_NUM" -eq 0 ]; then
-            echo ""
-            echo -e "$(vigil_text "${YELLOW}Diagnostic : si votre clé USB est branchée mais invisible dans lsblk :${NC}" "${YELLOW}Diagnostics: if your USB drive is connected but missing from lsblk:${NC}")"
-            echo -e "$(vigil_text "${GREY}  • Vérifiez : lsblk (la clé doit apparaître, ex. /dev/sdb)${NC}" "${GREY}  • Check: lsblk (the drive should appear, e.g. /dev/sdb)${NC}")"
-            echo -e "$(vigil_text "${GREY}  • Vérifiez : sudo dmesg | tail -20 (cherchez 'authorized' ou 'not authorized')${NC}" "${GREY}  • Check: sudo dmesg | tail -20 (look for 'authorized' or 'not authorized')${NC}")"
-            echo -e "$(vigil_text "${GREY}  • Vérifiez : systemctl is-enabled usbguard (doit être disabled/masked)${NC}" "${GREY}  • Check: systemctl is-enabled usbguard (should be disabled/masked)${NC}")"
-            echo -e "$(vigil_text "${GREY}  • Débranchez puis rebranchez physiquement la clé${NC}" "${GREY}  • Physically unplug and reconnect the drive${NC}")"
-            log_action "mount_attempt" "" "/investigation" "failed" "Aucun périphérique détecté"
-            if [ "$DEVICE_MODE" = "usb_storage" ]; then
-                final_pause
-                exit 1
-            fi
+        reason=$(vigil_text 'Accès compatible non confirmé' 'No verified supported access')
+        state=unsupported
+        if triage_port_blocked "$port"; then
+            reason=$(vigil_text 'Bloqué par le triage' 'Blocked by triage')
+            state=blocked
+        elif grep -qlx 06 "/sys/bus/usb/devices/$port"/"$port":*/bInterfaceClass 2>/dev/null; then
+            reason=$(vigil_text 'Interface image : accès MTP/PTP non vérifié' 'Still-image interface: MTP/PTP access not verified')
         fi
-    fi
+        if [ "$state" = blocked ]; then
+            blocked_count=$((blocked_count + 1))
+        else
+            unsupported_count=$((unsupported_count + 1))
+        fi
+        printf '%s · %s %s · %s · %s\n' "$port" "$mfr" "$prod" "${ser:-—}" "$reason"
+        record_triage_choice "$port" "$state" ""
+        log_action "usb_selection" "" "$port" "excluded" "$reason"
+    done < "$TRIAGE_DIR/usb_new.txt"
+    printf '%s: %s · %s: %s · %s: %s\n' "$(vigil_text 'Compatibles' 'Compatible')" "${#eligible_ports[@]}" \
+        "$(vigil_text 'Bloqués' 'Blocked')" "$blocked_count" \
+        "$(vigil_text 'Non pris en charge' 'Unsupported')" "$unsupported_count"
 fi
 
     _case_lock_block_ro() {
@@ -627,40 +481,40 @@ fi
         fi
     }
 
-    if [ "$DEVICE_NUM" -gt 0 ]; then
-    # --- Affichage des peripheriques (regroupe par disque, reutilise par 'r') ---
-        # Le montage utilise le même menu et sait relancer sa détection.
-        if [ -n "${VIGIL_DEVICE_SELECTION:-}" ]; then
-            select_device_path "$VIGIL_DEVICE_SELECTION" || fail "$(vigil_text "Périphérique sélectionné indisponible." "Selected device is unavailable.")"
-        else
-        while true; do
-            echo -e "$(vigil_text "${GREEN}✅ $DEVICE_NUM périphérique(s) détecté(s) :${NC}" "${GREEN}✅ $DEVICE_NUM device(s) detected:${NC}")"
-            display_usb_devices
-            select_usb_device "à monter" && break
-            case $? in
-                2)
-                    detect_usb_devices || fail "$(vigil_text 'Impossible de relever les périphériques de stockage.' 'Unable to inventory storage devices.')"
-                    if [ "$DEVICE_NUM" -eq 0 ]; then
-                        authorize_blocked_usb
-                        detect_usb_devices || fail "$(vigil_text 'Impossible de relever les périphériques de stockage.' 'Unable to inventory storage devices.')"
-                    fi
-                    ;;
-                *)
-                    log_action "mount_cancelled" "" "/investigation" "success" "Montage annulé par l'utilisateur"
-                    final_pause
-                    exit 0
-                    ;;
-            esac
-        done
+    if [ "$DEVICE_NUM" -eq 0 ]; then
+        fail "$(vigil_text 'Aucun stockage USB compatible.' 'No compatible USB storage found.')"
+    fi
+    if [ -n "${VIGIL_DEVICE_SELECTION:-}" ]; then
+        select_device_path "$VIGIL_DEVICE_SELECTION" || fail "$(vigil_text "Périphérique sélectionné indisponible." "Selected device is unavailable.")"
+        SELECTED_INDICES=("$SELECTED_INDEX")
+    else
+        display_usb_devices "$(vigil_text 'Triage USB — stockage compatible' 'USB triage — compatible storage')"
+        select_usb_devices || { final_pause; exit 0; }
+    fi
+
+    declare -A selected_identities=()
+    for index in "${SELECTED_INDICES[@]}"; do
+        IFS='|' read -r kind name _ <<< "${USB_DEVICES[$index]}"
+        if identity=$(vigil_device_check capture /investigation "/dev/$name"); then
+            selected_identities[$index]=$identity
         fi
+    done
+    mount_status=0
+    mounted_any=0
+    for SELECTED_INDEX in "${SELECTED_INDICES[@]}"; do
+    (
         IFS='|' read -r SELECTED_KIND SELECTED_DEVICE SELECTED_SIZE SELECTED_MODEL SELECTED_FSTYPE SELECTED_LABEL SELECTED_PARTTYPE SELECTED_PKNAME <<< "${USB_DEVICES[$SELECTED_INDEX]}"
 
         if triage_disk_blocked "${SELECTED_PKNAME:-$SELECTED_DEVICE}"; then
             fail "$(vigil_text "Montage refusé : périphérique exclu du triage." "Mount refused: device excluded during triage.")"
         fi
 
-        VIGIL_DEVICE_IDENTITY=$(vigil_device_check capture /investigation "/dev/$SELECTED_DEVICE") || exit 1
-        export VIGIL_DEVICE_IDENTITY
+        [ -n "${selected_identities[$SELECTED_INDEX]:-}" ] || exit 1
+        if [ "${VIGIL_TRIAGE_REQUIRE_NEW:-0}" = 1 ]; then
+            triage_disk_is_new "${SELECTED_PKNAME:-$SELECTED_DEVICE}" || exit 1
+        fi
+        export VIGIL_DEVICE_IDENTITY="${selected_identities[$SELECTED_INDEX]}"
+        vigil_device_check mount /investigation "/dev/$SELECTED_DEVICE" || exit 1
 
         # --- 5/6. Montage selon le kind d'entrée sélectionnée ---
         echo -e "$(vigil_text "\n${YELLOW}Montage en lecture seule...${NC}" "\n${YELLOW}Mounting read-only...${NC}")"
@@ -722,7 +576,6 @@ fi
                 echo -e "$(vigil_text "${RED}❌ Ce périphérique est chiffré ($_enc).${NC}" "${RED}❌ This device is encrypted ($_enc).${NC}")"
                 echo -e "$(vigil_text "${YELLOW}Utilisez un outil de déchiffrement avant de continuer.${NC}" "${YELLOW}Use a decryption tool before continuing.${NC}")"
                 log_action "mount_attempt" "$DEVICE_PATH" "/investigation" "failed" "Périphérique chiffré ($_enc)"
-                final_pause
                 exit 1
             fi
 
@@ -753,17 +606,32 @@ fi
             fi
 
             if ! _mount_single_ro "$DEVICE_PATH" "$MOUNT_POINT"; then
-                final_pause
                 exit 1
             fi
 
             _compute_hash "$DEVICE_PATH" "$MOUNT_POINT" "$SELECTED_DEVICE"
         fi
 
-        # --- 8. Pause avant de quitter ---
-        final_pause
+        if [ "$SELECTED_KIND" = "whole" ] && [ "$_fail" -ne 0 ]; then
+            if [ "$_ok" -gt 0 ]; then exit 3; fi
+            exit 1
+        fi
         exit 0
+    )
+    result=$?
+    IFS='|' read -r kind name size model _ _ _ parent <<< "${USB_DEVICES[$SELECTED_INDEX]}"
+    port=$(usb_disk_port "${parent:-$name}") || port=
+    if [ "$result" -eq 0 ]; then
+        mounted_any=1
+        [ -z "$port" ] || record_triage_choice "$port" mounted "/dev/$name"
+        log_action "usb_selection" "/dev/$name" "/investigation" "success" "Montage RO confirmé"
+    else
+        log_action "usb_selection" "/dev/$name" "/investigation" "failed" "Montage RO incomplet ou refusé"
+        mount_status=1
+        if [ "$result" -eq 3 ]; then mounted_any=1; fi
+        [ -z "$port" ] || record_triage_choice "$port" incomplete "/dev/$name"
     fi
-
-echo -e "$(vigil_text "\n${GREEN}Script terminé.${NC}" "\n${GREEN}Script finished.${NC}")"
-final_pause
+    done
+    if [ "$mount_status" -ne 0 ] && [ "$mounted_any" -eq 1 ]; then mount_status=3; fi
+    final_pause
+    exit "$mount_status"

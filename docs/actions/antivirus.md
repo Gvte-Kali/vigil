@@ -140,3 +140,45 @@ Le test doit trouver un indicateur sur `start.ps1`. Le code de sortie
 
 Le service ClamAV `clamd` reste facultatif et n'est pas activé comme
 substitut au moteur historique sans vérification de la base de signatures.
+
+## Recette des verdicts et du triage USB
+
+Sur un poste de test, mettre à jour le clone sur `main`, fermer les opérations
+actives et vérifier que `/investigation` est démonté. Préparer deux supports
+jetables, dont un partitionné, avec des fichiers inoffensifs. Lancer le scan
+consolidé depuis **Actions rapides**, en GUI puis en TUI.
+
+1. Débrancher les supports de test avant la baseline, puis les brancher
+   ensemble à l’invite suivante. Vérifier que les supports déjà connectés
+   ne sont pas proposés. Comparer les ports, les partitions et les capacités.
+2. Choisir deux entrées séparées par une virgule. Refaire le test avec
+   `all` puis avec `q`. Un disque entier choisi avec ses partitions est traité
+   une seule fois.
+3. Débrancher un support après le triage et avant sa sélection. Vérifier
+   le refus ou l’échec explicite, puis le traitement des autres sélections.
+   Vérifier les montages RO, `nosuid`, `nodev` et `noexec` pendant l’analyse.
+4. Brancher en même temps un smartphone en mode transfert et une clé.
+   Le triage énumère le téléphone et signale l’accès non vérifié. Seul
+   le stockage de bloc USB est montable dans le parcours consolidé.
+   L’ancien montage MTP générique ne garantissait pas l’identité du
+   périphérique choisi. PTP, ADB et iOS ne sont pas implémentés ici.
+5. Scanner des fichiers sains, puis recommencer avec un document dépassant
+   la limite YARA Standard. Comparer le résultat de la console, le PDF et
+   `antivirus-report.json`. ClamAV peut terminer avec succès sur une analyse
+   dont la couverture globale reste limitée.
+6. Sur un corpus jetable, vérifier la séparation entre signature de test,
+   archive chiffrée, outil potentiellement dangereux et menace. Consulter
+   les codes ClamAV par exécution, les diagnostics YARA, puis les résultats
+   de montage associés à chaque port.
+7. Vérifier le démontage, les journaux et la restitution des protections en
+   fermant Vigil. Tester tout périphérique HID expérimental dans une VM
+   isolée. Le contrôle par inventaire est post-branchement et ne garantit
+   pas l’interception des premières frappes.
+
+Le JSON consolidé v2 distingue le verdict, l’exécution des moteurs et la
+couverture. Les anciens index restent lisibles. Un statut global partiel
+peut signaler des réserves même quand ClamAV a terminé. La CLI
+`vigil antivirus scan` reste un scan direct de chemin avec les codes
+ClamAV. L’acquisition conserve son propre choix source/destination et
+réutilise le relevé USB commun. La sélection multiple est limitée au
+parcours de montage des volumes d’investigation.
