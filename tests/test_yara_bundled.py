@@ -156,3 +156,20 @@ class BundledYaraTests(unittest.TestCase):
             self.assertIn("BatchMarker", {r.identifier for r in rules})
         manager.change_imports([("standard", key, "delete")])
         self.assertEqual(manager.import_inventory(), [])
+
+    def test_unsafe_state_permissions(self):
+        directory = self.root / "unsafe-state"
+        directory.mkdir()
+        directory.chmod(0o777)
+        with self.assertRaisesRegex(ValueError, "writable by other users"):
+            manager._check_store_directory(directory)
+        directory.chmod(0o700)
+        manager._check_store_directory(directory)
+
+    def test_symlink_state_directory_rejected(self):
+        directory = self.root / "real-state"
+        directory.mkdir()
+        alias = self.root / "alias-state"
+        alias.symlink_to(directory, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "Unsafe YARA state directory"):
+            manager._check_store_directory(alias)
