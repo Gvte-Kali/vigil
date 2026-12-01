@@ -104,6 +104,78 @@ def import_inventory():
     return rows
 
 
+def _sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _journal_write(entries):
+    target = CUSTOM.parent / ".pending-transaction.json"
+    fd, name = tempfile.mkstemp(dir=CUSTOM.parent, prefix=".journal-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(entries, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, target)
+        _sync_directory(CUSTOM.parent)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def _recover_transaction():
+    journal = CUSTOM.parent / ".pending-transaction.json"
+    try:
+        entries = json.loads(_read(journal))
+    except FileNotFoundError:
+        return
+    for relative, previous in reversed(entries):
+        path = CUSTOM.parent / relative
+        if not path.is_relative_to(CUSTOM.parent) or ".." in Path(relative).parts:
+            raise ValueError("Unsafe YARA transaction path")
+        _check_store_directory(path.parent)
+        if previous is None:
+            path.unlink(missing_ok=True)
+        else:
+            fd, name = tempfile.mkstemp(dir=path.parent, prefix=".recover-")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    stream.write(previous)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(name, path)
+            finally:
+                if os.path.exists(name):
+                    os.unlink(name)
+        _sync_directory(path.parent)
+    journal.unlink()
+    _sync_directory(CUSTOM.parent)
+
+
+def _begin_transaction(paths):
+    entries = []
+    for path in sorted(set(paths)):
+        try:
+            previous = _read(path)
+        except FileNotFoundError:
+            previous = None
+        entries.append((str(path.relative_to(CUSTOM.parent)), previous))
+    if len(json.dumps(entries).encode()) > MAX_BYTES:
+        raise ValueError("YARA transaction journal exceeds size limit")
+    _journal_write(entries)
+
+
+def _commit_transaction(paths):
+    for directory in {path.parent for path in paths}:
+        _sync_directory(directory)
+    (CUSTOM.parent / ".pending-transaction.json").unlink()
+    _sync_directory(CUSTOM.parent)
+
+
 def change_imports(changes, log=print, disabled=None):
     """Apply a batch of custom import changes, restoring files on failure."""
     CUSTOM.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
@@ -114,6 +186,7 @@ def change_imports(changes, log=print, disabled=None):
     with os.fdopen(lock_fd, "rb") as lock:
         _check_lock(lock.fileno())
         fcntl.flock(lock, fcntl.LOCK_EX)
+        _recover_transaction()
         known = {(r["profile"], r["key"]): r for r in import_inventory()}
         if any((p, k) not in known or action not in {"enable", "disable", "delete"}
                for p, k, action in changes):
@@ -124,6 +197,13 @@ def change_imports(changes, log=print, disabled=None):
             disabled = set(disabled)
             if not disabled <= {entry["repository"] for entry in bundled_manifest()}:
                 raise ValueError("Unknown YARA collection")
+        paths = []
+        for profile, key, action in changes:
+            path = legacy_path(profile) if key == 'legacy' else CUSTOM.parent / 'imports' / profile / key
+            paths.extend((path, path.with_suffix('.disabled'), path.with_suffix('.name')))
+        if disabled is not None:
+            paths.append(CUSTOM.parent / 'disabled-collections.json')
+        _begin_transaction(paths)
         undo = []
         with tempfile.TemporaryDirectory(dir=CUSTOM.parent, prefix=".import-change-") as backup:
             try:
@@ -165,12 +245,9 @@ def change_imports(changes, log=print, disabled=None):
                             os.unlink(name)
                     log(f"[INFO] Disabled bundled collections: {', '.join(sorted(disabled)) or 'none'}")
                 result = prepare_profiles(log, force=True)
+                _commit_transaction(paths)
             except Exception:
-                for source, dest in reversed(undo):
-                    if dest is None:
-                        source.unlink(missing_ok=True)
-                    else:
-                        os.replace(dest, source)
+                _recover_transaction()
                 log("[ERROR] Import changes rolled back")
                 prepare_profiles(log, force=True)
                 raise
@@ -312,7 +389,16 @@ def _source_snapshot(profile):
 def snapshot(profile='deep', force=False):
     """Fingerprint and compile the same immutable in-memory source snapshot."""
     import yara
-    sources, fingerprint = _source_snapshot(profile)
+    if CUSTOM.parent.exists():
+        _check_store_directory(CUSTOM.parent)
+        fd = os.open(CUSTOM.parent / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        with os.fdopen(fd, "rb") as lock:
+            _check_lock(lock.fileno())
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            _recover_transaction()
+            sources, fingerprint = _source_snapshot(profile)
+    else:
+        sources, fingerprint = _source_snapshot(profile)
     return _cached_compile(yara, sources, fingerprint, profile, force=force), fingerprint
 
 
@@ -498,6 +584,7 @@ def import_rules(path, profile="standard", log=print):
     with os.fdopen(lock_fd, "rb") as lock:
         _check_lock(lock.fileno())
         fcntl.flock(lock, fcntl.LOCK_EX)
+        _recover_transaction()
         if target.exists():
             raise ValueError("This YARA source is already imported")
         standard, deep = active_custom("standard"), active_custom("deep")
@@ -511,6 +598,8 @@ def import_rules(path, profile="standard", log=print):
             _compile(official, candidate + "\n" + deep, "deep")
         else:
             _compile(official, standard + "\n" + candidate, "deep")
+        paths = [target, target.with_suffix(".name")]
+        _begin_transaction(paths)
         fd, name = tempfile.mkstemp(dir=CUSTOM.parent, prefix=".rules-")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -527,9 +616,9 @@ def import_rules(path, profile="standard", log=print):
                 if os.path.exists(label_tmp):
                     os.unlink(label_tmp)
             profiles = prepare_profiles(log, force=True)
+            _commit_transaction(paths)
         except Exception:
-            target.unlink(missing_ok=True)
-            target.with_suffix(".name").unlink(missing_ok=True)
+            _recover_transaction()
             log("[ERROR] Import rolled back")
             raise
         finally:
