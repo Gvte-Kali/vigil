@@ -67,10 +67,17 @@ def imported_sources(profile, include_disabled=False):
             if include_disabled or not p.with_suffix(".disabled").exists()}
 
 
+def legacy_path(profile):
+    return CUSTOM if profile == "standard" else CUSTOM.with_name("custom-deep.yar")
+
+
 def import_inventory():
     rows = []
     for profile in ("standard", "deep"):
         folder = CUSTOM.parent / "imports" / profile
+        legacy = legacy_path(profile)
+        if _custom(legacy).strip():
+            rows.append(dict(profile=profile, key="legacy", name=legacy.name, active=not legacy.with_suffix(".disabled").exists()))
         for name in imported_sources(profile, include_disabled=True):
             path = folder / name
             try:
@@ -106,7 +113,7 @@ def change_imports(changes, log=print, disabled=None):
         with tempfile.TemporaryDirectory(dir=CUSTOM.parent, prefix=".import-change-") as backup:
             try:
                 for index, (profile, key, action) in enumerate(changes):
-                    path = CUSTOM.parent / "imports" / profile / key
+                    path = legacy_path(profile) if key == "legacy" else CUSTOM.parent / "imports" / profile / key
                     marker = path.with_suffix(".disabled")
                     log(f"[INFO] {action}: {known[(profile, key)]['name']} ({profile})")
                     if action == "disable" and not marker.exists():
@@ -156,8 +163,9 @@ def change_imports(changes, log=print, disabled=None):
 
 
 def active_custom(profile):
-    legacy = CUSTOM if profile == "standard" else CUSTOM.with_name("custom-deep.yar")
-    return "\n".join([_custom(legacy), *imported_sources(profile).values()])
+    legacy = legacy_path(profile)
+    source = "" if legacy.with_suffix(".disabled").exists() else _custom(legacy)
+    return "\n".join([source, *imported_sources(profile).values()])
 
 
 def custom_identifiers():
@@ -376,6 +384,9 @@ def _cached_compile(yara, sources, fingerprint, profile, force=False):
         except (OSError, yara.Error, ValueError):
             pass
         compiled = yara.compile(sources=sources, includes=False, externals=DEFAULT_EXTERNALS, error_on_warning=True)
+        names = [rule.identifier for rule in compiled]
+        if len(set(names)) != len(names):
+            raise ValueError("Duplicate YARA rule identifier across sources")
         temporary = None
         try:
             tmpfd, temporary = tempfile.mkstemp(dir=base, prefix=".compiled-")
