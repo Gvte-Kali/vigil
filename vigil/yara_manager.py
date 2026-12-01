@@ -56,14 +56,30 @@ def _custom(path=None):
         return ""
 
 
-def imported_sources(profile):
+def imported_sources(profile, include_disabled=False):
     """Individual imports, stored independently of the legacy aggregate."""
     folder = CUSTOM.parent / "imports" / profile
     if not folder.exists():
         return {}
     if folder.resolve() != folder.absolute():
         raise ValueError("Unsafe YARA imports directory")
-    return {p.name: _read(p) for p in sorted(folder.glob("*.yar"))}
+    return {p.name: _read(p) for p in sorted(folder.glob("*.yar"))
+            if include_disabled or not p.with_suffix(".disabled").exists()}
+
+
+def import_inventory():
+    rows = []
+    for profile in ("standard", "deep"):
+        folder = CUSTOM.parent / "imports" / profile
+        for name in imported_sources(profile, include_disabled=True):
+            path = folder / name
+            try:
+                label = _read(path.with_suffix(".name"))
+            except FileNotFoundError:
+                label = name
+            rows.append(dict(profile=profile, key=name, name=label,
+                             active=not path.with_suffix(".disabled").exists()))
+    return rows
 
 
 def active_custom(profile):
@@ -440,6 +456,14 @@ def import_rules(path, profile="standard"):
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(name, target)
+            fd_label, label_tmp = tempfile.mkstemp(dir=folder, prefix=".name-")
+            try:
+                with os.fdopen(fd_label, "w", encoding="utf-8") as stream:
+                    stream.write(path.name)
+                os.replace(label_tmp, target.with_suffix(".name"))
+            finally:
+                if os.path.exists(label_tmp):
+                    os.unlink(label_tmp)
         finally:
             if os.path.exists(name):
                 os.unlink(name)
