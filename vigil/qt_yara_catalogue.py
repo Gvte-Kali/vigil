@@ -4,7 +4,7 @@ from datetime import datetime
 from PySide6.QtCore import QThread, Signal
 
 from .yara_catalogue import purge_legacy
-from .yara_manager import import_rules, prepare_profiles, set_disabled_collections
+from .yara_manager import import_rules, prepare_profiles, set_disabled_collections, change_imports
 
 
 class CatalogueWorker(QThread):
@@ -12,12 +12,13 @@ class CatalogueWorker(QThread):
     log_text = Signal(str)
     cache_text = Signal(str)
 
-    def start_once(self, *, custom_path=None, profile="standard", purge=False, disabled=None):
+    def start_once(self, *, custom_path=None, profile="standard", purge=False, disabled=None, import_changes=None):
         if not self.isRunning():
             self.custom_path = custom_path
             self.profile = profile
             self.purge = purge
             self.disabled = disabled
+            self.import_changes = import_changes
             self.start()
 
     def log(self, message):
@@ -26,7 +27,10 @@ class CatalogueWorker(QThread):
     def run(self):
         try:
             self.log('[INFO] Starting YARA catalogue operation')
-            if self.disabled is not None:
+            if self.import_changes is not None:
+                profiles = change_imports(self.import_changes, self.log)
+                result = 'Custom collections updated'
+            elif self.disabled is not None:
                 profiles = set_disabled_collections(self.disabled, self.log)
                 result = 'Collection selection updated'
             elif self.custom_path is not None:
