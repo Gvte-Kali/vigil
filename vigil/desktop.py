@@ -601,7 +601,9 @@ class Workspace(QMainWindow):
                 combo.blockSignals(True)
                 combo.clear()
                 combo.addItem(self.tr_pair("Tous", "All"), "")
-                for value in sorted({table.item(row, column).text() for row in range(table.rowCount())}):
+                values = ({self.tr_pair("Activée", "Enabled"), self.tr_pair("Désactivée", "Disabled")}
+                          if column == 5 else {table.item(row, column).text() for row in range(table.rowCount())})
+                for value in sorted(values):
                     combo.addItem(value, value)
                 combo.setCurrentIndex(max(0, combo.findData(previous)))
                 combo.blockSignals(False)
