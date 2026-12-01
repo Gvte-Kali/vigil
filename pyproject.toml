@@ -41,6 +41,7 @@ vigil = ["modules/*.yaml", "*.tcss"]
 "share/vigil/yara/deep/bart-blaze" = ["config/yara/deep/bart-blaze/*.yar"]
 "share/vigil/yara/standard/volexity" = ["config/yara/standard/volexity/*.yar"]
 "share/vigil/yara/deep/volexity" = ["config/yara/deep/volexity/*.yar"]
+"share/vigil/yara/deep/eset" = ["config/yara/deep/eset/*.yar"]
 "share/vigil/yara/licenses" = ["config/yara/licenses/*"]
 
 "share/vigil/scripts" = ["scripts/analyse/vigil_census_query.py", "scripts/lib/vigil-terminal.sh"]

@@ -53,7 +53,7 @@ individuel de chacun de leurs fichiers.
 | mandiant/red_team_tool_countermeasures | `3561b71724dbfa3e2bb78106aaa2d7f8b892c43b` | BSD-2-Clause | 173 | Aucune règle active. GORAT macOS retiré à la suite de son classement contextuel. |
 | elastic/protections-artifacts | `418cfd9aaa89ffc4b6a55e3d01c384facf4fd548` | Elastic License 2.0 | 1 057 | 31 candidates compilées localement. Entrées hors catalogue officiel. |
 | Neo23x0/signature-base | `a09dc48ba4078e10d725169e860ef6a7fa598d79` | DRL 1.1 | 756 | Attribution des auteurs dans les alertes et rapports requise avant intégration. |
-| Yara-Rules/rules | `0f93570194a80d2f2032869055808b0ddcdfb360` | GNU GPL v2 à la racine | 566 | Compatibilité des droits par fichier non établie. Le candidat PDF relève d’heuristiques génériques. |
+| Yara-Rules/rules | `0f93570194a80d2f2032869055808b0ddcdfb360` | GNU GPL v2 à la racine | 566 | Quatre fichiers candidats sous GPLv2. Aucune importation depuis ce dépôt. |
 | Volexity/threat-intel | `683296427d8c7f08938ce6c587f618c938cf4c54` | BSD-2-Clause | 27 | 8 règles retenues dans la sélection ciblée. Le fichier DISGOMOJI reste hors sélection. |
 | bartblaze/Yara-rules | `5cc871d82361de8a80d387ec8bbd01fe4258b4a9` | MIT | 110 | 19 règles intégrées. Fichier LNKR écarté pour les branches à faible seuil sur des chaînes JavaScript banales. |
 | advanced-threat-research/Yara-Rules | `1919562a59f190bda60c982424f6a24c542ee3e0` | Apache-2.0 | 125 | 23 règles retenues. Le candidat VBS Mykins reste hors du catalogue pour ses alternatives courtes et son faible seuil. |
@@ -168,17 +168,24 @@ catalogue officiel ne contient aucune règle Signature Base. La validation
 des licences individuelles et la propagation de l’attribution aux
 alertes et rapports restent nécessaires avant intégration.
 
-## YARA Community
+## YARA Community et ESET
 
-Le dépôt GitHub Yara-Rules/rules a été examiné à la révision
-`0f93570194a80d2f2032869055808b0ddcdfb360`. Son README annonce GPLv2.
-Parmi les fichiers examinés, Linux/Moose et Linux/Onimiki contiennent à
-la fois une mention GPLv2 de la collection et la licence BSD-2-Clause
-d’ESET. Les versions BSD-2-Clause du dépôt original ESET, révision
-`8921a81d245cce3f9b7a199b123d221ed8f1fe33`, compilent individuellement
-avec les inclusions désactivées. Ces deux versions amont constituent
-des pistes distinctes pour une future recette de détection. Aucune
-règle de YARA Community n’a été ajoutée au catalogue officiel.
+L’identifiant `0f93570194a80d2f2032869055808b0ddcdfb360` correspond au
+commit du dépôt Yara-Rules/rules. Son arbre est
+`641f8f6e9d2723dc960b7bc751da371d13c66ad8`. Les en-têtes des quatre
+fichiers contenant les dix candidats Stuxnet, AsyncRAT, Petya et WannaCry
+reprennent la mention GPLv2 du dépôt. Une autorisation compatible avec la
+redistribution dans le catalogue GPLv3 de Vigil n’a pas été établie.
+Aucun de ces fichiers n’est intégré.
+
+Linux/Moose et Linux/Onimiki avaient été repérés dans l’examen précédent
+de YARA Community. Le profil Approfondi intègre maintenant leurs fichiers
+originaux, pris directement dans le dépôt ESET à la révision
+`8921a81d245cce3f9b7a199b123d221ed8f1fe33`. Ils sont conservés à
+l’identique, avec leurs mentions BSD-2-Clause, leur licence et les
+empreintes dans le manifeste. Ils ajoutent trois signatures et une
+règle auxiliaire privée. Les deux profils produisent zéro correspondance
+sur le rapport d’audit YARA Community.
 
 ## Recette mesurée
 
@@ -190,11 +197,11 @@ directement avec le moteur YARA, sans les autres heuristiques de Vigil.
 
 | Profil | Règles compilées, EICAR compris | Temps compilation | Cache | Scan des 15 fichiers |
 |---|---:|---:|---:|---:|
-| Standard | 330 | 259,28 ms | 3 134 793 octets | 12,70 ms |
-| Approfondi | 376 | 224,31 ms | 3 339 641 octets | 12,71 ms |
+| Standard | 330 | 245,68 ms | 3 134 793 octets | 13,12 ms |
+| Approfondi | 380 | 222,10 ms | 3 353 948 octets | 12,96 ms |
 
 Aucune correspondance, aucun avertissement et aucun délai d’expiration sur ce
-corpus. Le pic RSS du processus de mesure est de 64 660 Kio après les deux
+corpus. Le pic RSS du processus de mesure est de 64 872 Kio après les deux
 profils. Les durées sont celles d’un seul passage. Les tests positifs
 utilisent EICAR et un marqueur de règle personnalisée inoffensif. Ils
 vérifient le chemin de détection et non le taux de détection sur malware réel.

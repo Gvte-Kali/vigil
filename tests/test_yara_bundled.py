@@ -93,6 +93,18 @@ class BundledYaraTests(unittest.TestCase):
         self.assertTrue(all_names.isdisjoint({"apt_exploit_js_v8_renderer_bug",
                                               "apt_exploit_win_alpc_lpe_sep26"}))
 
+    def test_eset_originals_are_confined_to_deep(self):
+        from vigil.yara_catalogue import namespace_origin
+
+        standard, _ = manager.snapshot("standard")
+        deep, _ = manager.snapshot("deep")
+        eset = {"moose_1", "moose_2", "onimiki"}
+        self.assertTrue(eset.isdisjoint(rule.identifier for rule in standard))
+        self.assertTrue(eset <= {rule.identifier for rule in deep})
+        namespaces = [ns for ns in manager._source_snapshot("deep")[0] if ns.startswith("eset_")]
+        self.assertEqual(len(namespaces), 2)
+        self.assertTrue(all(namespace_origin(ns)["collection"] == "eset" for ns in namespaces))
+
     def test_rejects_manifest_digest_mismatch(self):
         rows = manager.bundled_manifest()
         rows[0] = {**rows[0], "sha256": "0" * 64}

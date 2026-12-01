@@ -19,7 +19,7 @@ def namespace_origin(namespace):
     """Decode the exact collection and source digest used by the compiler."""
     if namespace in {"vigil", "custom"}:
         return {"collection": namespace, "source_sha256": None}
-    for key in SOURCES:
+    for key in (*SOURCES, "eset"):
         prefix = key.replace("-", "_") + "_"
         if namespace.startswith(prefix):
             digest = namespace[len(prefix):]

@@ -598,6 +598,58 @@
       "license_file": "licenses/Bart-Blaze-LICENSE"
     },
     {
+      "path": "deep/eset/linux-moose.yar",
+      "repository": "eset/malware-ioc",
+      "source": "moose/linux-moose.yar",
+      "revision": "8921a81d245cce3f9b7a199b123d221ed8f1fe33",
+      "license": "BSD-2-Clause",
+      "license_file": "licenses/ESET-LICENSE",
+      "author": "Thomas Dupuy",
+      "category": "malware",
+      "family": "Linux/Moose",
+      "ids": [
+        "is_elf",
+        "moose_1",
+        "moose_2"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/eset/malware-ioc",
+      "sha256": "600beb24cb82f01d145f7353f5eb081153dffcd7c31adcf940a66094fa19b28a",
+      "integrated": "2026-12-01",
+      "validation": "strict compilation and clean corpus",
+      "review": "ELF guard and family-specific combinations",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ]
+    },
+    {
+      "path": "deep/eset/windigo-onimiki.yar",
+      "repository": "eset/malware-ioc",
+      "source": "windigo/windigo-onimiki.yar",
+      "revision": "8921a81d245cce3f9b7a199b123d221ed8f1fe33",
+      "license": "BSD-2-Clause",
+      "license_file": "licenses/ESET-LICENSE",
+      "author": "Olivier Bilodeau",
+      "category": "malware",
+      "family": "Linux/Onimiki",
+      "ids": [
+        "onimiki"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/eset/malware-ioc",
+      "sha256": "25965e3b5a6fde53dd7eb473293be7baf90cdebb73c2f6f16e8a6aa0905420cc",
+      "integrated": "2026-12-01",
+      "validation": "strict compilation and clean corpus",
+      "review": "Requires all family byte patterns",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ]
+    },
+    {
       "path": "deep/reversinglabs/Bytecode.MSIL.Ransomware.CobraLocker.yar",
       "repository": "reversinglabs/reversinglabs-yara-rules",
       "revision": "e0a0be54aa1e11ccfd6854e4f19e9476f328fd84",
