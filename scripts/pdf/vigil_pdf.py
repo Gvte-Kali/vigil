@@ -3038,34 +3038,39 @@ def build_antivirus_report(path, run, summary, started, user, project):
             story.append(Paragraph(tr("Aucun indicateur suspect relevé par les contrôles complémentaires.",
                                       "No suspicious indicator detected by the additional checks."),
                                    styles["StatusDesc"]))
+        palette = {"threat": ("#F3D0D0", "#922B35", "!"),
+                   "suspicious": ("#FFF0B3", "#785600", "A"),
+                   "uninspected": ("#DCEBFA", "#24558A", "?")}
+        legend_style = ParagraphStyle("IndicatorLegend", fontName="Helvetica-Bold",
+                                      fontSize=8, leading=10)
+        legend_cells = []
+        legend_commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
+        for col, (severity, (bg, ink, symbol)) in enumerate(palette.items()):
+            legend_cells.append(_ReportParagraph(
+                '<font color="' + ink + '">[' + symbol + '] ' +
+                esc(severities[severity]) + '</font>', legend_style))
+            legend_commands.append(("BACKGROUND", (col, 0), (col, 0), HexColor(bg)))
+        legend = Table([legend_cells], colWidths=[25 * mm, 27 * mm, 34 * mm], hAlign="LEFT")
+        legend.setStyle(TableStyle(legend_commands + [("LEFTPADDING", (0, 0), (-1, -1), 5),
+                                                       ("RIGHTPADDING", (0, 0), (-1, -1), 5)]))
+        if findings:
+            legend.keepWithNext = True
+            story.append(legend)
+            story.append(Spacer(1, 5))
         for title, tools in groups:
             records = [r for r in findings if (r.get("tool") in tools if tools
                                                else r.get("tool") not in known)]
             if not records:
                 continue
             from reportlab.graphics.shapes import Drawing, Line, Polygon
-            palette = {"threat": ("#F3D0D0", "#922B35", "!"),
-                       "suspicious": ("#FFF0B3", "#785600", "A"),
-                       "uninspected": ("#DCEBFA", "#24558A", "?")}
             path_style = ParagraphStyle("IndicatorPath", fontName="Helvetica-Bold",
                                         fontSize=8, leading=11, splitLongWords=1)
             detail_style = ParagraphStyle("IndicatorDetail", fontName="Helvetica",
                                           fontSize=8, leading=11, splitLongWords=1)
-            legend_style = ParagraphStyle("IndicatorLegend", fontName="Helvetica-Bold",
-                                          fontSize=8, leading=10)
-            legend_cells = []
-            legend_commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
-            for col, (severity, (bg, ink, symbol)) in enumerate(palette.items()):
-                legend_cells.append(_ReportParagraph(
-                    '<font color="' + ink + '">[' + symbol + '] ' +
-                    esc(severities[severity]) + '</font>', legend_style))
-                legend_commands.append(("BACKGROUND", (col, 0), (col, 0), HexColor(bg)))
-            legend = Table([legend_cells], colWidths=[51 * mm] * 3)
-            legend.setStyle(TableStyle(legend_commands))
             category = _ReportParagraph(esc(tr("Indicateurs relevés", "Recorded indicators") +
                                               " — " + title), legend_style)
-            rows = [[category, ""], [legend, ""]]
-            commands = [("SPAN", (0, 0), (1, 0)), ("SPAN", (0, 1), (1, 1)),
+            rows = [[category, ""]]
+            commands = [("SPAN", (0, 0), (1, 0)),
                         ("VALIGN", (0, 0), (-1, -1), "TOP"),
                         ("LEFTPADDING", (0, 0), (-1, -1), 6),
                         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
@@ -3123,7 +3128,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
                                      ("LINEBELOW", (0, row), (-1, row), 0.4, COLOR_BORDER)])
                     if index % 4 == 3 or index == len(indicators) - 1:
                         commands.append(("NOSPLIT", (0, group_start), (1, row)))
-            block = Table(rows, colWidths=[8 * mm, 157 * mm], repeatRows=2,
+            block = Table(rows, colWidths=[8 * mm, 157 * mm], repeatRows=1,
                           splitByRow=1, splitInRow=0)
             block.setStyle(TableStyle(commands))
             story.append(block)
