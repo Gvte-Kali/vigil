@@ -31,21 +31,39 @@ def namespace_origin(namespace):
 def catalogue_entries():
     """Return one row per local rule, plus any custom inventory diagnostic."""
     if __package__:
-        from .yara_manager import bundled_manifest, custom_identifiers, disabled_collections
+        from .yara_manager import bundled_manifest, custom_identifiers, disabled_collections, removed_collections, import_inventory, imported_sources, legacy_path, _custom, DEFAULT_EXTERNALS
     else:
-        from yara_manager import bundled_manifest, custom_identifiers, disabled_collections
+        from yara_manager import bundled_manifest, custom_identifiers, disabled_collections, removed_collections, import_inventory, imported_sources, legacy_path, _custom, DEFAULT_EXTERNALS
 
     disabled = disabled_collections()
+    removed = removed_collections()
     rows = [dict(identifier=identifier, profile=row["profile"], origin="bundled",
                  repository=row["repository"], active=row["repository"] not in disabled,
+                 collection_state="disabled" if row["repository"] in disabled else "enabled",
                  category=row["category"], license=row["license"], revision=row["revision"])
-            for row in bundled_manifest() for identifier in row["ids"]]
+            for row in bundled_manifest() if row["repository"] not in removed for identifier in row["ids"]]
     rows.append(dict(identifier="Vigil_EICAR_Test_File", profile="standard",
                      origin="bundled", category="test", license="", revision="", repository="Gvte-Kali/vigil", active=True))
     try:
         for profile, identifiers in custom_identifiers().items():
             rows.extend(dict(identifier=name, profile=profile, origin="custom",
                              category="", license="", revision="", repository="", active=True) for name in identifiers)
+        import yara
+        diagnostics = []
+        for record in import_inventory():
+            if record["active"]:
+                continue
+            profile, key = record["profile"], record["key"]
+            source = _custom(legacy_path(profile)) if key == "legacy" else imported_sources(profile, include_disabled=True)[key]
+            try:
+                compiled = yara.compile(source=source, includes=False, externals=DEFAULT_EXTERNALS, error_on_warning=True)
+                rows.extend(dict(identifier=rule.identifier, profile=profile, origin="custom",
+                                 category="", license="", revision="", repository="", active=False,
+                                 filename=record["name"]) for rule in compiled)
+            except yara.Error as error:
+                diagnostics.append(f"{record['name']}: {error}")
+        if diagnostics:
+            return rows, "\n".join(diagnostics)
     except (OSError, ValueError, ImportError) as error:
         return rows, str(error)
     return rows, ""
