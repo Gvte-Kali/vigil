@@ -51,7 +51,7 @@ individuel de chacun de leurs fichiers.
 |---|---|---|---:|---|
 | JPCERTCC/jpcert-yara | `7837438e7bcb100bcc7f9d2be09152b19d967c0c` | BSD-3-Clause | 86 | MedusaLocker3 en standard. AgentTesla orienté mémoire et MalDocinPDF, orienté recherche d’objets embarqués, écartés. |
 | mandiant/red_team_tool_countermeasures | `3561b71724dbfa3e2bb78106aaa2d7f8b892c43b` | BSD-2-Clause | 173 | GORAT macOS en approfondi. Le candidat LNKSmasher cible un outil à double usage. |
-| elastic/protections-artifacts | `418cfd9aaa89ffc4b6a55e3d01c384facf4fd548` | Elastic License 2.0 | 1 057 | Redistribution avec ce projet non validée. |
+| elastic/protections-artifacts | `418cfd9aaa89ffc4b6a55e3d01c384facf4fd548` | Elastic License 2.0 | 1 057 | 31 candidates compilées localement. Entrées hors catalogue officiel. |
 | Neo23x0/signature-base | `a09dc48ba4078e10d725169e860ef6a7fa598d79` | DRL 1.1 | 756 | Redistribution avec ce projet non validée. |
 | Yara-Rules/rules | `0f93570194a80d2f2032869055808b0ddcdfb360` | GNU GPL v2 à la racine | 566 | Compatibilité des droits par fichier non établie. Le candidat PDF relève d’heuristiques génériques. |
 | Volexity/threat-intel | `683296427d8c7f08938ce6c587f618c938cf4c54` | BSD-2-Clause | 27 | Le fichier DISGOMOJI contient des règles pouvant reconnaître un simple chemin de compilation cité dans un document. |
@@ -100,6 +100,30 @@ WinRAR ADS reste hors du catalogue antivirus. Le rapport d’audit a été
 rescanné après ces décisions. Les deux profils y produisent zéro
 correspondance. Le test CryLock vérifie les mêmes marqueurs dans du texte
 et dans une fixture PE synthétique inerte.
+
+## Elastic Protections
+
+L’audit fourni recense 3 070 règles dans 1 057 fichiers. Il propose
+44 candidates pour le profil approfondi. Aucun candidat standard.
+La révision Git `418cfd9aaa89ffc4b6a55e3d01c384facf4fd548` a été confirmée
+sur le [dépôt Elastic Protections](https://github.com/elastic/protections-artifacts).
+Les SHA-256 des 31 fichiers qui contiennent les candidates correspondent
+aux empreintes de l’audit.
+
+Les 13 signatures d’outils offensifs ou à double usage ont été écartées.
+Les 31 autres déclarations ont compilé individuellement et ensemble
+avec yara-python 4.5.4, sans inclusion ni avertissement. Elles ont produit
+zéro correspondance sur les 15 fichiers sains de recette et sur le rapport
+d’audit. Ce contrôle local ne valide ni le taux de détection ni le taux de
+faux positifs sur un corpus représentatif.
+
+L’[Elastic License 2.0](https://www.elastic.co/licensing/elastic-license)
+autorise la redistribution selon ses propres conditions, qui comprennent
+une restriction de certains services hébergés ou gérés. Les droits
+d’intégration au catalogue officiel distribué avec Vigil sous GPLv3
+restent à établir selon le critère de licence du projet. Aucune signature
+Elastic n’est incluse dans le paquet. Les opérateurs autorisés peuvent
+suivre le [parcours d’import local](actions/antivirus.md#import-local-de-règles-tierces).
 
 ## Recette mesurée
 

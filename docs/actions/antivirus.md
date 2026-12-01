@@ -106,6 +106,23 @@ les indicateurs et l'un des cinq verdicts : **aucune menace détectée**,
 distinctes. Les limites de taille, de temps et de nombre de fichiers sont
 mentionnées comme limitations.
 
+### Import local de règles tierces
+
+Pour utiliser des signatures externes sous leur propre licence, récupérer
+les fichiers depuis leur fournisseur, conserver la licence et les notices,
+puis importer les fichiers locaux sélectionnés. Dans le cas d’Elastic
+Protections, l’audit recommande le profil **Approfondi**. Examiner chaque
+fichier avant import. Un fichier YARA peut réunir plusieurs règles, dont
+certaines hors de la sélection. Vigil valide la compilation du fichier
+entier et l’importe hors ligne.
+
+Depuis la GUI ou la TUI, ouvrir **Configuration → Catalogue YARA →
+Importer des règles**. L’équivalent en CLI est :
+
+```bash
+vigil antivirus yara import /chemin/vers/regle.yar --profile deep
+```
+
 ### Tester le moteur sans périphérique
 
 ```bash
