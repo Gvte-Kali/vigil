@@ -16,7 +16,7 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QBoxLayout, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QInputDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPlainTextEdit, QSplitter,
     QListWidgetItem, QMainWindow, QMessageBox, QProgressDialog, QPushButton, QScrollArea, QStackedWidget, QTabBar,
-    QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QHeaderView, QTabWidget, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from . import storage
@@ -513,9 +513,6 @@ class Workspace(QMainWindow):
         from .qt_yara_catalogue import CatalogueWorker
         from .yara_catalogue import catalogue_entries
         from .yara_manager import profile_status, bundled_manifest, disabled_collections, import_inventory, removed_collections
-        from PySide6.QtGui import QDesktopServices
-        from PySide6.QtCore import QUrl
-        from PySide6.QtWidgets import QHeaderView, QComboBox, QTabWidget, QMessageBox
         yara_page = self.workspace_tab(self.configuration_tabs, self.configuration_pages,
                                        "Catalogue YARA", "YARA catalogue")
         notice = QLabel()
