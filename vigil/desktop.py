@@ -515,7 +515,7 @@ class Workspace(QMainWindow):
         from .yara_manager import profile_status, bundled_manifest, disabled_collections, import_inventory
         from PySide6.QtGui import QDesktopServices
         from PySide6.QtCore import QUrl
-        from PySide6.QtWidgets import QHeaderView
+        from PySide6.QtWidgets import QHeaderView, QComboBox, QTabWidget, QMessageBox
         yara_page = self.workspace_tab(self.configuration_tabs, self.configuration_pages,
                                        "Catalogue YARA", "YARA catalogue")
         notice = QLabel()
@@ -577,16 +577,13 @@ class Workspace(QMainWindow):
                 details.appendPlainText(str(error))
 
         def refresh_yara(*_):
-            checked = {(table.item(row, 0).text(), table.item(row, 1).text())
-                       for row in range(table.rowCount())
-                       if table.item(row, 0).checkState() == Qt.CheckState.Checked}
             table.blockSignals(True)
             table.setRowCount(0)
             try:
                 rows, diagnostic = catalogue_entries()
                 for entry in rows:
-                    origin = (self.tr_pair("Personnalisée", "Custom") if entry["origin"] == "custom"
-                              else self.tr_pair("Intégrée", "Bundled"))
+                    origin = (self.tr_pair("Importée", "Imported") if entry["origin"] == "custom"
+                              else self.tr_pair("Intégrée à Vigil", "Bundled with Vigil"))
                     self.add_table_row(table, [entry["identifier"], entry["profile"], entry["repository"] or "Local", origin,
                         entry["category"] or "—", self.tr_pair("Activée", "Enabled") if entry["active"] else self.tr_pair("Désactivée", "Disabled"), entry["license"] or "—", entry["revision"][:12] or "—"])
                     row = table.rowCount() - 1
@@ -598,23 +595,32 @@ class Workspace(QMainWindow):
                 if diagnostic:
                     status_label.setText(diagnostic)
                     details.appendPlainText(diagnostic)
-                for row in range(table.rowCount()):
-                    item = table.item(row, 0)
-                    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                    key = (item.text(), table.item(row, 1).text())
-                    item.setCheckState(Qt.CheckState.Checked if key in checked else Qt.CheckState.Unchecked)
             except (OSError, ValueError, KeyError) as error:
                 details.appendPlainText(str(error))
             finally:
                 table.blockSignals(False)
+            for column, combo in yara_filters:
+                previous = combo.currentData()
+                combo.blockSignals(True)
+                combo.clear()
+                combo.addItem(self.tr_pair("Tous", "All"), "")
+                for value in sorted({table.item(row, column).text() for row in range(table.rowCount())}):
+                    combo.addItem(value, value)
+                combo.setCurrentIndex(max(0, combo.findData(previous)))
+                combo.blockSignals(False)
             filter_yara()
             update_buttons()
 
         def filter_yara(*_):
             query = yara_search.text().strip().casefold().split()
+            visible = 0
             for row in range(table.rowCount()):
-                table.setRowHidden(row, not all(any(word in table.item(row, column).text().casefold()
-                                                for column in range(table.columnCount())) for word in query))
+                matches = all(any(word in table.item(row, column).text().casefold()
+                                  for column in range(table.columnCount())) for word in query)
+                matches = matches and all(not combo.currentData() or table.item(row, column).text() == combo.currentData() for column, combo in yara_filters)
+                table.setRowHidden(row, not matches)
+                visible += int(matches)
+            result_count.setText(f"{visible} / {table.rowCount()}")
 
         def update_buttons(*_):
             busy = self.yara_worker.isRunning()
@@ -697,6 +703,9 @@ class Workspace(QMainWindow):
             if dialog.exec():
                 values = {bundled.item(i, 0).text() for i in range(bundled.rowCount()) if bundled.item(i, 0).checkState() == Qt.CheckState.Unchecked}
                 changes = [(records[i]["profile"], records[i]["key"], action) for i, action in pending.items()]
+                if any(action == "delete" for _, _, action in changes):
+                    if QMessageBox.question(self, "YARA", self.tr_pair("Supprimer définitivement les imports sélectionnés ?", "Permanently delete selected imports?")) != QMessageBox.StandardButton.Yes:
+                        return
                 if values != disabled or changes:
                     start_yara(disabled=values if values != disabled else None, import_changes=changes or None)
 
@@ -708,8 +717,19 @@ class Workspace(QMainWindow):
         self.bind(yara_search.setPlaceholderText, "Rechercher une règle", "Find a rule")
         yara_search.textChanged.connect(filter_yara)
         yara_search.setClearButtonEnabled(True)
-        yara_search.addAction(self.action_icon("search", ACCENT), QLineEdit.ActionPosition.LeadingPosition)
         yara_page.addWidget(yara_search)
+        filter_bar = QHBoxLayout()
+        yara_filters = []
+        for column, fr, en in ((1, "Profil", "Profile"), (3, "Type", "Type"), (4, "Catégorie", "Category"), (5, "État", "State")):
+            filter_bar.addWidget(QLabel(self.tr_pair(fr, en)))
+            combo = QComboBox()
+            combo.addItem(self.tr_pair("Tous", "All"), "")
+            combo.currentIndexChanged.connect(filter_yara)
+            yara_filters.append((column, combo))
+            filter_bar.addWidget(combo, 1)
+        result_count = QLabel()
+        filter_bar.addWidget(result_count)
+        yara_page.addLayout(filter_bar)
         yara_page.addWidget(status_label)
         yara_page.addWidget(cache_label)
         cache_actions = QHBoxLayout()
