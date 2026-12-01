@@ -274,6 +274,54 @@ printf '%s\n' '----------- SCAN SUMMARY -----------' 'Scanned files: 1' 'Infecte
                 self.assertEqual(result["clamav"]["coverage"], "complete")
                 self.assertEqual(result["yara"]["execution"], state)
 
+    def test_clamav_positive_categories_cannot_be_downgraded_by_yara(self):
+        for signature in ("Eicar-Test-Signature", "Win.Test.EICAR_HDB-1",
+                          "Multios.Tool.Pwdump-10007514-0", "Win.PUA.HackTool-1",
+                          "Win.Trojan.Agent-1"):
+            with self.subTest(signature=signature), tempfile.TemporaryDirectory() as directory:
+                run = Path(directory)
+                fixture(run, expected=1, errors=1, infected=1,
+                        text=f"/investigation/sample.exe: {signature} FOUND")
+                (run / "scan-profile.txt").write_text("standard")
+                (run / "scan-enrichment.json").write_text(json.dumps({
+                    "profile": "standard", "coverage": "complete",
+                    "findings": [{"tool": "yara", "path": "/investigation/sample.exe",
+                                  "severity": "suspicious", "code": "TestRule"}],
+                    "engines": {"yara": "ok"},
+                }))
+                result = scan_summary(run, 0, 0)
+                self.assertEqual(result["verdict"], "threat")
+                self.assertEqual(result["threats"], 1)
+                self.assertEqual(result["clamav"]["execution"], "success")
+                self.assertGreater(result["suspicions"], 0)
+
+    def test_clamav_only_encrypted_remains_uninfected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            fixture(run, expected=1, errors=1, infected=1,
+                    text="/investigation/encrypted.zip: Heuristics.Encrypted.Zip FOUND")
+            result = scan_summary(run, 0, 0)
+            self.assertEqual(result["verdict"], "clean_reserves")
+            self.assertEqual(result["threats"], 0)
+            self.assertEqual(result["encrypted_alerts"], 1)
+
+    def test_clamav_multiple_runs_keep_actionable_alerts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            fixture(run, expected=1, errors=1, infected=1,
+                    text="/investigation/a/eicar.com: Eicar-Test-Signature FOUND")
+            (run / "clamav_second.log").write_text(
+                "/investigation/b/encrypted.zip: Heuristics.Encrypted.Zip FOUND\\n"
+                "----------- SCAN SUMMARY -----------\\n"
+                "Scanned files: 1\\nInfected files: 1\\n")
+            with (run / "scan-coverage.tsv").open("a") as stream:
+                stream.write("1 1\\n")
+            result = scan_summary(run, 0, 0)
+            self.assertEqual(result["verdict"], "threat")
+            self.assertEqual(result["threats"], 1)
+            self.assertEqual(result["clamav"]["test_alerts"], 1)
+            self.assertEqual(result["clamav"]["encrypted_alerts"], 1)
+
     def test_partial_run_keeps_positive_detection(self):
         with tempfile.TemporaryDirectory() as directory:
             run = Path(directory)
