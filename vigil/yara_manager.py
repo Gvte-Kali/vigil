@@ -82,6 +82,56 @@ def import_inventory():
     return rows
 
 
+def change_imports(changes, log=print):
+    """Apply a batch of custom import changes, restoring files on failure."""
+    CUSTOM.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
+    if CUSTOM.parent.resolve() != CUSTOM.parent.absolute() or CUSTOM.parent.resolve().is_relative_to("/investigation"):
+        raise ValueError("Unsafe YARA state directory")
+    lock_fd = os.open(CUSTOM.parent / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(lock_fd, "rb") as lock:
+        if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+            raise ValueError("Unsafe YARA lock")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        known = {(r["profile"], r["key"]): r for r in import_inventory()}
+        if any((p, k) not in known or action not in {"enable", "disable", "delete"}
+               for p, k, action in changes):
+            raise ValueError("Unknown import or operation")
+        if len({(p, k) for p, k, _ in changes}) != len(changes):
+            raise ValueError("Duplicate import operation")
+        undo = []
+        with tempfile.TemporaryDirectory(dir=CUSTOM.parent, prefix=".import-change-") as backup:
+            try:
+                for index, (profile, key, action) in enumerate(changes):
+                    path = CUSTOM.parent / "imports" / profile / key
+                    marker = path.with_suffix(".disabled")
+                    log(f"[INFO] {action}: {known[(profile, key)]['name']} ({profile})")
+                    if action == "disable" and not marker.exists():
+                        fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+                        os.close(fd)
+                        undo.append((marker, None))
+                    elif action == "enable" and marker.exists():
+                        dest = Path(backup) / f"{index}-marker"
+                        os.replace(marker, dest)
+                        undo.append((marker, dest))
+                    elif action == "delete":
+                        for source in (path, marker, path.with_suffix(".name")):
+                            if source.exists():
+                                dest = Path(backup) / f"{index}-{source.suffix}"
+                                os.replace(source, dest)
+                                undo.append((source, dest))
+                result = prepare_profiles(log, force=True)
+            except Exception:
+                for source, dest in reversed(undo):
+                    if dest is None:
+                        source.unlink(missing_ok=True)
+                    else:
+                        os.replace(dest, source)
+                log("[ERROR] Import changes rolled back")
+                prepare_profiles(log, force=True)
+                raise
+        return result
+
+
 def active_custom(profile):
     legacy = CUSTOM if profile == "standard" else CUSTOM.with_name("custom-deep.yar")
     return "\n".join([_custom(legacy), *imported_sources(profile).values()])
