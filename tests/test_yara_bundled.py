@@ -217,3 +217,41 @@ class BundledYaraTests(unittest.TestCase):
         row = next(row for row in rows if row["identifier"] == "VisibleMarker")
         self.assertFalse(row["active"])
         self.assertEqual(row["filename"], "visible.yar")
+
+    def test_real_process_exit_recovery(self):
+        import os
+        source = self.root / "crash.yar"
+        source.write_text('rule CrashMarker { condition: true }')
+        target = Path(manager.import_rules(source, "standard")["custom_path"])
+        pid = os.fork()
+        if pid == 0:
+            try:
+                with manager._store_lock():
+                    manager._begin_transaction([target])
+                    target.unlink()
+                    os._exit(73)
+            except BaseException:
+                os._exit(74)
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 73)
+        rules, _ = manager.snapshot("standard")
+        self.assertIn("CrashMarker", {r.identifier for r in rules})
+        self.assertTrue(target.exists())
+
+    def test_scan_waits_for_collection_lock(self):
+        import os
+        import fcntl
+        with manager._store_lock():
+            pid = os.fork()
+            if pid == 0:
+                try:
+                    fd = os.open(manager.CUSTOM.parent / ".lock", os.O_RDWR)
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        os._exit(0)
+                    os._exit(1)
+                except BaseException:
+                    os._exit(2)
+            _, status = os.waitpid(pid, 0)
+            self.assertEqual(os.waitstatus_to_exitcode(status), 0)
