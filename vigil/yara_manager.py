@@ -56,10 +56,25 @@ def _custom(path=None):
         return ""
 
 
+def imported_sources(profile):
+    """Individual imports, stored independently of the legacy aggregate."""
+    folder = CUSTOM.parent / "imports" / profile
+    if not folder.exists():
+        return {}
+    if folder.resolve() != folder.absolute():
+        raise ValueError("Unsafe YARA imports directory")
+    return {p.name: _read(p) for p in sorted(folder.glob("*.yar"))}
+
+
+def active_custom(profile):
+    legacy = CUSTOM if profile == "standard" else CUSTOM.with_name("custom-deep.yar")
+    return "\n".join([_custom(legacy), *imported_sources(profile).values()])
+
+
 def custom_identifiers():
     """Read both custom profiles using the same namespace and externals as scans."""
-    standard = _custom()
-    deep = _custom(CUSTOM.with_name("custom-deep.yar"))
+    standard = active_custom("standard")
+    deep = active_custom("deep")
     if not standard.strip() and not deep.strip():
         return {}
     import yara
@@ -115,8 +130,8 @@ def set_disabled_collections(values, log=print):
         previous = disabled_collections()
         import yara
         official = _read(OFFICIAL)
-        standard = _custom()
-        deep = standard + "\n" + _custom(CUSTOM.with_name("custom-deep.yar"))
+        standard = active_custom("standard")
+        deep = standard + "\n" + active_custom("deep")
         for profile, custom in (("standard", standard), ("deep", deep)):
             log(f"[INFO] Validating proposed {profile} collection selection")
             yara.compile(sources=_deduplicate(_sources(official, custom, profile, disabled=values)),
@@ -206,9 +221,9 @@ def _deduplicate(sources):
 def _source_snapshot(profile):
     if profile not in {"standard", "deep"}:
         raise ValueError("Invalid YARA profile")
-    custom = _custom()
+    custom = active_custom("standard")
     if profile == "deep":
-        custom += "\n" + _custom(CUSTOM.with_name("custom-deep.yar"))
+        custom += "\n" + active_custom("deep")
     sources = _deduplicate(_sources(_read(OFFICIAL), custom, profile))
     digest = hashlib.sha256()
     for namespace, source in sorted(sources.items()):
@@ -392,7 +407,11 @@ def import_rules(path, profile="standard"):
     if not incoming.strip():
         raise ValueError("Empty YARA source")
     deep_path = CUSTOM.with_name("custom-deep.yar")
-    target = CUSTOM if profile == "standard" else deep_path
+    folder = CUSTOM.parent / "imports" / profile
+    folder.mkdir(mode=0o750, parents=True, exist_ok=True)
+    if folder.resolve() != folder.absolute():
+        raise ValueError("Unsafe YARA imports directory")
+    target = folder / (hashlib.sha256(incoming.encode()).hexdigest() + ".yar")
     CUSTOM.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
     if (CUSTOM.parent.resolve() != CUSTOM.parent.absolute()
             or CUSTOM.parent.resolve().is_relative_to("/investigation")):
@@ -402,7 +421,9 @@ def import_rules(path, profile="standard"):
         if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
             raise ValueError("Unsafe YARA lock")
         fcntl.flock(lock, fcntl.LOCK_EX)
-        standard, deep = _custom(), _custom(deep_path)
+        if target.exists():
+            raise ValueError("This YARA source is already imported")
+        standard, deep = active_custom("standard"), active_custom("deep")
         candidate = (standard if profile == "standard" else deep) + "\n" + incoming + "\n"
         if len(candidate.encode("utf-8")) > MAX_BYTES:
             raise ValueError("Combined custom rules exceed size limit")
@@ -415,7 +436,7 @@ def import_rules(path, profile="standard"):
         fd, name = tempfile.mkstemp(dir=CUSTOM.parent, prefix=".rules-")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                stream.write(candidate)
+                stream.write(incoming)
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(name, target)
@@ -427,4 +448,4 @@ def import_rules(path, profile="standard"):
 
 def export_rules():
     """Return custom source for a frontend to save."""
-    return _custom()
+    return active_custom("standard")
