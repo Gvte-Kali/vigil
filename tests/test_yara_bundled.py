@@ -1,0 +1,64 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from vigil import yara_manager as manager
+
+try:
+    import yara
+except ImportError:
+    yara = None
+
+
+@unittest.skipIf(yara is None, "optional yara-python unavailable")
+class BundledYaraTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        for attribute, value in (("CUSTOM", self.root / "custom.yar"),
+                                 ("_cache_directory", lambda _: self.root / "cache")):
+            fixture = patch.object(manager, attribute, value)
+            fixture.start()
+            self.addCleanup(fixture.stop)
+
+    def test_manifest_rules_compile_with_strict_profile_superset(self):
+        manifest = manager.bundled_manifest()
+        standard, _ = manager.snapshot("standard")
+        deep, _ = manager.snapshot("deep")
+        expected = {"Vigil_EICAR_Test_File"}
+        for row in manifest:
+            license_path = manager.OFFICIAL.parent / row["license_file"]
+            self.assertTrue(license_path.is_file())
+            if row["profile"] == "standard":
+                expected.update(row["ids"])
+            path = manager.OFFICIAL.parent / row["path"]
+            rules = yara.compile(source=manager._read(path), error_on_warning=True, includes=False)
+            self.assertEqual({rule.identifier for rule in rules}, set(row["ids"]))
+        self.assertEqual({rule.identifier for rule in standard}, expected)
+        self.assertLess(expected, {rule.identifier for rule in deep})
+        training = b"Meterpreter, ransomware, IP 192.0.2.1, powershell -EncodedCommand ZgA="
+        self.assertEqual(deep.match(data=training, timeout=5), [])
+        self.assertEqual(manager.profile_status()["deep"]["state"], "ready")
+
+    def test_rejects_manifest_digest_mismatch(self):
+        rows = manager.bundled_manifest()
+        rows[0] = {**rows[0], "sha256": "0" * 64}
+        with patch.object(manager, "bundled_manifest", return_value=rows):
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                manager.snapshot("standard")
+
+    def test_deep_import_and_failed_duplicate_preserve_previous_rules(self):
+        source = self.root / "analyst.yara"
+        source.write_text('rule AnalystMarker { strings: $a = "VIGIL_QA_MARKER_2026" condition: $a }')
+        result = manager.import_rules(source, "deep")
+        target = Path(result["custom_path"])
+        previous = target.read_bytes()
+        standard, _ = manager.snapshot("standard")
+        deep, _ = manager.snapshot("deep")
+        self.assertEqual(standard.match(data=b"VIGIL_QA_MARKER_2026"), [])
+        self.assertEqual([r.rule for r in deep.match(data=b"VIGIL_QA_MARKER_2026")], ["AnalystMarker"])
+        with self.assertRaises(yara.Error):
+            manager.import_rules(source, "deep")
+        self.assertEqual(target.read_bytes(), previous)

@@ -84,14 +84,14 @@ class AVEnrichmentTest(unittest.TestCase):
             import yara
         except ImportError:
             self.skipTest("optional yara-python not installed")
-        rules = yara.compile(filepath=str(av_enrichment.RULES))
+        yara.compile(filepath=str(av_enrichment.RULES))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "script.ps1").write_text("powershell -EncodedCommand ZgA=")
+            (root / "eicar.ps1").write_bytes(b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*")
             result = av_enrichment.run_scan([root], "standard")
-            self.assertTrue(any(f["tool"] == "yara" and
-                                f["code"] == "Vigil_PowerShell_EncodedCommand"
-                                for f in result["findings"]))
+            self.assertEqual({f["code"] for f in result["findings"] if f["tool"] == "yara"},
+                             {"Vigil_EICAR_Test_File"})
             self.assertEqual(result["engines"]["yara"], "ok")
 
     def test_optional_pdfid_is_used_if_available(self):

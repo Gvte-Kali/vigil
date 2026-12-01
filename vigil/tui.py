@@ -310,9 +310,13 @@ class Workspace(App):
                                 yield b("diagnose", "Détails du diagnostic", "Diagnostic details")
                         with TabPane(t("Catalogue YARA", "YARA catalogue"), id="yara-catalogue"):
                             with VerticalScroll():
-                                yield Static(t("Connexion Internet nécessaire pour télécharger les règles. Utilisation hors ligne après installation.", "Internet required to download rules. Offline use after installation."))
+                                yield Static(t("Signatures intégrées, disponibles hors ligne.", "Bundled signatures, available offline."))
                                 yield Static(id="yara-catalogue-status", markup=False)
-                                yield Button(t("Installer / actualiser toutes les collections", "Install / update all collections"), id="yara-install-all")
+                                yield Select([("Standard", "standard"), (t("Approfondi", "Deep"), "deep")],
+                                             value="standard", allow_blank=False, id="yara-profile")
+                                yield Button(t("Importer des règles", "Import rules"), id="yara-import")
+                                yield Button(t("Recompiler les bases", "Rebuild profiles"), id="yara-rebuild")
+                                yield Button(t("Purger les anciennes collections", "Purge retired collections"), id="yara-purge")
                         with TabPane(t("Catalogue de modules", "Module catalogue"), id="catalogue"):
                             yield Static(t("Catalogue de modules", "Module catalogue"), classes="heading")
                             with Horizontal(id="case-tools-modules"):
@@ -329,16 +333,30 @@ class Workspace(App):
         yield Footer()
 
     @work(exclusive=True, group="yara-catalogue", exit_on_error=False)
-    async def install_yara_catalogue(self):
-        from . import yara_catalogue
+    async def maintain_yara_catalogue(self, operation, path=None):
+        from . import yara_catalogue, yara_manager
+
         widget = self.query_one("#yara-catalogue-status", Static)
-        widget.update("Téléchargement / Downloading…")
-        result = await asyncio.to_thread(yara_catalogue.install_all)
-        widget.update(result + "\n" + yara_catalogue.describe())
+        widget.update(self.tr("Opération en cours…", "Working…"))
+        try:
+            if operation == "import":
+                profile = self.query_one("#yara-profile", Select).value
+                result = await asyncio.to_thread(yara_manager.import_rules, path, profile)
+            elif operation == "purge":
+                result = await asyncio.to_thread(yara_catalogue.purge_legacy, lambda _: None)
+            else:
+                result = await asyncio.to_thread(yara_manager.prepare_profiles, lambda _: None, force=True)
+            widget.update(str(result) + "\n" + yara_catalogue.describe())
+        except Exception as error:
+            widget.update(str(error))
 
     def on_mount(self):
         from . import yara_catalogue
-        self.query_one("#yara-catalogue-status", Static).update(yara_catalogue.describe())
+        widget = self.query_one("#yara-catalogue-status", Static)
+        try:
+            widget.update(yara_catalogue.describe())
+        except (OSError, ValueError, KeyError) as error:
+            widget.update(str(error))
         self.adjust_sidebar()
         self.start_workspace()
 
@@ -630,8 +648,13 @@ class Workspace(App):
             storage.require_active_case(connection, case_id)
 
     def on_button_pressed(self, event):
-        if event.button.id == "yara-install-all":
-            self.install_yara_catalogue()
+        if event.button.id == "yara-import":
+            self.pick_path(self.tr("Importer des règles YARA", "Import YARA rules"),
+                           PickerOptions("open", (".yar", ".yara")),
+                           lambda path: self.maintain_yara_catalogue("import", path))
+            return
+        if event.button.id in {"yara-rebuild", "yara-purge"}:
+            self.maintain_yara_catalogue(event.button.id.removeprefix("yara-"))
             return
         action = event.button.id
         if action and action.startswith("nav-"):

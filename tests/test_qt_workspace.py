@@ -625,7 +625,7 @@ class WorkspaceTest(unittest.TestCase):
             tabs = window.configuration_tabs
             self.assertEqual(type(tabs), type(window.case_navigation))
             self.assertEqual([tabs.tabText(i) for i in range(tabs.count())],
-                             ["Entity", "System", "Module catalogue"])
+                             ["Entity", "System", "Module catalogue", "YARA catalogue"])
             for index, child in enumerate((window.entity_panel, window.diagnostics, window.catalogue)):
                 tabs.setCurrentIndex(index)
                 self.assertTrue(window.configuration_pages.currentWidget().isAncestorOf(child))

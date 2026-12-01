@@ -3,7 +3,12 @@ import json
 import re
 from pathlib import Path
 
-POLICY = Path(__file__).resolve().parents[1] / "config/yara/qualification.json"
+if __package__:
+    from .yara_manager import RULE_DIRECTORY
+else:
+    from yara_manager import RULE_DIRECTORY
+
+POLICY = RULE_DIRECTORY / "qualification.json"
 FORMATS = {"pdf", "pe", "elf", "zip", "ole", "unknown"}
 
 

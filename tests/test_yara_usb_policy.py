@@ -28,7 +28,7 @@ class USBPolicyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             catalogue.install("community")
 
-    def test_purge_preserves_custom_and_approved(self):
+    def test_purge_preserves_custom(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             store = root / "catalogue"
@@ -39,5 +39,5 @@ class USBPolicyTest(unittest.TestCase):
                 (store / (key + ".json")).write_text("{}")
             with patch.object(catalogue, "STORE", store):
                 catalogue.purge_legacy(lambda _: None)
-            self.assertEqual(list(store.glob("*.json")), [store / "reversinglabs.json"])
+            self.assertEqual(list(store.glob("*.json")), [])
             self.assertEqual(custom.read_text(), "custom")

@@ -17,7 +17,7 @@ class CacheTests(unittest.TestCase):
         sources = {"test": 'rule CacheTest { condition: true }'}
         fingerprint = hashlib.sha256(sources["test"].encode()).hexdigest()
         with tempfile.TemporaryDirectory() as root:
-            with patch("vigil.yara_manager.ROOT", Path(root)):
+            with patch("vigil.yara_manager._cache_directory", return_value=Path(root)):
                 first = _cached_compile(yara, sources, fingerprint, "standard")
                 self.assertEqual(first.match(data=b"x")[0].rule, "CacheTest")
                 with patch.object(yara, "compile", side_effect=AssertionError("cache miss")):

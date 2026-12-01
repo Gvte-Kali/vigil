@@ -80,7 +80,17 @@ couverture incomplète**, sans annoncer que tout le support est sûr. Le support
 reste monté en lecture seule. La détection PDF intégrée est heuristique ;
 PDFiD est utilisé uniquement lorsqu'il est installé.
 
-La liste de règles locales relues est `config/yara/vigil_triage.yar`.
+Les signatures YARA intégrées sont déclarées dans `config/yara/manifest.json`
+avec leur provenance, leur profil et leur empreinte. Le profil approfondi
+inclut le standard. Les scans chargent ces sources hors ligne.
+
+Le catalogue YARA permet d’importer des fichiers `.yar` ou `.yara` et de
+choisir le profil. Les règles standard vont dans `yara/custom.yar` sous le
+répertoire d’état. Les règles réservées au profil approfondi vont dans
+`yara/custom-deep.yar`. Depuis la CLI, utiliser `vigil antivirus yara list`,
+`vigil antivirus yara import fichier.yar --profile deep` et
+`vigil antivirus yara purge-legacy`. La purge cible les anciennes collections
+téléchargées. Voir [l’audit des signatures](../yara-signature-audit.md).
 Le mode approfondi peut utiliser une liste SHA-256 locale et explicitement
 configurée dans `config/antivirus/sha256-denylist.txt`. Aucune interrogation
 de réputation sur Internet n'est effectuée. Une macro, un PDF actif, une

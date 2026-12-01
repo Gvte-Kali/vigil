@@ -27,6 +27,16 @@ vigil = ["modules/*.yaml", "*.tcss"]
 [tool.setuptools.data-files]
 "share/vigil" = ["data/icons/vigil.svg"]
 
+# Review the corresponding manifest entries when adding rule directories.
+"share/vigil/yara" = ["config/yara/vigil_triage.yar", "config/yara/manifest.json", "config/yara/qualification.json"]
+"share/vigil/yara/standard" = ["config/yara/standard/*.yar"]
+"share/vigil/yara/standard/reversinglabs" = ["config/yara/standard/reversinglabs/*.yar"]
+"share/vigil/yara/standard/JPCERTCC" = ["config/yara/standard/JPCERTCC/*.yar"]
+"share/vigil/yara/deep" = ["config/yara/deep/*.yar"]
+"share/vigil/yara/deep/reversinglabs" = ["config/yara/deep/reversinglabs/*.yar"]
+"share/vigil/yara/deep/mandiant" = ["config/yara/deep/mandiant/*.yar"]
+"share/vigil/yara/licenses" = ["config/yara/licenses/*"]
+
 "share/vigil/scripts" = ["scripts/analyse/vigil_census_query.py", "scripts/lib/vigil-terminal.sh"]
 
 "share/vigil/icons" = [

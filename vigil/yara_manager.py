@@ -19,8 +19,22 @@ else:
     from yara_externals import DEFAULT_EXTERNALS
 
 ROOT = Path(__file__).resolve().parents[1]
-OFFICIAL = ROOT / "config/yara/vigil_triage.yar"
-CUSTOM = ROOT / "data/state/yara/custom.yar"
+CHECKOUT_RULES = ROOT / "config/yara"
+RULE_DIRECTORY = CHECKOUT_RULES if CHECKOUT_RULES.is_dir() else Path(sys.prefix) / "share/vigil/yara"
+OFFICIAL = RULE_DIRECTORY / "vigil_triage.yar"
+
+
+def _state_directory():
+    configured = os.environ.get("VIGIL_STATE_DIR")
+    if configured and Path(configured).is_absolute():
+        return Path(configured)
+    if RULE_DIRECTORY == CHECKOUT_RULES:
+        return ROOT / "data/state"
+    xdg = Path(os.environ.get("XDG_STATE_HOME", ""))
+    return (xdg if xdg.is_absolute() else Path.home() / ".local/state") / "vigil"
+
+
+CUSTOM = _state_directory() / "yara/custom.yar"
 MAX_BYTES = 2 * 1024 * 1024
 
 
@@ -35,11 +49,20 @@ def _read(path):
     return data.decode("utf-8")
 
 
-def _custom():
+def _custom(path=None):
     try:
-        return _read(CUSTOM)
+        return _read(CUSTOM if path is None else path)
     except FileNotFoundError:
         return ""
+
+
+def bundled_manifest(official=None):
+    manifest = json.loads(_read(OFFICIAL.parent / "manifest.json"))
+    if manifest.get("schema_version") != 1 or not isinstance(manifest.get("rules"), list):
+        raise ValueError("Invalid bundled YARA manifest")
+    if official is not None and hashlib.sha256(official.encode("utf-8")).hexdigest() != manifest["native_test"]["sha256"]:
+        raise ValueError("Bundled YARA checksum mismatch: vigil_triage.yar")
+    return manifest["rules"]
 
 
 def _sources(official, custom, profile):
@@ -47,24 +70,42 @@ def _sources(official, custom, profile):
     if custom.strip():
         result["custom"] = custom
     base = OFFICIAL.parent
-    manifest = json.loads(_read(base / "manifest.json"))
-    if manifest.get("schema_version") != 1:
-        raise ValueError("Invalid bundled YARA manifest")
-    for entry in manifest["rules"]:
+    seen = set()
+    identifiers = set()
+    for entry in bundled_manifest(official):
         relative = Path(entry["path"])
-        if len(relative.parts) != 2 or relative.parts[0] not in {"standard", "deep"} or relative.suffix != ".yar":
-            raise ValueError("Invalid bundled YARA path")
-        if relative.parts[0] == "deep" and profile == "standard":
-            continue
-        source = _read(base / relative)
+        if (relative.is_absolute() or len(relative.parts) < 2 or ".." in relative.parts
+                or relative.parts[0] not in {"standard", "deep"} or relative.suffix != ".yar"
+                or relative.parts[0] != entry["profile"] or relative in seen):
+            raise ValueError(f"Invalid bundled YARA path: {relative}")
+        seen.add(relative)
+        ids = entry["ids"]
+        if not ids or len(set(ids)) != len(ids) or identifiers.intersection(ids):
+            raise ValueError(f"Duplicate or missing bundled YARA identifiers: {relative}")
+        identifiers.update(ids)
+        source_path = base / relative
+        if source_path.resolve() != source_path.absolute():
+            raise ValueError(f"Symlink in bundled YARA source: {relative}")
+        source = _read(source_path)
         digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
-        result["reversinglabs_" + digest] = source
+        if digest != entry["sha256"]:
+            raise ValueError(f"Bundled YARA checksum mismatch: {relative}")
+        if profile == "deep" or relative.parts[0] == "standard":
+            provider = entry["repository"].split("/")[0].lower()
+            if provider == "jpcertcc":
+                provider = "jpcert"
+            result[provider + "_" + digest] = source
     return result
 
 
 def _compile(official, custom, profile='deep'):
     import yara
-    return yara.compile(sources=_deduplicate(_sources(official, custom, profile)), includes=False, externals=DEFAULT_EXTERNALS)
+    rules = yara.compile(sources=_deduplicate(_sources(official, custom, profile)),
+                         includes=False, externals=DEFAULT_EXTERNALS, error_on_warning=True)
+    names = [rule.identifier for rule in rules]
+    if len(set(names)) != len(names):
+        raise ValueError("Duplicate YARA rule identifier across sources")
+    return rules
 
 
 def _deduplicate(sources):
@@ -84,7 +125,10 @@ def _deduplicate(sources):
 def _source_snapshot(profile):
     if profile not in {"standard", "deep"}:
         raise ValueError("Invalid YARA profile")
-    sources = _deduplicate(_sources(_read(OFFICIAL), _custom(), profile))
+    custom = _custom()
+    if profile == "deep":
+        custom += "\n" + _custom(CUSTOM.with_name("custom-deep.yar"))
+    sources = _deduplicate(_sources(_read(OFFICIAL), custom, profile))
     digest = hashlib.sha256()
     for namespace, source in sorted(sources.items()):
         for value in (namespace, source):
@@ -155,7 +199,7 @@ def profile_status():
 def _cache_directory(yara):
     """Private per-UID cache; never load compiled data from shared catalogue storage."""
     identity = hashlib.sha256(
-        ("checksum-v3-filetype|" + str(ROOT) + "|" + str(yara.__version__) + "|" + sys.version +
+        ("checksum-v4-bundled|" + str(ROOT) + "|" + str(yara.__version__) + "|" + sys.version +
          "|" + sys.platform + "|" + os.uname().machine).encode()
     ).hexdigest()
     home = Path(pwd.getpwuid(os.geteuid()).pw_dir)
@@ -168,11 +212,11 @@ def _cached_compile(yara, sources, fingerprint, profile, force=False):
         directory.mkdir(mode=0o700, exist_ok=True)
         fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError:
-        return yara.compile(sources=sources, includes=False, externals=DEFAULT_EXTERNALS)
+        return yara.compile(sources=sources, includes=False, externals=DEFAULT_EXTERNALS, error_on_warning=True)
     try:
         info = os.fstat(fd)
         if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
-            return yara.compile(sources=sources, includes=False, externals=DEFAULT_EXTERNALS)
+            return yara.compile(sources=sources, includes=False, externals=DEFAULT_EXTERNALS, error_on_warning=True)
         # Anchor operations to the verified directory descriptor.
         base = Path("/proc/self/fd") / str(fd)
         name = profile + "-" + fingerprint + ".yarc"
@@ -187,7 +231,7 @@ def _cached_compile(yara, sources, fingerprint, profile, force=False):
                     return yara.load(file=io.BytesIO(_verified_cache_bytes(stream)))
         except (OSError, yara.Error, ValueError):
             pass
-        compiled = yara.compile(sources=sources, includes=False, externals=DEFAULT_EXTERNALS)
+        compiled = yara.compile(sources=sources, includes=False, externals=DEFAULT_EXTERNALS, error_on_warning=True)
         temporary = None
         try:
             tmpfd, temporary = tempfile.mkstemp(dir=base, prefix=".compiled-")
@@ -246,32 +290,46 @@ def validate():
     return {"sha256": digest, "custom_path": str(CUSTOM)}
 
 
-def import_rules(path):
-    """Append a trusted analyst-selected source, only after successful compilation."""
-    incoming = _read(Path(path))
+def import_rules(path, profile="standard"):
+    """Install a local source after validating both complete profiles."""
+    path = Path(path)
+    if path.suffix.lower() not in {".yar", ".yara"} or profile not in {"standard", "deep"}:
+        raise ValueError("Select a .yar or .yara file and a valid YARA profile")
+    incoming = _read(path)
     if not incoming.strip():
         raise ValueError("Empty YARA source")
+    deep_path = CUSTOM.with_name("custom-deep.yar")
+    target = CUSTOM if profile == "standard" else deep_path
     CUSTOM.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
-    with (CUSTOM.parent / ".lock").open("a") as lock:
+    if (CUSTOM.parent.resolve() != CUSTOM.parent.absolute()
+            or CUSTOM.parent.resolve().is_relative_to("/investigation")):
+        raise ValueError("Unsafe YARA rule store")
+    lock_fd = os.open(CUSTOM.parent / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(lock_fd, "rb") as lock:
+        if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+            raise ValueError("Unsafe YARA lock")
         fcntl.flock(lock, fcntl.LOCK_EX)
-        old = _custom()
-        candidate = old + "\n" + incoming + "\n"
+        standard, deep = _custom(), _custom(deep_path)
+        candidate = (standard if profile == "standard" else deep) + "\n" + incoming + "\n"
         if len(candidate.encode("utf-8")) > MAX_BYTES:
             raise ValueError("Combined custom rules exceed size limit")
-        for profile in ('standard', 'deep'):
-            _compile(_read(OFFICIAL), candidate, profile)
+        official = _read(OFFICIAL)
+        if profile == "standard":
+            _compile(official, candidate, "standard")
+            _compile(official, candidate + "\n" + deep, "deep")
+        else:
+            _compile(official, standard + "\n" + candidate, "deep")
         fd, name = tempfile.mkstemp(dir=CUSTOM.parent, prefix=".rules-")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                os.fchmod(stream.fileno(), 0o644)
                 stream.write(candidate)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(name, CUSTOM)
+            os.replace(name, target)
         finally:
             if os.path.exists(name):
                 os.unlink(name)
-    return validate()
+    return {"profile": profile, "custom_path": str(target), "profiles": prepare_profiles(log=lambda _: None)}
 
 
 def export_rules():

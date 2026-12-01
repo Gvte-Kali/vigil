@@ -71,7 +71,7 @@ class TerminalWorkspaceTest(unittest.IsolatedAsyncioTestCase):
                                  ["sources", "explorer", "evidence", "analyses", "history", "reports", "export"])
                 self.assertTrue(await pilot.click("#nav-configuration"))
                 self.assertEqual([pane.id for pane in workspace.query("#configuration-tabs TabPane")],
-                                 ["entity", "configuration-system", "catalogue"])
+                                 ["entity", "configuration-system", "yara-catalogue", "catalogue"])
                 from textual.widgets import Select, TabbedContent
                 from vigil.session import session_preferences
 

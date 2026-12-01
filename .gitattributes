@@ -1,0 +1,4 @@
+# Keep third-party rule blobs byte-for-byte identical to their upstream SHA-256.
+config/yara/standard/** -text whitespace=-trailing-space,-space-before-tab
+config/yara/deep/** -text whitespace=-trailing-space,-space-before-tab
+config/yara/licenses/** -text whitespace=-trailing-space,-space-before-tab

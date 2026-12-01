@@ -66,4 +66,4 @@ jobs:
           python -m unittest discover -s tests -p "test_yara_*.py" -v
       - name: Validate bundled YARA rules
         run: |
-          python -c "import yara; yara.compile(filepath='config/yara/vigil_triage.yar')"
+          python -c "from vigil.yara_manager import prepare_profiles; prepare_profiles(force=True)"

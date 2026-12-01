@@ -20,5 +20,5 @@ class DeprecatedTests(unittest.TestCase):
         meta = {"community": {"sources": {"a": "old", "b": "active"},
                               "source_paths": {"a": "deprecated/a.yar", "b": "rules/b.yar"}}}
         with patch("vigil.yara_catalogue.status", return_value=meta):
-            self.assertEqual(sources("deep"), {"community_b": "active"})
+            self.assertEqual(sources("deep"), {})
             self.assertEqual(sources("standard"), {})

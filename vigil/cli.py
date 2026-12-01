@@ -40,6 +40,8 @@ cases = typer.Typer(no_args_is_help=True)
 evidence = typer.Typer(no_args_is_help=True)
 devices = typer.Typer(no_args_is_help=True, help="Manage devices / Gérer les périphériques.")
 antivirus = typer.Typer(no_args_is_help=True, help="ClamAV avec le profil Vigil / ClamAV using the Vigil profile.")
+yara_commands = typer.Typer(no_args_is_help=True)
+antivirus.add_typer(yara_commands, name="yara")
 app.add_typer(antivirus, name="antivirus")
 app.add_typer(modules, name="modules")
 app.add_typer(cases, name="cases")
@@ -187,6 +189,37 @@ def launch_gui():
     from .session import supervise
 
     raise typer.Exit(supervise([]))
+
+
+@yara_commands.command("list")
+def list_yara():
+    from .yara_manager import bundled_manifest
+
+    with command():
+        emit(bundled_manifest())
+
+
+@yara_commands.command("import")
+def import_yara(path: Path, profile: str = "standard"):
+    from .yara_manager import import_rules
+
+    with command():
+        try:
+            import yara
+        except ImportError as error:
+            raise ValueError("yara-python unavailable") from error
+        try:
+            emit(import_rules(path, profile))
+        except yara.Error as error:
+            raise ValueError(str(error)) from error
+
+
+@yara_commands.command("purge-legacy")
+def purge_yara():
+    from .yara_catalogue import purge_legacy
+
+    with command():
+        emit({"removed": purge_legacy(log=lambda _: None)})
 
 
 @antivirus.command("status")

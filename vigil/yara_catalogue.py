@@ -1,20 +1,18 @@
-"""Download and validate analyst-selected YARA collections."""
+"""YARA provenance and maintenance of retired local catalogues."""
 import hashlib
 import json
 import os
+import stat
 import re
 from pathlib import Path
-import subprocess
-import tempfile
 import fcntl
 
 if __package__:
-    from .yara_externals import DEFAULT_EXTERNALS
+    from .yara_manager import CUSTOM
 else:
-    from yara_externals import DEFAULT_EXTERNALS
+    from yara_manager import CUSTOM
 
-ROOT = Path(__file__).resolve().parents[1]
-STORE = ROOT / "data/state/yara/catalogue"
+STORE = CUSTOM.parent / "catalogue"
 SOURCES = {
     "reversinglabs": ("reversinglabs/reversinglabs-yara-rules", "standard"),
     "signature-base": ("Neo23x0/signature-base", "deep"),
@@ -103,113 +101,43 @@ def sources(profile):
     return result
 
 def install(key, log=print):
-    if key != "reversinglabs":
-        raise ValueError("Collection not approved for USB malware scanning")
-    import yara
-    repo, profile = SOURCES[key]
-    STORE.mkdir(parents=True, exist_ok=True, mode=0o750)
-    with (STORE / ".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "repo"
-            env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
-            log(f"{key}: downloading {repo}")
-            subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=never", "clone", "--depth", "1", "--", "https://github.com/" + repo + ".git", str(root)], env=env, check=True, timeout=300, capture_output=True)
-            log(f"{key}: download complete; validating sources")
-            revision = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=env, timeout=15, text=True).strip()
-            accepted, rejected, seen = {}, [], set()
-            source_paths = {}
-            excluded_deprecated = []
-            excluded_utilities = []
-            excluded_policy = []
-            total = 0
-            for path in sorted(root.rglob("*")):
-                if path.is_symlink() or not path.is_file() or path.suffix.lower() not in {".yar", ".yara"}:
-                    continue
-                relative = str(path.relative_to(root))
-                if deprecated_path(relative):
-                    excluded_deprecated.append(relative)
-                    log(f"{key}: excluded deprecated source: {relative}")
-                    continue
-                if excluded_utility(key, relative):
-                    excluded_utilities.append(relative)
-                    log(f"{key}: excluded non-detection utility: {relative}")
-                    continue
-                if not usb_source_allowed(key, relative):
-                    excluded_policy.append(relative)
-                    continue
-                try:
-                    if path.stat().st_size > 2 * 1024 * 1024:
-                        raise ValueError("file too large")
-                    source = path.read_text(encoding="utf-8")
-                    digest = hashlib.sha256(source.encode()).hexdigest()
-                    if digest in seen:
-                        continue
-                    yara.compile(source=source, includes=False, externals=DEFAULT_EXTERNALS)
-                    total += len(source.encode())
-                    if total > 64 * 1024 * 1024:
-                        raise RuntimeError("collection exceeds size limit")
-                    seen.add(digest)
-                    accepted[digest] = source
-                    source_paths[digest] = str(path.relative_to(root))
-                except (ValueError, UnicodeError, yara.Error) as error:
-                    rejected.append([str(path.relative_to(root)), str(error)])
-                    log(f"{key}: rejected {path.relative_to(root)}: {error}")
-            if not accepted:
-                raise ValueError("No compatible YARA files")
-            yara.compile(sources=accepted, includes=False, externals=DEFAULT_EXTERNALS)
-            licenses = {p.name: p.read_text(errors="replace") for p in root.iterdir()
-                        if p.is_file() and not p.is_symlink() and p.name.lower().startswith(("license", "copying")) and p.stat().st_size < 262144}
-            meta = {"repo": repo, "revision": revision, "profile": profile, "sources": accepted,
-                    "rejected": rejected, "licenses": licenses, "source_paths": source_paths, "excluded_deprecated": excluded_deprecated, "excluded_utilities": excluded_utilities, "excluded_policy": excluded_policy}
-            fd, name = tempfile.mkstemp(dir=STORE)
-            try:
-                with os.fdopen(fd, "w") as stream:
-                    json.dump(meta, stream)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(name, STORE / (key + ".json"))
-            finally:
-                if os.path.exists(name):
-                    os.unlink(name)
-            log(f"{key}: installed {len(accepted)} files; rejected {len(rejected)}; deprecated excluded {len(excluded_deprecated)}; utilities excluded {len(excluded_utilities)}")
-            return len(accepted), len(rejected)
+    """Report the retirement of the old downloader to existing callers."""
+    raise ValueError(f"{key}: remote collections were replaced by bundled signatures")
+
 
 def describe():
-    return "\n".join(f"{key}: {len(meta.get('sources', {}))} files / {len(meta.get('rejected', []))} rejected" if meta else f"{key}: —" for key, meta in status().items())
+    if __package__:
+        from .yara_manager import bundled_manifest
+    else:
+        from yara_manager import bundled_manifest
+    return "\n".join(f"{row['profile']} · {', '.join(row['ids'])} · {row['repository']}"
+                     for row in bundled_manifest())
 
-def install_all(log=print):
-    results = []
-    for key in ("reversinglabs",):
-        try:
-            results.append(f"{key}: {install(key, log)}")
-        except Exception as error:
-            message = f"{key}: {error}"
-            if isinstance(error, subprocess.CalledProcessError):
-                message += "\n" + (error.stderr or b"").decode("utf-8", "replace")
-            log(message)
-            results.append(message)
-    return "\n".join(results)
-
-def uninstall(key, log=print):
-    if key not in SOURCES:
-        raise ValueError("Unknown collection")
-    STORE.mkdir(parents=True, exist_ok=True, mode=0o750)
-    with (STORE / ".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        (STORE / (key + ".json")).unlink(missing_ok=True)
-    log(f"{key}: collection removed")
-    return f"{key}: collection removed"
 
 def purge_legacy(log=print):
-    """Remove obsolete collection stores, preserving native and custom rules."""
-    STORE.mkdir(parents=True, exist_ok=True, mode=0o750)
-    with (STORE / ".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        for key in SOURCES:
-            if key == "reversinglabs":
-                continue
-            path = STORE / (key + ".json")
-            if path.exists() or path.is_symlink():
-                path.unlink()
+    """Remove only known retired collection entries using a pinned directory."""
+    if STORE.resolve() != STORE.absolute():
+        raise ValueError("Unsafe legacy YARA directory")
+    try:
+        folder = os.open(STORE, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return []
+    removed = []
+    try:
+        lock_fd = os.open(".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK,
+                          0o600, dir_fd=folder)
+        with os.fdopen(lock_fd, "rb") as lock:
+            if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+                raise ValueError("Unsafe legacy YARA lock")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            for key in SOURCES:
+                name = key + ".json"
+                try:
+                    os.unlink(name, dir_fd=folder)
+                except FileNotFoundError:
+                    continue
+                removed.append(name)
                 log(f"{key}: obsolete collection removed")
+    finally:
+        os.close(folder)
+    return removed

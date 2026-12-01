@@ -39,7 +39,7 @@ class NativeWorkspaceTest(unittest.TestCase):
                         self.assertIn(f"sudo {manager}", result.stdout)
                         self.assertIn(python, result.stdout)
                         self.assertEqual("sleuthkit" in result.stdout, profile != "minimal")
-                        self.assertEqual(".[desktop]" in result.stdout, profile == "complet")
+                        self.assertEqual(".[desktop,security]" in result.stdout, profile == "complet")
                         self.assertFalse(venv.parent.exists())
 
     def test_isolated_launch_avoids_supervisor_and_device_changes(self):
