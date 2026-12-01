@@ -82,6 +82,17 @@ class BundledYaraTests(unittest.TestCase):
         self.assertTrue(all_names.isdisjoint({"APT_Backdoor_MacOS_GORAT_1",
                                               "BlackTech_AresPYDoor_str", "malware_SysrvBot"}))
 
+    def test_volexity_profile_split_and_exploit_exclusion(self):
+        standard, _ = manager.snapshot("standard")
+        deep, _ = manager.snapshot("deep")
+        std = {rule.identifier for rule in standard}
+        all_names = {rule.identifier for rule in deep}
+        self.assertIn("apt_malware_win_uta0560_grimwedge_loader", std)
+        self.assertNotIn("apt_malware_golang_brickstorm", std)
+        self.assertIn("apt_malware_golang_brickstorm", all_names)
+        self.assertTrue(all_names.isdisjoint({"apt_exploit_js_v8_renderer_bug",
+                                              "apt_exploit_win_alpc_lpe_sep26"}))
+
     def test_rejects_manifest_digest_mismatch(self):
         rows = manager.bundled_manifest()
         rows[0] = {**rows[0], "sha256": "0" * 64}

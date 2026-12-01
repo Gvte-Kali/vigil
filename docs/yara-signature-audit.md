@@ -52,9 +52,9 @@ individuel de chacun de leurs fichiers.
 | JPCERTCC/jpcert-yara | `7837438e7bcb100bcc7f9d2be09152b19d967c0c` | BSD-3-Clause | 86 | 32 nouvelles règles ajoutées. MedusaLocker3 était déjà intégré. |
 | mandiant/red_team_tool_countermeasures | `3561b71724dbfa3e2bb78106aaa2d7f8b892c43b` | BSD-2-Clause | 173 | Aucune règle active. GORAT macOS retiré à la suite de son classement contextuel. |
 | elastic/protections-artifacts | `418cfd9aaa89ffc4b6a55e3d01c384facf4fd548` | Elastic License 2.0 | 1 057 | 31 candidates compilées localement. Entrées hors catalogue officiel. |
-| Neo23x0/signature-base | `a09dc48ba4078e10d725169e860ef6a7fa598d79` | DRL 1.1 | 756 | Redistribution avec ce projet non validée. |
+| Neo23x0/signature-base | `a09dc48ba4078e10d725169e860ef6a7fa598d79` | DRL 1.1 | 756 | Attribution des auteurs dans les alertes et rapports requise avant intégration. |
 | Yara-Rules/rules | `0f93570194a80d2f2032869055808b0ddcdfb360` | GNU GPL v2 à la racine | 566 | Compatibilité des droits par fichier non établie. Le candidat PDF relève d’heuristiques génériques. |
-| Volexity/threat-intel | `683296427d8c7f08938ce6c587f618c938cf4c54` | BSD-2-Clause | 27 | Le fichier DISGOMOJI contient des règles pouvant reconnaître un simple chemin de compilation cité dans un document. |
+| Volexity/threat-intel | `683296427d8c7f08938ce6c587f618c938cf4c54` | BSD-2-Clause | 27 | 8 règles retenues dans la sélection ciblée. Le fichier DISGOMOJI reste hors sélection. |
 | bartblaze/Yara-rules | `5cc871d82361de8a80d387ec8bbd01fe4258b4a9` | MIT | 110 | 19 règles intégrées. Fichier LNKR écarté pour les branches à faible seuil sur des chaînes JavaScript banales. |
 | advanced-threat-research/Yara-Rules | `1919562a59f190bda60c982424f6a24c542ee3e0` | Apache-2.0 | 125 | 23 règles retenues. Le candidat VBS Mykins reste hors du catalogue pour ses alternatives courtes et son faible seuil. |
 
@@ -144,6 +144,42 @@ auparavant en approfondi, est retirée selon ce classement. Les deux
 profils ne trouvent aucune correspondance YARA sur les deux rapports
 d’audit après ces changements.
 
+## Volexity
+
+À la révision `683296427d8c7f08938ce6c587f618c938cf4c54`, les huit règles
+retenues renvoient à la licence BSD-2-Clause du fournisseur, incluse dans
+le paquet. Quatre signatures de la campagne UTA0560 entrent en Standard.
+Les deux signatures Govershell et les deux Brickstorm entrent en
+Approfondi. Les trois extraits conservent leurs imports, métadonnées et
+empreintes amont. Les règles d’exploitation, les règles de reconnaissance,
+les macros, les webshells et les extensions DeepData restent hors de cette
+sélection. Les deux profils ont produit zéro correspondance sur les
+rapports d’audit Volexity et Signature Base.
+
+## Signature Base
+
+La révision Git `a09dc48ba4078e10d725169e860ef6a7fa598d79` correspond à
+l’audit. Les 44 candidates Standard et les 50 candidates Approfondi
+renvoient à 51 fichiers présents à cette révision. La DRL 1.1 demande
+de conserver l’attribution des auteurs dans chaque message de détection,
+en plus des mentions accompagnant la redistribution. Vigil affiche
+actuellement l’identifiant et la collection dans ces messages. Le
+catalogue officiel ne contient aucune règle Signature Base. La validation
+des licences individuelles et la propagation de l’attribution aux
+alertes et rapports restent nécessaires avant intégration.
+
+## YARA Community
+
+Le dépôt GitHub Yara-Rules/rules a été examiné à la révision
+`0f93570194a80d2f2032869055808b0ddcdfb360`. Son README annonce GPLv2.
+Parmi les fichiers examinés, Linux/Moose et Linux/Onimiki contiennent à
+la fois une mention GPLv2 de la collection et la licence BSD-2-Clause
+d’ESET. Les versions BSD-2-Clause du dépôt original ESET, révision
+`8921a81d245cce3f9b7a199b123d221ed8f1fe33`, compilent individuellement
+avec les inclusions désactivées. Ces deux versions amont constituent
+des pistes distinctes pour une future recette de détection. Aucune
+règle de YARA Community n’a été ajoutée au catalogue officiel.
+
 ## Recette mesurée
 
 Python 3.12 et yara-python 4.5.4. Compilation stricte, sans inclusions.
@@ -154,11 +190,11 @@ directement avec le moteur YARA, sans les autres heuristiques de Vigil.
 
 | Profil | Règles compilées, EICAR compris | Temps compilation | Cache | Scan des 15 fichiers |
 |---|---:|---:|---:|---:|
-| Standard | 326 | 251,83 ms | 3 112 683 octets | 14,73 ms |
-| Approfondi | 368 | 236,08 ms | 3 304 533 octets | 12,93 ms |
+| Standard | 330 | 259,28 ms | 3 134 793 octets | 12,70 ms |
+| Approfondi | 376 | 224,31 ms | 3 339 641 octets | 12,71 ms |
 
 Aucune correspondance, aucun avertissement et aucun délai d’expiration sur ce
-corpus. Le pic RSS du processus de mesure est de 64 488 Kio après les deux
+corpus. Le pic RSS du processus de mesure est de 64 660 Kio après les deux
 profils. Les durées sont celles d’un seul passage. Les tests positifs
 utilisent EICAR et un marqueur de règle personnalisée inoffensif. Ils
 vérifient le chemin de détection et non le taux de détection sur malware réel.

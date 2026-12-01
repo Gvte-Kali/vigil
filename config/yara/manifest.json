@@ -923,6 +923,64 @@
       "license_file": "licenses/ReversingLabs.txt"
     },
     {
+      "path": "deep/volexity/Brickstorm.yar",
+      "repository": "Volexity/threat-intel",
+      "source": "2026/2026-06-04 VerdantBamboo/rules.yar",
+      "revision": "683296427d8c7f08938ce6c587f618c938cf4c54",
+      "license": "BSD-2-Clause",
+      "license_file": "licenses/Volexity-LICENSE",
+      "author": "threatintel@volexity.com",
+      "category": "malware",
+      "family": "Brickstorm",
+      "ids": [
+        "apt_malware_golang_brickstorm",
+        "apt_malware_any_brickstorm_rust"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/Volexity/threat-intel",
+      "sha256": "0b21f99cd2d23f0799bd39d8d26067d10e4eef7ef2376cd94dbc76474dbc4ce3",
+      "upstream_sha256": "4533953de7c18a97da8941447fa621a71d881cb898b8ebc095f3af14127b4023",
+      "integrated": "2026-12-01",
+      "validation": "strict compilation and clean corpus",
+      "review": "Family indicators selected from the supplied defensive file-detection audit",
+      "modifications": [
+        "Kept selected declarations, original header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ]
+    },
+    {
+      "path": "deep/volexity/Govershell.yar",
+      "repository": "Volexity/threat-intel",
+      "source": "2025/2025-10-08 UTA0388/rules.yar",
+      "revision": "683296427d8c7f08938ce6c587f618c938cf4c54",
+      "license": "BSD-2-Clause",
+      "license_file": "licenses/Volexity-LICENSE",
+      "author": "threatintel@volexity.com",
+      "category": "malware",
+      "family": "Govershell",
+      "ids": [
+        "apt_malware_win_early_govershell_variant",
+        "apt_malware_golang_govershell_strings_beacon_variant"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/Volexity/threat-intel",
+      "sha256": "a9bbb096adb791930a586c8d4943b6b4726abb46e8e4052073159199f4fc46f3",
+      "upstream_sha256": "645c5c8c62871b66b13c729d922c3bc0c91820f962b6a0f618f67de2eaeb6c94",
+      "integrated": "2026-12-01",
+      "validation": "strict compilation and clean corpus",
+      "review": "Family indicators selected from the supplied defensive file-detection audit",
+      "modifications": [
+        "Kept selected declarations, original header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ]
+    },
+    {
       "path": "standard/AsyncRAT.yar",
       "repository": "reversinglabs/reversinglabs-yara-rules",
       "revision": "e0a0be54aa1e11ccfd6854e4f19e9476f328fd84",
@@ -8819,6 +8877,37 @@
         "clean fixture smoke test"
       ],
       "license_file": "licenses/ReversingLabs.txt"
+    },
+    {
+      "path": "standard/volexity/Chrome-UTA0560.yar",
+      "repository": "Volexity/threat-intel",
+      "source": "2026/2026-09-09 Chrome/rules.yar",
+      "revision": "683296427d8c7f08938ce6c587f618c938cf4c54",
+      "license": "BSD-2-Clause",
+      "license_file": "licenses/Volexity-LICENSE",
+      "author": "threatintel@volexity.com",
+      "category": "malware",
+      "family": "Chrome-UTA0560",
+      "ids": [
+        "apt_malware_win_uta0560_wscdll",
+        "apt_malware_win_uta0560_downloader",
+        "apt_malware_win_uta0560_dropper",
+        "apt_malware_win_uta0560_grimwedge_loader"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/Volexity/threat-intel",
+      "sha256": "f4e1fd78ba59e175e8b8801ed70ca01503fa68b8eeccee77f42c85b5cd2b3ed1",
+      "upstream_sha256": "fe97aab53380059fd9d03d6f9c14d79bb00ba5493f46b9b908ba520a54e5cdb8",
+      "integrated": "2026-12-01",
+      "validation": "strict compilation and clean corpus",
+      "review": "Family indicators selected from the supplied defensive file-detection audit",
+      "modifications": [
+        "Kept selected declarations, original header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ]
     }
   ],
   "native_test": {
