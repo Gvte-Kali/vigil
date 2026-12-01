@@ -1,0 +1,4 @@
+{%- assign locale_pages = site.html_pages | where: "lang", page.lang -%}
+{%- assign paired_pages = site.html_pages | where: "translation_key", page.translation_key -%}
+{%- assign locale_home = '/' | append: page.lang | append: '/' -%}
+{%- assign strings = site.data.locales[page.lang] -%}

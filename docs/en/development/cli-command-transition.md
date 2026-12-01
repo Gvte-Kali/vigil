@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Command naming migration
+layout: reference
+title: "Command naming migration"
+permalink: /en/development/cli-command-transition/
+translation_key: development-cli-command-transition
 parent: Developer reference
-grand_parent: English
 nav_order: 13
-translation_of: development/cli-command-transition.md
+redirect_from:
+  - /en/development/cli-command-transition.html
 ---
 
 # Vigil command-name migration
@@ -31,4 +33,4 @@ The site installer publishes managed wrappers based on the project's venv. Updat
 
 ## Verification
 
-Run the CLI help and version checks, exercise both GUI/TUI entrypoints, test owned/unowned PATH collisions and validate JSON output has no banner or ANSI escape sequences. See [installation](../installation.md) and the [native test procedure](native-recette.md).
+Run the CLI help and version checks, exercise both GUI/TUI entrypoints, test owned/unowned PATH collisions and validate JSON output has no banner or ANSI escape sequences. See [installation](../installation/README.md) and the [native test procedure](native-recette.md).

@@ -1,10 +1,12 @@
 ---
-layout: english
-title: USB devices
+layout: reference
+title: "USB devices"
+permalink: /en/configuration/peripheriques-usb/
+translation_key: configuration-peripheriques-usb
 parent: Settings and cases
-grand_parent: English
 nav_order: 13
-translation_of: configuration/peripheriques-usb.md
+redirect_from:
+  - /en/configuration/peripheriques-usb.html
 ---
 
 # USB devices

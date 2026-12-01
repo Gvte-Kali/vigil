@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Permissions and privilege audit
+layout: reference
+title: "Permissions and privilege audit"
+permalink: /en/development/permissions-audit/
+translation_key: development-permissions-audit
 parent: Developer reference
-grand_parent: English
 nav_order: 18
-translation_of: development/permissions-audit.md
+redirect_from:
+  - /en/development/permissions-audit.html
 ---
 
 # Permissions and privilege audit

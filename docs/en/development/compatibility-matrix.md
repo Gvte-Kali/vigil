@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Feature compatibility matrix
+layout: reference
+title: "Feature compatibility matrix"
+permalink: /en/development/compatibility-matrix/
+translation_key: development-compatibility-matrix
 parent: Developer reference
-grand_parent: English
 nav_order: 14
-translation_of: development/compatibility-matrix.md
+redirect_from:
+  - /en/development/compatibility-matrix.html
 ---
 
 # Vigil 2.0 feature compatibility matrix

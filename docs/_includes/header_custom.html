@@ -1,15 +1,24 @@
-{%- assign is_english = false -%}
-{%- if page.translation_of -%}{%- assign is_english = true -%}{%- endif -%}
-{%- if is_english -%}
-  {%- assign original_page = site.pages | where: "path", page.translation_of | first -%}
-  {%- assign fr_target = original_page.url | default: "/" -%}
-  {%- assign en_target = page.url -%}
-{%- else -%}
-  {%- assign translated_page = site.pages | where: "translation_of", page.path | first -%}
-  {%- assign fr_target = page.url -%}
-  {%- assign en_target = translated_page.url | default: "/en/" -%}
-{%- endif -%}
-<nav class="vigil-language-menu" aria-label="{% if is_english %}Documentation language{% else %}Langue de la documentation{% endif %}">
-  <a href="{{ fr_target | relative_url }}" hreflang="fr" lang="fr" title="Lire cette page en français" aria-label="Français"{% unless is_english %} aria-current="page"{% endunless %}>🇫🇷 <span>FR</span></a>
-  <a href="{{ en_target | relative_url }}" hreflang="en" lang="en" title="Read this page in English" aria-label="English"{% if is_english %} aria-current="page"{% endif %}>🇬🇧 <span>EN</span></a>
+<div class="vigil-search" role="search"
+     data-index="{{ locale_home | append: 'search.json' | relative_url }}"
+     data-empty="{{ strings.no_results }}" data-error="{{ strings.search_error }}">
+  <label class="sr-only" for="vigil-query">{{ strings.search }}</label>
+  <input id="vigil-query" type="search" placeholder="{{ strings.search }}" autocomplete="off" aria-controls="vigil-search-results">
+  <div id="vigil-search-results" class="vigil-search-results" hidden>
+    <p role="status"></p>
+    <ul></ul>
+  </div>
+</div>
+<nav class="vigil-language-menu" aria-label="{{ strings.language }}">
+  {% for entry in site.data.locales %}
+    {% assign code = entry[0] %}
+    {% assign language = entry[1] %}
+    {% assign equivalent = paired_pages | where: "lang", code | first %}
+    {% assign language_home = '/' | append: code | append: '/' %}
+    <a href="{{ equivalent.url | default: language_home | relative_url }}" hreflang="{{ code }}" lang="{{ code }}"
+      {% if code == page.lang %}aria-current="page"{% endif %}
+      {% unless equivalent %}aria-describedby="vigil-missing-translation" title="{{ strings.missing_translation }}"{% endunless %}>
+      <span aria-hidden="true">{{ language.flag }} {{ code | upcase }}</span><span class="sr-only">{{ language.name }}</span>{% unless equivalent %}<small>{{ strings.missing_short }}</small>{% endunless %}
+    </a>
+  {% endfor %}
 </nav>
+<span id="vigil-missing-translation" hidden>{{ strings.missing_translation }}</span>

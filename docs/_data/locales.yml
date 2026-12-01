@@ -1,0 +1,38 @@
+fr:
+  name: Français
+  flag: 🇫🇷
+  home: Accueil
+  menu: Ouvrir ou fermer le menu
+  navigation: Navigation principale
+  breadcrumb: Fil d’Ariane
+  skip: Aller au contenu principal
+  search: Rechercher dans la documentation
+  no_results: Aucun résultat.
+  search_error: La recherche est indisponible.
+  language: Langue de la documentation
+  choose: Choisir une langue
+  missing_translation: Traduction indisponible. Ce lien mène à l’accueil.
+  missing_short: Traduction indisponible
+  source: Code source
+  top: Haut de page
+  contents: Dans cette section
+  copy: Copier le code
+en:
+  name: English
+  flag: 🇬🇧
+  home: Home
+  menu: Toggle navigation
+  navigation: Main navigation
+  breadcrumb: Breadcrumb
+  skip: Skip to main content
+  search: Search documentation
+  no_results: No results found.
+  search_error: Search is unavailable.
+  language: Documentation language
+  choose: Choose a language
+  missing_translation: Translation unavailable. This link opens the language home page.
+  missing_short: Translation unavailable
+  source: Source code
+  top: Back to top
+  contents: In this section
+  copy: Copy code to clipboard

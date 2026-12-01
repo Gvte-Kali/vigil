@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Threat hunting
+layout: reference
+title: "Threat hunting"
+permalink: /en/actions/menaces/
+translation_key: actions-menaces
 parent: Actions & analyses
-grand_parent: English
 nav_order: 22
-translation_of: actions/menaces.md
+redirect_from:
+  - /en/actions/menaces.html
 ---
 
 # Threat hunting

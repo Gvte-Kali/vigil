@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Legacy icons
+layout: reference
+title: "Legacy icons"
+permalink: /en/interface-graphique/icones/
+translation_key: interface-graphique-icones
 parent: Desktop interface
-grand_parent: English
 nav_order: 43
-translation_of: interface-graphique/icones.md
+redirect_from:
+  - /en/interface-graphique/icones.html
 ---
 
 # Icons — legacy Tkinter interface

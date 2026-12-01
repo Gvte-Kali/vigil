@@ -1,0 +1,20 @@
+[
+  {%- assign documents = site.html_pages | where: "lang", page.lang | where_exp: "item", "item.translation_key" | where_exp: "item", "item.search_exclude != true" -%}
+  {%- for document in documents -%}
+    {%- assign searchable = document.content | replace: '</', ' </' | strip_html | normalize_whitespace -%}
+    {%- assign sections = document.content | replace: '<h3', '<h2' | replace: '</h3>', '</h2>' | split: '<h2' -%}
+    {"title":{{ document.title | jsonify }},"url":{{ document.url | relative_url | jsonify }},"text":{{ searchable | jsonify }},"sections":[
+    {%- assign emitted = false -%}
+    {%- for section in sections offset: 1 -%}
+      {%- assign heading = section | split: '</h2>' | first -%}
+      {%- if heading contains 'id="' -%}
+        {%- assign anchor = heading | split: 'id="' | last | split: '"' | first -%}
+        {%- assign title = heading | prepend: '<h2' | strip_html -%}
+        {%- assign body = section | remove_first: heading | remove_first: '</h2>' | replace: '</', ' </' | strip_html | normalize_whitespace -%}
+        {% if emitted %},{% endif %}{"anchor":{{ anchor | jsonify }},"title":{{ title | jsonify }},"text":{{ body | jsonify }}}
+        {%- assign emitted = true -%}
+      {%- endif -%}
+    {%- endfor -%}
+    ]}{% unless forloop.last %},{% endunless %}
+  {%- endfor -%}
+]

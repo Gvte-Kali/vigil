@@ -1,0 +1,41 @@
+---
+layout: null
+title: Page introuvable / Page not found
+permalink: /404.html
+lang: en
+nav_exclude: true
+search_exclude: true
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{ page.title }}</title>
+  <link rel="stylesheet" href="{{ '/assets/css/just-the-docs-default.css' | relative_url }}">
+  {% include_cached favicon.html %}
+</head>
+<body class="vigil-chooser">
+  <main class="vigil-chooser-main">
+    <section lang="fr" id="missing-fr">
+      <h1>Page introuvable</h1>
+      <p><a href="{{ '/fr/' | relative_url }}">Accueil de la documentation française</a></p>
+    </section>
+    <section lang="en" id="missing-en">
+      <h1>Page not found</h1>
+      <p><a href="{{ '/en/' | relative_url }}">English documentation home</a></p>
+    </section>
+    <p><a href="{{ '/' | relative_url }}"><span lang="fr">Choisir une langue</span> / Choose a language</a></p>
+  </main>
+  <script>
+    const base = {{ '/' | relative_url | jsonify }};
+    const locale = location.pathname.slice(base.length).split("/")[0];
+    if (locale === "fr" || locale === "en") {
+      document.documentElement.lang = locale;
+      document.getElementById(locale === "fr" ? "missing-en" : "missing-fr").hidden = true;
+      document.title = document.querySelector("#missing-" + locale + " h1").textContent;
+    }
+  </script>
+</body>
+</html>

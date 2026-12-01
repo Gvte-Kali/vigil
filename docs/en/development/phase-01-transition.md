@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Privilege transition
+layout: reference
+title: "Privilege transition"
+permalink: /en/development/phase-01-transition/
+translation_key: development-phase-01-transition
 parent: Developer reference
-grand_parent: English
 nav_order: 20
-translation_of: development/phase-01-transition.md
+redirect_from:
+  - /en/development/phase-01-transition.html
 ---
 
 # Vigil privilege transition

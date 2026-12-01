@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Qt execution workflows
+layout: reference
+title: "Qt execution workflows"
+permalink: /en/development/qt-execution/
+translation_key: development-qt-execution
 parent: Developer reference
-grand_parent: English
 nav_order: 21
-translation_of: development/qt-execution.md
+redirect_from:
+  - /en/development/qt-execution.html
 ---
 
 # Qt workspace execution workflows
@@ -49,4 +51,4 @@ The `--offline` option explicitly acknowledges outdated signatures in noninterac
 
 Online updates require consent before network access and package-manager changes. On Arch, do not perform unsupported partial upgrades. Offline USB imports require read-only triage, valid official signatures, staging, rollback and verified reload without modifying the source.
 
-See [ClamAV user guide](../clamav.md), [Qt desktop](../interface-graphique/README.md) and [session recovery](session-recovery.md).
+See [ClamAV user guide](../configuration/clamav.md), [Qt desktop](../interface-graphique/README.md) and [session recovery](session-recovery.md).

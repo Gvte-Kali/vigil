@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Large files
+layout: reference
+title: "Large files"
+permalink: /en/actions/volumineux/
+translation_key: actions-volumineux
 parent: Actions & analyses
-grand_parent: English
 nav_order: 29
-translation_of: actions/volumineux.md
+redirect_from:
+  - /en/actions/volumineux.html
 ---
 
 # Large files
@@ -23,4 +25,4 @@ Script: `scripts/analyse/vigil_bigfiles.sh`.
 
 Reports include paths and SHA-256 where available, normally under `/opt/vigil/rapports/`. A file filled with zero bytes is not necessarily sparse: logical size and physical allocation are different concepts.
 
-See [analysis](../analysis.md) and [reports](../rapports-pdf/README.md).
+See [analysis](analyse.md) and [reports](../rapports-pdf/README.md).

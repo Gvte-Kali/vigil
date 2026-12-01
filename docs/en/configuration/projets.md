@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Cases and legacy projects
+layout: reference
+title: "Cases and legacy projects"
+permalink: /en/configuration/projets/
+translation_key: configuration-projets
 parent: Settings and cases
-grand_parent: English
 nav_order: 12
-translation_of: configuration/projets.md
+redirect_from:
+  - /en/configuration/projets.html
 ---
 
 # Cases and projects

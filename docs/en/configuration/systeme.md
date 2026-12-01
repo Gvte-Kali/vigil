@@ -1,10 +1,12 @@
 ---
-layout: english
-title: System and operators
+layout: reference
+title: "System and operators"
+permalink: /en/configuration/systeme/
+translation_key: configuration-systeme
 parent: Settings and cases
-grand_parent: English
 nav_order: 11
-translation_of: configuration/systeme.md
+redirect_from:
+  - /en/configuration/systeme.html
 ---
 
 # System and operators

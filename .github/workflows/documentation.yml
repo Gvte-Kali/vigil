@@ -1,0 +1,25 @@
+name: Documentation checks
+on:
+  push:
+    paths: ['docs/**', 'scripts/docs/**', '.github/workflows/documentation.yml']
+  pull_request:
+    paths: ['docs/**', 'scripts/docs/**', '.github/workflows/documentation.yml']
+permissions:
+  contents: read
+jobs:
+  documentation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          working-directory: docs
+          bundler-cache: true
+      - name: Build under the GitHub Pages project prefix
+        working-directory: docs
+        run: bundle exec jekyll build --strict_front_matter
+        env:
+          JEKYLL_ENV: production
+      - name: Check generated navigation, search, URLs and translations
+        run: python3 scripts/docs/check_site.py docs/_site

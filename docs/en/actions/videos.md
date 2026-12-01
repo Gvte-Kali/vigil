@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Video files
+layout: reference
+title: "Video files"
+permalink: /en/actions/videos/
+translation_key: actions-videos
 parent: Actions & analyses
-grand_parent: English
 nav_order: 27
-translation_of: actions/videos.md
+redirect_from:
+  - /en/actions/videos.html
 ---
 
 # Video files

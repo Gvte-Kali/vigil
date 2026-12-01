@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Legacy navigation
+layout: reference
+title: "Legacy navigation"
+permalink: /en/interface-graphique/navigation/
+translation_key: interface-graphique-navigation
 parent: Desktop interface
-grand_parent: English
 nav_order: 41
-translation_of: interface-graphique/navigation.md
+redirect_from:
+  - /en/interface-graphique/navigation.html
 ---
 
 # Navigation — legacy Tkinter interface

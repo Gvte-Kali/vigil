@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Remaining validation work
+layout: reference
+title: "Remaining validation work"
+permalink: /en/development/remaining-phases/
+translation_key: development-remaining-phases
 parent: Developer reference
-grand_parent: English
 nav_order: 22
-translation_of: development/remaining-phases.md
+redirect_from:
+  - /en/development/remaining-phases.html
 ---
 
 # Remaining validation criteria

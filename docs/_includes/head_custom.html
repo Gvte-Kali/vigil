@@ -1,0 +1,14 @@
+{% include locale-links.html %}
+{% for code in site.data.locales %}
+  {% assign language = code[0] %}
+  {% if page.url == "/" %}
+    {% assign alternate = "/" | append: language | append: "/" %}
+  {% else %}
+    {% assign equivalent = paired_pages | where: "lang", language | first %}
+    {% assign alternate = equivalent.url %}
+  {% endif %}
+  {% if alternate %}<link rel="alternate" hreflang="{{ language }}" href="{{ alternate | absolute_url }}">{% endif %}
+{% endfor %}
+{% if page.url == "/" or page.translation_key == "index" %}
+<link rel="alternate" hreflang="x-default" href="{{ '/' | absolute_url }}">
+{% endif %}

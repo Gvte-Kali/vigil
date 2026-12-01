@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Face detection
+layout: reference
+title: "Face detection"
+permalink: /en/actions/visages/
+translation_key: actions-visages
 parent: Actions & analyses
-grand_parent: English
 nav_order: 28
-translation_of: actions/visages.md
+redirect_from:
+  - /en/actions/visages.html
 ---
 
 # Face detection

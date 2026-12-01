@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Audio files
+layout: reference
+title: "Audio files"
+permalink: /en/actions/audio/
+translation_key: actions-audio
 parent: Actions & analyses
-grand_parent: English
 nav_order: 13
-translation_of: actions/audio.md
+redirect_from:
+  - /en/actions/audio.html
 ---
 
 # Audio files
@@ -24,4 +26,4 @@ Script: `scripts/analyse/vigil_audio.sh`.
 
 The PDF lists statistics, paths, metadata and SHA-256 values where available, under `/opt/vigil/rapports/`. Duration and bitrate help classify recordings but do not establish origin.
 
-See [analysis workflow](../analysis.md) and [reports](../rapports-pdf/README.md).
+See [analysis workflow](analyse.md) and [reports](../rapports-pdf/README.md).

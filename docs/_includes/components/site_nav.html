@@ -1,0 +1,5 @@
+{% assign nav_pages = site.html_pages | where: "lang", include.lang %}
+{% assign nav_strings = site.data.locales[include.lang] %}
+<nav aria-label="{{ nav_strings.navigation }}" id="site-nav" class="site-nav">
+  {% include components/nav/pages.html pages=nav_pages all=include.all %}
+</nav>

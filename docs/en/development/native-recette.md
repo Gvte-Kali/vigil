@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Native testing procedure
+layout: reference
+title: "Native testing procedure"
+permalink: /en/development/native-recette/
+translation_key: development-native-recette
 parent: Developer reference
-grand_parent: English
 nav_order: 17
-translation_of: development/native-recette.md
+redirect_from:
+  - /en/development/native-recette.html
 ---
 
 # Native test procedure for Vigil 2.0

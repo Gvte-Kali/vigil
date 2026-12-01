@@ -1,10 +1,10 @@
 ---
-layout: english
-title: English
-nav_order: 2
-has_children: true
+layout: reference
+title: "Home"
+permalink: /en/
+translation_key: index
+nav_order: 1
 has_toc: false
-translation_of: index.md
 ---
 
 <div class="vigil-hero" markdown="1">
@@ -18,17 +18,17 @@ Vigil is a Linux digital forensics workspace for inspecting media, read-only acc
 <span class="vigil-pill">Qt desktop interface</span><span class="vigil-pill">Evidence and SHA-256</span><span class="vigil-pill">Linux · Debian-based systems tested</span>
 
 [Start your first investigation](getting-started.md){: .btn .btn-primary }
-[Install Vigil](installation.md){: .btn }
+[Install Vigil](installation/README.md){: .btn }
 
 </div>
 
 ## What would you like to do?
 
 <div class="vigil-card-grid">
-  <div class="vigil-card"><h3><a href="getting-started.html">Your first investigation</a></h3><p>Follow a practical walkthrough from opening Vigil to exporting a case.</p></div>
-  <div class="vigil-card"><h3><a href="actions/README.html">Explore the tools</a></h3><p>Imaging, mounting, threat hunting, analysis and reports.</p></div>
-  <div class="vigil-card"><h3><a href="configuration/README.html">Configure Vigil</a></h3><p>Organization, operators, ClamAV signatures and USB protection.</p></div>
-  <div class="vigil-card"><h3><a href="faq.html">Help and troubleshooting</a></h3><p>Frequently asked questions and safe operating practices.</p></div>
+  <div class="vigil-card"><h3><a href="{{ "/en/getting-started/" | relative_url }}">Your first investigation</a></h3><p>Follow a practical walkthrough from opening Vigil to exporting a case.</p></div>
+  <div class="vigil-card"><h3><a href="{{ "/en/actions/" | relative_url }}">Explore the tools</a></h3><p>Imaging, mounting, threat hunting, analysis and reports.</p></div>
+  <div class="vigil-card"><h3><a href="{{ "/en/configuration/" | relative_url }}">Configure Vigil</a></h3><p>Organization, operators, ClamAV signatures and USB protection.</p></div>
+  <div class="vigil-card"><h3><a href="{{ "/en/faq/" | relative_url }}">Help and troubleshooting</a></h3><p>Frequently asked questions and safe operating practices.</p></div>
 </div>
 
 ## Five concepts to know
@@ -47,7 +47,7 @@ Review the [compatibility matrix](compatibility.md) and [security limitations](f
 
 ## Further reading
 
-- [Installation](installation.md) and [reset](reset.md)
+- [Installation](installation/README.md) and [reset](installation/desinstallation.md)
 - [Desktop interface](interface-graphique/README.md)
 - [PDF reports](rapports-pdf/README.md)
 - [Technical architecture](development/architecture-v2.md)

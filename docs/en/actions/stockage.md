@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Working storage
+layout: reference
+title: "Working storage"
+permalink: /en/actions/stockage/
+translation_key: actions-stockage
 parent: Actions & analyses
-grand_parent: English
 nav_order: 26
-translation_of: actions/stockage.md
+redirect_from:
+  - /en/actions/stockage.html
 ---
 
 # Working storage

@@ -60,19 +60,6 @@ a:focus-visible, button:focus-visible, input:focus-visible {
   html { scroll-behavior: auto; }
 }
 
-.main-header .language-switch {
-  align-self: center;
-  flex: none;
-  margin: 0.4rem 0.75rem;
-}
-
-@media (max-width: 49.99rem) {
-  .side-bar + .main .main-header { display: block; }
-  .side-bar + .main .main-header:not(.nav-open) {
-    .search, .aux-nav { display: none; }
-  }
-}
-
 /* Vigil bilingual documentation shell and onboarding cards. */
 .main-header .vigil-language-menu {
   display: inline-flex; gap: .3rem; align-items: center; flex-shrink: 0;
@@ -122,3 +109,78 @@ a:focus-visible, button:focus-visible, input:focus-visible {
   .vigil-language-menu a { padding: .3rem .4rem; }
   .vigil-hero { padding: 1rem; }
 }
+
+.vigil-chooser {
+  display: grid;
+  min-height: 100vh;
+  grid-template-rows: 1fr auto;
+  padding: 2rem 1rem 1rem;
+  text-align: center;
+}
+
+.vigil-chooser-main {
+  width: min(100%, 47rem);
+  margin: auto;
+}
+
+.vigil-chooser-logo { display: block; width: 8rem; height: 8rem; margin: auto; }
+.vigil-chooser h1 { margin: .5rem 0 0; font-size: clamp(2.5rem, 8vw, 4rem); font-weight: 700; }
+.vigil-chooser h1 + p { color: $nav-child-link-color; margin: .35rem 0 2.5rem; }
+.vigil-chooser h2 { font-size: 1.15rem; }
+.vigil-chooser footer { padding-top: 2.5rem; font-size: .85rem; }
+.vigil-chooser-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; text-align: left; }
+.vigil-choice {
+  display: grid; gap: .3rem;
+  padding: clamp(1.05rem, 4vw, 1.65rem);
+  border: 1px solid $border-color;
+  border-radius: .75rem;
+  background: $sidebar-color;
+  color: $body-text-color;
+  text-decoration: none;
+}
+.vigil-choice:hover { background: $feedback-color; border-color: $link-color; text-decoration: none; }
+.vigil-choice strong { color: $body-heading-color; font-size: 1.45rem; }
+.vigil-choice-flag { font-size: 1.65rem; }
+.vigil-choice-cta { margin-top: .55rem; color: $link-color; font-weight: 650; }
+
+.vigil-doc-footer { display: flex; flex-wrap: wrap; gap: .65rem 1.25rem; }
+.vigil-doc-header { gap: .65rem; align-items: center; }
+.vigil-search { position: relative; flex: 1 1 15rem; min-width: 0; padding: .35rem .7rem; }
+.vigil-search input {
+  width: 100%;
+  border: 1px solid $border-color;
+  border-radius: .45rem;
+  padding: .45rem .65rem;
+  color: $body-text-color;
+  background: $search-background-color;
+}
+.vigil-search input::placeholder { color: $nav-child-link-color; }
+.vigil-search-results {
+  position: absolute;
+  z-index: 20;
+  top: 100%;
+  inset-inline: .7rem;
+  max-height: min(65vh, 23rem);
+  overflow: auto;
+  border: 1px solid $border-color;
+  border-radius: .45rem;
+  background: $sidebar-color;
+}
+.vigil-search-results ul { list-style: none; margin: 0; padding: .2rem; }
+.vigil-search-results a { display: block; padding: .35rem .65rem; }
+.vigil-search-results a:hover, .vigil-search-results a:focus-visible { background: $feedback-color; }
+.vigil-search-results [role="status"] { margin: .4rem .7rem; }
+.vigil-search-results [role="status"]:empty { margin: 0; }
+@media (max-width: 49.99rem) {
+  .side-bar + .main .vigil-doc-header { display: flex; flex-wrap: wrap; padding: .25rem; }
+}
+@media (max-width: 33rem) {
+  .vigil-chooser-grid { grid-template-columns: 1fr; }
+}
+
+@media (scripting: none) {
+  .site-nav, .site-nav .nav-list .nav-list { display: block; }
+  .nav-list-expander, #menu-button, .vigil-search { display: none; }
+}
+.vigil-language-menu small { color: $nav-child-link-color; white-space: normal; }
+.vigil-search-results small { display: block; color: $nav-child-link-color; line-height: 1.4; }

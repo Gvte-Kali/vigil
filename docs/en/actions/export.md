@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Case export
+layout: reference
+title: "Case export"
+permalink: /en/actions/export/
+translation_key: actions-export
 parent: Actions & analyses
-grand_parent: English
 nav_order: 20
-translation_of: actions/export.md
+redirect_from:
+  - /en/actions/export.html
 ---
 
 # Export and restore a case

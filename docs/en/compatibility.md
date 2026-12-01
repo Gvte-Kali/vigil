@@ -1,9 +1,11 @@
 ---
-layout: english
-title: Compatibility and releases
-parent: English
+layout: reference
+title: "Compatibility and releases"
+permalink: /en/compatibility/
+translation_key: compatibility
 nav_order: 5
-translation_of: compatibility.md
+redirect_from:
+  - /en/compatibility.html
 ---
 
 # Compatibility and project status

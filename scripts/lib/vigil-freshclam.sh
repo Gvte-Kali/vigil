@@ -28,7 +28,7 @@ vigil_prepare_freshclam() {
         elif [ -x /sbin/apparmor_parser ]; then
             parser=/sbin/apparmor_parser
         elif ! parser=$(command -v apparmor_parser); then
-            printf '%s\n' 'apparmor_parser indisponible / unavailable. Voir / See docs/configuration/clamav.md.' >&2
+            printf '%s\n' 'apparmor_parser indisponible / unavailable. Voir / See https://gvte-kali.github.io/vigil/' >&2
             return 1
         fi
         sudo "$parser" -r "$profile" || return 1

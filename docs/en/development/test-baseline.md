@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Original test baseline
+layout: reference
+title: "Original test baseline"
+permalink: /en/development/test-baseline/
+translation_key: development-test-baseline
 parent: Developer reference
-grand_parent: English
 nav_order: 24
-translation_of: development/test-baseline.md
+redirect_from:
+  - /en/development/test-baseline.html
 ---
 
 # Phase 00 test baseline

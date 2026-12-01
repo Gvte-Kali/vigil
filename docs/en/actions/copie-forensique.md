@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Forensic imaging
+layout: reference
+title: "Forensic imaging"
+permalink: /en/actions/copie-forensique/
+translation_key: actions-copie-forensique
 parent: Actions & analyses
-grand_parent: English
 nav_order: 16
-translation_of: actions/copie-forensique.md
+redirect_from:
+  - /en/actions/copie-forensique.html
 ---
 
 # Forensic imaging

@@ -1,10 +1,12 @@
 ---
-layout: english
-title: High entropy
+layout: reference
+title: "High entropy"
+permalink: /en/actions/entropie/
+translation_key: actions-entropie
 parent: Actions & analyses
-grand_parent: English
 nav_order: 19
-translation_of: actions/entropie.md
+redirect_from:
+  - /en/actions/entropie.html
 ---
 
 # High-entropy files
@@ -26,4 +28,4 @@ Script: `scripts/analyse/vigil_entropy.sh`.
 
 High entropy is an indicator of low compressibility, **not proof of encryption**. Without `zstd`, measurement is unavailable. The unit for `--min-size` differs from the large-files module.
 
-See [analysis](../analysis.md) and [reports](../rapports-pdf/README.md).
+See [analysis](analyse.md) and [reports](../rapports-pdf/README.md).

@@ -1,0 +1,6 @@
+---
+# Override the unused global index supplied by Just the Docs.
+layout: null
+permalink: /assets/js/search-data.json
+---
+{}

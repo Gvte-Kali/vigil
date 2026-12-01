@@ -1,10 +1,13 @@
 ---
-layout: english
-title: Actions & analyses
-parent: English
+layout: reference
+title: "Actions & analyses"
+permalink: /en/actions/
+translation_key: actions
 nav_order: 10
 has_children: true
-translation_of: actions/README.md
+redirect_from:
+  - /en/actions/README.html
+  - /en/actions/README/
 ---
 
 # Actions and analysis tools
@@ -14,7 +17,7 @@ Choose a workflow by its intended outcome.
 | Task | Purpose | Context |
 |---|---|---|
 | [Threat hunting](menaces.md) | USB triage, format audit and antivirus | Operator, no case |
-| [Analyze media](../analysis.md) | Inspect and document files | Operator and case |
+| [Analyze media](analyse.md) | Inspect and document files | Operator and case |
 | [Working storage](stockage.md) | Write results or transfer files | Read/write destination |
 | [Forensic imaging](copie-forensique.md) | Acquire RAW, E01 or AFF | Read-only source |
 | [Disk cloning](clonage.md) | Copy one disk to another | Target is overwritten |

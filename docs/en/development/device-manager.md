@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Device Manager and mounts
+layout: reference
+title: "Device Manager and mounts"
+permalink: /en/development/device-manager/
+translation_key: development-device-manager
 parent: Developer reference
-grand_parent: English
 nav_order: 15
-translation_of: development/device-manager.md
+redirect_from:
+  - /en/development/device-manager.html
 ---
 
 # Device management in Vigil Core

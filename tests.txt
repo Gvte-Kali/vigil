@@ -25,7 +25,7 @@ Point de départ : 47c4c5f sur vigil-2.0.
 [ ] Disponibilité réelle des paquets sur chaque distribution.
 [ ] Montages, protection USB, acquisition et restitution sur supports
     jetables dans une VM dédiée, après autorisation.
-Voir docs/development/native-recette.md. Les tests graphiques automatisés
+Voir docs/fr/development/native-recette.md. Les tests graphiques automatisés
 ne couvrent pas chaque interaction ni tous les modules externes.
 
 VIGIL 2.0 — RECETTE SUR PARROT OS

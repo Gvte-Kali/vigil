@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Target architecture
+layout: reference
+title: "Target architecture"
+permalink: /en/development/architecture-v2/
+translation_key: development-architecture-v2
 parent: Developer reference
-grand_parent: English
 nav_order: 10
-translation_of: development/architecture-v2.md
+redirect_from:
+  - /en/development/architecture-v2.html
 ---
 
 # Vigil 2.0 target architecture

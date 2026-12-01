@@ -1,0 +1,42 @@
+---
+layout: null
+title: Vigil
+lang: en
+permalink: /
+nav_exclude: true
+search_exclude: true
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="{{ '/assets/css/just-the-docs-default.css' | relative_url }}">
+  {% include_cached favicon.html %}
+  {% seo %}
+  {% include head_custom.html %}
+</head>
+<body class="vigil-chooser">
+  <main class="vigil-chooser-main">
+    <img class="vigil-chooser-logo" src="{{ '/assets/images/vigil.svg' | relative_url }}" alt="" width="128" height="128">
+    <h1>Vigil</h1>
+    <p>Digital Forensics &amp; Incident Response Framework</p>
+    <h2><span lang="fr">Choisissez votre langue</span> <span aria-hidden="true">/</span> Choose your language</h2>
+    <div class="vigil-chooser-grid">
+      <a class="vigil-choice" href="{{ '/fr/' | relative_url }}" hreflang="fr" lang="fr">
+        <span class="vigil-choice-flag" aria-hidden="true">🇫🇷</span>
+        <strong>Français</strong>
+        <span>Documentation française</span>
+        <span class="vigil-choice-cta">Accéder à la documentation <span aria-hidden="true">→</span></span>
+      </a>
+      <a class="vigil-choice" href="{{ '/en/' | relative_url }}" hreflang="en" lang="en">
+        <span class="vigil-choice-flag" aria-hidden="true">🇬🇧</span>
+        <strong>English</strong>
+        <span>English documentation</span>
+        <span class="vigil-choice-cta">Access documentation <span aria-hidden="true">→</span></span>
+      </a>
+    </div>
+  </main>
+  <footer><a href="https://github.com/{{ site.repository }}">Vigil on GitHub</a></footer>
+</body>
+</html>

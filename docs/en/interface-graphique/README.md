@@ -1,10 +1,13 @@
 ---
-layout: english
-title: Desktop interface
-parent: English
+layout: reference
+title: "Desktop interface"
+permalink: /en/interface-graphique/
+translation_key: interface-graphique
 nav_order: 12
 has_children: true
-translation_of: interface-graphique/README.md
+redirect_from:
+  - /en/interface-graphique/README.html
+  - /en/interface-graphique/README/
 ---
 
 # Desktop interface guide

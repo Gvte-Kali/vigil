@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Linux portability
+layout: reference
+title: "Linux portability"
+permalink: /en/development/linux-portability/
+translation_key: development-linux-portability
 parent: Developer reference
-grand_parent: English
 nav_order: 16
-translation_of: development/linux-portability.md
+redirect_from:
+  - /en/development/linux-portability.html
 ---
 
 # Vigil 2.0 on Linux

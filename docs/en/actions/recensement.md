@@ -1,10 +1,12 @@
 ---
-layout: english
-title: File census
+layout: reference
+title: "File census"
+permalink: /en/actions/recensement/
+translation_key: actions-recensement
 parent: Actions & analyses
-grand_parent: English
 nav_order: 25
-translation_of: actions/recensement.md
+redirect_from:
+  - /en/actions/recensement.html
 ---
 
 # File census

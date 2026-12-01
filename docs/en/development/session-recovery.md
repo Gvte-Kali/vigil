@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Session supervision and recovery
+layout: reference
+title: "Session supervision and recovery"
+permalink: /en/development/session-recovery/
+translation_key: development-session-recovery
 parent: Developer reference
-grand_parent: English
 nav_order: 23
-translation_of: development/session-recovery.md
+redirect_from:
+  - /en/development/session-recovery.html
 ---
 
 # Supervision, restoration and external viewing

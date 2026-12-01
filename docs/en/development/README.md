@@ -1,10 +1,13 @@
 ---
-layout: english
-title: Developer reference
-parent: English
+layout: reference
+title: "Developer reference"
+permalink: /en/development/
+translation_key: development
 nav_order: 14
 has_children: true
-translation_of: development/README.md
+redirect_from:
+  - /en/development/README.html
+  - /en/development/README/
 ---
 
 # Development and contribution

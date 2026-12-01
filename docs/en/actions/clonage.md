@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Disk cloning
+layout: reference
+title: "Disk cloning"
+permalink: /en/actions/clonage/
+translation_key: actions-clonage
 parent: Actions & analyses
-grand_parent: English
 nav_order: 15
-translation_of: actions/clonage.md
+redirect_from:
+  - /en/actions/clonage.html
 ---
 
 # Disk cloning

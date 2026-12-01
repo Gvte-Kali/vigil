@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Scan orchestrator
+layout: reference
+title: "Scan orchestrator"
+permalink: /en/actions/orchestrateur/
+translation_key: actions-orchestrateur
 parent: Actions & analyses
-grand_parent: English
 nav_order: 24
-translation_of: actions/orchestrateur.md
+redirect_from:
+  - /en/actions/orchestrateur.html
 ---
 
 # Scan orchestrator
@@ -34,4 +36,4 @@ Analyses are independent: failure in one does not automatically stop subsequent 
 
 Intermediate data feeds the common PDF generator; individual PDFs are suppressed. The final PDF is created in `/opt/vigil/rapports/` and copied into the project when possible. The GUI's multi-scan can select a subset of tools.
 
-See [Analyze media](../analysis.md) and [PDF reports](../rapports-pdf/README.md).
+See [Analyze media](analyse.md) and [PDF reports](../rapports-pdf/README.md).

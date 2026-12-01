@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Archive files
+layout: reference
+title: "Archive files"
+permalink: /en/actions/archives/
+translation_key: actions-archives
 parent: Actions & analyses
-grand_parent: English
 nav_order: 12
-translation_of: actions/archives.md
+redirect_from:
+  - /en/actions/archives.html
 ---
 
 # Archive files

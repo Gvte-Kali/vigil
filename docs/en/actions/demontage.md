@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Unmount devices
+layout: reference
+title: "Unmount devices"
+permalink: /en/actions/demontage/
+translation_key: actions-demontage
 parent: Actions & analyses
-grand_parent: English
 nav_order: 18
-translation_of: actions/demontage.md
+redirect_from:
+  - /en/actions/demontage.html
 ---
 
 # Unmount investigation media

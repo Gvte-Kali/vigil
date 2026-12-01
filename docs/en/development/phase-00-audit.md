@@ -1,15 +1,17 @@
 ---
-layout: english
-title: Phase 00: original repository audit
+layout: reference
+title: "Phase 00: original repository audit"
+permalink: /en/development/phase-00-audit/
+translation_key: development-phase-00-audit
 parent: Developer reference
-grand_parent: English
 nav_order: 19
-translation_of: development/phase-00-audit.md
+redirect_from:
+  - /en/development/phase-00-audit.html
 ---
 
 # Phase 00 — Original Vigil 2.0 audit
 
-**Historical baseline:** commit `a2553bada827cd0e521541b51a4bbc853d416788`. The original document contains a very large, file-by-file static inventory of the legacy project. This English reference preserves its scope and audit method; use the [French inventory](../../development/phase-00-audit.md) for individual source excerpts and line-by-line evidence.
+**Historical baseline:** commit `a2553bada827cd0e521541b51a4bbc853d416788`. The original document contains a very large, file-by-file static inventory of the legacy project. This English reference preserves its scope and audit method; use the [French inventory](../../fr/development/phase-00-audit.md) for individual source excerpts and line-by-line evidence.
 
 ## Inventory
 

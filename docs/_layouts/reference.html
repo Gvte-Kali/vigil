@@ -1,0 +1,60 @@
+---
+layout: table_wrappers
+---
+<!doctype html>
+<html lang="{{ page.lang }}" data-translation-key="{{ page.translation_key | escape }}"{% if page.nav_exclude %} data-nav-exclude{% endif %}{% if page.search_exclude %} data-search-exclude{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="{{ '/assets/css/just-the-docs-default.css' | relative_url }}">
+  {% include_cached favicon.html %}
+  {% seo %}
+  {% include head_custom.html %}
+  <script defer src="{{ '/assets/js/just-the-docs.js' | relative_url }}"></script>
+  <script defer src="{{ '/assets/js/vigil-search.js' | relative_url }}"></script>
+</head>
+<body data-copy-label="{{ strings.copy }}">
+  <a class="skip-to-main" href="#main-content">{{ strings.skip }}</a>
+  {% include icons/icons.html %}
+  <header class="side-bar">
+    <div class="site-header">
+      <a href="{{ locale_home | relative_url }}" class="site-title lh-tight">Vigil</a>
+      <button id="menu-button" class="site-button btn-reset" aria-label="{{ strings.menu }}" aria-expanded="false" aria-controls="site-nav">
+        <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#svg-menu"></use></svg>
+      </button>
+    </div>
+    {% include_cached components/site_nav.html lang=page.lang %}
+  </header>
+  <div class="main" id="top">
+    <div id="main-header" class="main-header vigil-doc-header">
+      {% include header_custom.html %}
+    </div>
+    <div class="main-content-wrap">
+      {% include components/breadcrumbs.html %}
+      <div class="main-content">
+        <main id="main-content">
+          {% include vendor/anchor_headings.html html=content beforeHeading="true" anchorBody='<svg viewBox="0 0 16 16" aria-hidden="true"><use href="#svg-link"></use></svg>' anchorClass="anchor-heading" anchorAttrs='aria-labelledby="%html_id%"' %}
+          {% if page.has_toc != false %}
+            {% assign section_children = locale_pages | where: "parent", page.title | where_exp: "item", "item.nav_exclude != true" %}
+            {% if section_children.size > 0 %}
+              {% include components/nav/sorted.html pages=section_children %}
+              <h2>{{ strings.contents }}</h2>
+              <ul>
+                {% for child in nav_sorted %}
+                <li><a href="{{ child.url | relative_url }}">{{ child.title | escape }}</a></li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          {% endif %}
+        </main>
+        <hr>
+        <footer class="vigil-doc-footer">
+          <a href="#top">{{ strings.top }}</a>
+          <a href="https://github.com/{{ site.repository }}">{{ strings.source }}</a>
+          <a href="{{ '/' | relative_url }}">{{ strings.choose }}</a>
+        </footer>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

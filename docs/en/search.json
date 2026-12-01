@@ -1,0 +1,8 @@
+---
+layout: null
+lang: en
+permalink: /en/search.json
+search_exclude: true
+nav_exclude: true
+---
+{% include search-index.json %}

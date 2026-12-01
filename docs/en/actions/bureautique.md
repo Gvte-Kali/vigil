@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Office documents
+layout: reference
+title: "Office documents"
+permalink: /en/actions/bureautique/
+translation_key: actions-bureautique
 parent: Actions & analyses
-grand_parent: English
 nav_order: 14
-translation_of: actions/bureautique.md
+redirect_from:
+  - /en/actions/bureautique.html
 ---
 
 # Office documents

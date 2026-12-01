@@ -1,9 +1,11 @@
 ---
-layout: english
-title: Getting started
-parent: English
+layout: reference
+title: "Getting started"
+permalink: /en/getting-started/
+translation_key: getting-started
 nav_order: 0
-translation_of: getting-started.md
+redirect_from:
+  - /en/getting-started.html
 ---
 
 # Your first investigation with Vigil
@@ -35,4 +37,4 @@ A case with an identified operator, verified evidence, documented results and a 
 
 ## Troubleshooting
 
-See the [FAQ](faq.md), [installation guide](installation.md) and [USB device configuration](configuration/peripheriques-usb.md). Do not bypass read-only controls just to complete a demo.
+See the [FAQ](faq.md), [installation guide](installation/README.md) and [USB device configuration](configuration/peripheriques-usb.md). Do not bypass read-only controls just to complete a demo.

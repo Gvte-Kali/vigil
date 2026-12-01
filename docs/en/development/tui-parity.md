@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Textual feature parity
+layout: reference
+title: "Textual feature parity"
+permalink: /en/development/tui-parity/
+translation_key: development-tui-parity
 parent: Developer reference
-grand_parent: English
 nav_order: 25
-translation_of: development/tui-parity.md
+redirect_from:
+  - /en/development/tui-parity.html
 ---
 
 # Textual workspace parity

@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Read-only mounting
+layout: reference
+title: "Read-only mounting"
+permalink: /en/actions/montage-lecture-seule/
+translation_key: actions-montage-lecture-seule
 parent: Actions & analyses
-grand_parent: English
 nav_order: 23
-translation_of: actions/montage-lecture-seule.md
+redirect_from:
+  - /en/actions/montage-lecture-seule.html
 ---
 
 # Read-only mounting

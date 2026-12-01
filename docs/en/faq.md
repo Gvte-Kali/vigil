@@ -1,9 +1,11 @@
 ---
-layout: english
-title: FAQ and troubleshooting
-parent: English
+layout: reference
+title: "FAQ and troubleshooting"
+permalink: /en/faq/
+translation_key: faq
 nav_order: 6
-translation_of: faq.md
+redirect_from:
+  - /en/faq.html
 ---
 
 # FAQ and troubleshooting
@@ -22,7 +24,7 @@ No. It compares **content integrity**; it does not authenticate the origin or op
 
 ## Does a clean ClamAV scan mean the source is safe?
 
-No. Results depend on the engine, signature age, files actually read, size limits, encrypted archives and errors. See [ClamAV](clamav.md).
+No. Results depend on the engine, signature age, files actually read, size limits, encrypted archives and errors. See [ClamAV](configuration/clamav.md).
 
 ## Is the TUI as complete as the GUI?
 

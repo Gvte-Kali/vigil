@@ -1,10 +1,12 @@
 ---
-layout: english
-title: UI, terminals and acquisition specification
+layout: reference
+title: "UI, terminals and acquisition specification"
+permalink: /en/development/cahier-des-charges-interface/
+translation_key: development-cahier-des-charges-interface
 parent: Developer reference
-grand_parent: English
 nav_order: 11
-translation_of: development/cahier-des-charges-interface.md
+redirect_from:
+  - /en/development/cahier-des-charges-interface.html
 ---
 
 # Vigil 2.0 — UI/UX and terminal engineering specification

@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Images and EXIF
+layout: reference
+title: "Images and EXIF"
+permalink: /en/actions/images/
+translation_key: actions-images
 parent: Actions & analyses
-grand_parent: English
 nav_order: 21
-translation_of: actions/images.md
+redirect_from:
+  - /en/actions/images.html
 ---
 
 # Images and EXIF metadata

@@ -81,7 +81,7 @@ PHASE 06 — TUI TEXTUAL ET MIGRATION FONCTIONNELLE
 [x] Gestionnaire d’affaires maître-détail et catégories d’actions ordonnées.
 [x] Fermeture Textual après confirmation et actualisation automatique du
     tableau de bord. Logo Chafa agrandi dans l’en-tête.
-[ ] Recette matérielle et fin de la parité : voir docs/development/tui-parity.md.
+[ ] Recette matérielle et fin de la parité : voir docs/fr/development/tui-parity.md.
 [ ] Migrer Dashboard, Investigation (Affaire en cours, Actions rapides) et
     Système (Entité, Catalogue). Intégrer Sources, Explorateur, Preuves,
     Analyses, Rapports, Historique et Export à l’affaire active.
@@ -178,7 +178,7 @@ CHANTIER INTERFACE ET TERMINAUX — RECETTE CIBLÉE
 [x] Accueil, explorateur, catalogue, entité et actions rapides remaniés.
 [ ] Recette manuelle des terminaux sous Parrot, Hyprland, Wayland et X11.
 [ ] Recette opérateur non destructive des montages et de l’acquisition.
-Voir docs/development/cahier-des-charges-interface.md.
+Voir docs/fr/development/cahier-des-charges-interface.md.
 
 PHASE 00 — AUDIT
 [x] Inventaire scripts, GUI, CLI, dépendances, privilèges, formats, logo/hash.
@@ -230,7 +230,7 @@ PHASE 01 — SECURITE
     Bannière et explication FR/EN avant l’autorisation sudo au démarrage.
     Recette Parrot du verrouillage avant UDisks et de sa restauration ouverte.
     Recette en VM ouverte.
-    Revue des accès dans docs/development/permissions-audit.md.
+    Revue des accès dans docs/fr/development/permissions-audit.md.
     Le post-install prépare /investigation vide et démonté en root:root 0755.
 [x] Remplacer pickle checksafe par du TSV borné (c5dc118 ; fixtures unittest).
 [ ] Protection bloc/montage et MTP distinct.

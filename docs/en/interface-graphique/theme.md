@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Theme and design
+layout: reference
+title: "Theme and design"
+permalink: /en/interface-graphique/theme/
+translation_key: interface-graphique-theme
 parent: Desktop interface
-grand_parent: English
 nav_order: 42
-translation_of: interface-graphique/theme.md
+redirect_from:
+  - /en/interface-graphique/theme.html
 ---
 
 # Theme and visual identity

@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Portable case archives
+layout: reference
+title: "Portable case archives"
+permalink: /en/development/case-archive/
+translation_key: development-case-archive
 parent: Developer reference
-grand_parent: English
 nav_order: 12
-translation_of: development/case-archive.md
+redirect_from:
+  - /en/development/case-archive.html
 ---
 
 # Vigil case archive portability

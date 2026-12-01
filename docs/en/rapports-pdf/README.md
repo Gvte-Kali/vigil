@@ -1,9 +1,12 @@
 ---
-layout: english
-title: PDF reports
-parent: English
+layout: reference
+title: "PDF reports"
+permalink: /en/rapports-pdf/
+translation_key: rapports-pdf
 nav_order: 13
-translation_of: rapports-pdf/README.md
+redirect_from:
+  - /en/rapports-pdf/README.html
+  - /en/rapports-pdf/README/
 ---
 
 # Read Vigil reports

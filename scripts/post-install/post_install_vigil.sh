@@ -42,7 +42,7 @@ trap 'vigil_maintenance_exit "$?"' EXIT
 vigil_maintenance_step "$(vigil_text 'Contrôles système' 'System checks')"
 if sudo test -e /etc/sudoers.d/vigil; then
     echo "$(vigil_text "Règle sudoers Vigil existante : faites-la examiner et retirer par l'administrateur." "Existing Vigil sudoers rule: have an administrator review and remove it.")"
-    echo "$(vigil_text 'Voir' 'See') docs/installation/README.md#reprendre-le-post-install."
+    echo "$(vigil_text 'Voir https://gvte-kali.github.io/vigil/fr/installation/#reprendre-le-post-install' 'See https://gvte-kali.github.io/vigil/en/installation/#resume-installation')"
     exit 1
 fi
 check_vigil_zones_unmounted() {
@@ -60,7 +60,7 @@ check_vigil_zones_unmounted
 
 if [ ! -w /opt/vigil ] || [ ! -w /opt/vigil/data ] || [ ! -w /opt/vigil/logs ] || [ ! -w /opt/vigil/rapports ]; then
     echo "$(vigil_text "Faites préparer les répertoires de données par l'administrateur." "Have an administrator prepare the data directories.")"
-    echo "$(vigil_text 'Voir' 'See') docs/development/phase-01-transition.md."
+    echo "$(vigil_text 'Voir https://gvte-kali.github.io/vigil/fr/development/phase-01-transition/' 'See https://gvte-kali.github.io/vigil/en/development/phase-01-transition/')"
     exit 1
 fi
 

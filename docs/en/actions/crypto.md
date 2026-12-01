@@ -1,10 +1,12 @@
 ---
-layout: english
-title: Encrypted files
+layout: reference
+title: "Encrypted files"
+permalink: /en/actions/crypto/
+translation_key: actions-crypto
 parent: Actions & analyses
-grand_parent: English
 nav_order: 17
-translation_of: actions/crypto.md
+redirect_from:
+  - /en/actions/crypto.html
 ---
 
 # Encrypted files
@@ -22,4 +24,4 @@ Script: `scripts/analyse/vigil_crypto.sh`.
 | `--pdf` / `--no-pdf` | Enable the PDF report (default) or disable it |
 | `--copy-to DIR` | Copy matching files to working storage |
 
-The report includes only files with confirmed protection, plus their paths and available SHA-256 checksums. Encryption is not evidence of malicious concealment. See [analysis](../analysis.md) and [reports](../rapports-pdf/README.md).
+The report includes only files with confirmed protection, plus their paths and available SHA-256 checksums. Encryption is not evidence of malicious concealment. See [analysis](analyse.md) and [reports](../rapports-pdf/README.md).
