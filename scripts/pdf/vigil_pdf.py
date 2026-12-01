@@ -751,7 +751,7 @@ def _vigil_brand_logo(size):
     return None
 
 
-def make_header_footer(config, header_label, brand=False):
+def make_header_footer(config, header_label):
     """Fabrique le callback de page avec bandeau accent + pied de page."""
     entity_name = config.get("entity_name", "") or "VIGIL"
     establishment = config.get("establishment", "") or ""
@@ -760,7 +760,7 @@ def make_header_footer(config, header_label, brand=False):
     else:
         header_text = entity_name
 
-    logo = _vigil_brand_logo(10 * mm) if brand else None
+    logo = _vigil_brand_logo(10 * mm)
 
     def header_footer(canvas_obj, doc):
         canvas_obj.saveState()
@@ -3202,7 +3202,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
             summary.get("coverage"), COVERAGE_LABELS["incomplete"]))),
     ]))
     build_signature_page(story, styles, user, meta["title"])
-    header_footer = make_header_footer(config, meta["header"], brand=True)
+    header_footer = make_header_footer(config, meta["header"])
     insert_report_toc(story, styles, toc_position)
     VigilTOCDoc(str(path), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
                       topMargin=22 * mm, bottomMargin=18 * mm, title=meta["doc_title"],
