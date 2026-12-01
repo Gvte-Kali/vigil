@@ -348,8 +348,10 @@ def compile_yara_snapshot(profile='deep'):
             from yara_manager import snapshot
         compiled, digest = snapshot(profile)
         return compiled, None, digest
+    except ImportError as error:
+        return None, f"yara-python unavailable: {error}", None
     except Exception as error:
-        return None, f"yara-python unavailable or rules invalid: {error}", None
+        return None, f"YARA compilation failed: {error}", None
 
 
 def compile_yara():
@@ -395,6 +397,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     engines["pdfid"] = "ok" if pdfid_binary else "unavailable"
     format_signatures = load_format_signatures()
     engines["forensic_signatures"] = "ok" if format_signatures else "unavailable"
+    yara_seconds = 0.0
     yara_rules, yara_issue, yara_digest = compile_yara_snapshot(profile)
     if yara_rules is not None:
         engines["yara"] = "ok"
@@ -552,9 +555,11 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
         yara_target = (profile == "deep" or kind in {"pe", "elf", "pdf", "ole"}
                        or suffix in (SCRIPT_SUFFIXES | OFFICE_SUFFIXES | PDF_SUFFIXES
                                      | LNK_SUFFIXES | EXECUTABLE_SUFFIXES))
+        counts["yara_eligible" if yara_target else "yara_profile_excluded"] += 1
         if yara_rules and yara_target:
             if metadata.st_size > settings["yara_size"] or tasks["yara"] >= settings["yara_max"]:
                 skipped["yara_budget"] += 1
+                skipped["yara_size_limit" if metadata.st_size > settings["yara_size"] else "yara_count_limit"] += 1
                 reason = ("file_size_limit" if metadata.st_size > settings["yara_size"] else "file_count_limit")
                 detail = (f"YARA file size {metadata.st_size} exceeds {settings['yara_size']} bytes"
                           if reason == "file_size_limit" else f"YARA file count limit {settings['yara_max']} reached")
@@ -564,6 +569,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             else:
                 tasks["yara"] += 1
                 counts["yara_attempted"] += 1
+                yara_started = time.monotonic()
                 try:
                     with warnings.catch_warnings(record=True) as captured:
                         warnings.simplefilter("always", RuntimeWarning)
@@ -578,6 +584,7 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                     if captured:
                         emit("yara", path, "match_limit", "uninspected", "YARA reported a scan warning; some matches may be incomplete")
                     for match in matches:
+                        counts["yara_matches"] += 1
                         severity, reason = yara_qualification(match, kind, qualification_policy, parsed_pdf)
                         origin = yara_origin(str(match.namespace))
                         audit_key = (str(match.namespace), str(match.rule), kind, severity)
@@ -595,10 +602,14 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                              f"YARA match: {origin['collection']}:{match.rule} [{match.namespace}]")
                 except Exception as error:
                     skipped["yara_errors"] += 1
+                    if error.__class__.__name__ == "TimeoutError":
+                        skipped["yara_timeouts"] += 1
                     if len(yara_diagnostics) < 1000:
                         yara_diagnostics.append({"path": str(path), "message": str(error), "type": "error"})
                     print(f"YARA error: {str(path)!r}: {str(error)!r}", file=sys.stderr)
                     emit("yara", path, "scan_error", "uninspected", "YARA scan failed: " + str(error))
+                finally:
+                    yara_seconds += time.monotonic() - yara_started
         if profile == "deep":
             if kind == "unknown" and metadata.st_size:
                 sample = header[:1 << 20]
@@ -648,10 +659,30 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
         row = correlated.setdefault(record["path"], set())
         tool = record["tool"]
         row.add({"pdfid": "pdf", "lnkparse3": "lnk"}.get(tool, tool))
+    yara_limited = any(skipped[key] for key in ("yara_budget", "yara_errors", "yara_warnings",
+                                                "time_budget", "unreadable_metadata", "unreadable_files"))
+    try:
+        yara_rule_count = sum(1 for _ in yara_rules) if yara_rules is not None else None
+    except TypeError:
+        yara_rule_count = None
+    yara_unavailable = bool(yara_issue and yara_issue.startswith("yara-python unavailable"))
+    yara_status = {
+        "execution": ("unavailable" if yara_unavailable else "failed") if yara_rules is None else
+                     ("failed" if skipped["yara_errors"] and not counts["yara_files"] else
+                      "warnings" if skipped["yara_errors"] or skipped["yara_warnings"] else "success"),
+        "coverage": "not_evaluated" if yara_rules is None else "limited" if yara_limited else "complete",
+        "compilation": "not_run" if yara_unavailable else "failed" if yara_rules is None else "success",
+        "profile": profile,
+        "rules": yara_rule_count, "sha256": yara_digest, "eligible": counts["yara_eligible"],
+        "scanned": counts["yara_files"], "profile_excluded": counts["yara_profile_excluded"],
+        "size_limit": skipped["yara_size_limit"], "count_limit": skipped["yara_count_limit"],
+        "errors": skipped["yara_errors"], "timeouts": skipped["yara_timeouts"],
+        "matches": counts["yara_matches"], "duration_seconds": round(yara_seconds, 2),
+    }
     return {
         "correlations": [{"path": path, "engines": sorted(tools)}
                          for path, tools in sorted(correlated.items()) if len(tools) > 1],
-        "schema_version": 1, "profile": profile,
+        "schema_version": 2, "profile": profile, "yara_status": yara_status,
         "started_utc": started_utc,
         "duration_seconds": round(time.monotonic() - begun, 2),
         "roots": [str(root) for root in roots],

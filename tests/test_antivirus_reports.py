@@ -157,14 +157,15 @@ printf '%s\n' '----------- SCAN SUMMARY -----------' 'Scanned files: 1' 'Infecte
                           "Fichiers ignorés, erreurs et limites", "Conclusion et statut final"]
                 positions = [contents.index(title) for title in titles]
                 self.assertEqual(positions, sorted(positions))
-                self.assertIn("scan incomplet", contents.casefold())
-                self.assertIn("Couverture\n\nIncomplète", contents)
+                self.assertIn("TERMINÉ AVEC SUCCÈS", contents.upper())
+                self.assertIn("RÉSERVES", contents.upper())
+                self.assertIn("Limitée", contents)
+                self.assertNotIn("SCAN INCOMPLET", contents.upper())
                 self.assertIn("/profile/clamav", contents)
                 self.assertIn("192 h", contents)
-                self.assertNotIn("AUCUNE MENACE DÉTECTÉE", contents)
 
 
-    def test_blocked_usb_is_a_distinct_verdict(self):
+    def test_blocked_usb_preserves_triage_without_clamav_verdict(self):
         with tempfile.TemporaryDirectory() as directory:
             run = Path(directory)
             (run / "usb-triage.json").write_text(json.dumps({
@@ -174,7 +175,8 @@ printf '%s\n' '----------- SCAN SUMMARY -----------' 'Scanned files: 1' 'Infecte
             }))
             result = scan_summary(run, 125, 1)
             self.assertEqual(result["status"], "failed")
-            self.assertEqual(result["verdict"], "blocked")
+            self.assertEqual(result["verdict"], "indeterminate")
+            self.assertEqual(result["triage"]["blocked_count"], 1)
 
     @unittest.skipUnless(importlib.util.find_spec("reportlab"), "ReportLab unavailable")
     def test_pdf_separates_encrypted_alerts_and_groups_indicators(self):
@@ -252,6 +254,38 @@ printf '%s\n' '----------- SCAN SUMMARY -----------' 'Scanned files: 1' 'Infecte
                              ("complete", 1, 2))
             fixture(run, expected=4, infected=1, errors=1, text=log)
             self.assertEqual(scan_summary(run, 0, 0)["status"], "partial")
+
+    def test_clamav_and_yara_execution_are_independent(self):
+        for state, yara_coverage, verdict in (
+            ("success", "complete", "clean"),
+            ("failed", "not_evaluated", "clean_reserves"),
+            ("success", "limited", "clean_reserves"),
+        ):
+            with self.subTest(state=state, coverage=yara_coverage), tempfile.TemporaryDirectory() as directory:
+                run = Path(directory)
+                fixture(run)
+                (run / "scan-enrichment.json").write_text(json.dumps({
+                    "profile": "standard", "coverage": "complete", "findings": [],
+                    "yara_status": {"execution": state, "coverage": yara_coverage},
+                }))
+                result = scan_summary(run, 0, 0)
+                self.assertEqual(result["verdict"], verdict)
+                self.assertEqual(result["clamav"]["execution"], "success")
+                self.assertEqual(result["clamav"]["coverage"], "complete")
+                self.assertEqual(result["yara"]["execution"], state)
+
+    def test_partial_run_keeps_positive_detection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            fixture(run, errors=1, infected=1, text="/investigation/test: Fixture.Malware FOUND")
+            (run / "clamav_second.log").write_text("ERROR: scan failed")
+            with (run / "scan-coverage.tsv").open("a") as stream:
+                stream.write("1 2\n")
+            result = scan_summary(run, 1, 1)
+            self.assertEqual(result["clamav"]["execution"], "failed")
+            self.assertEqual(result["clamav"]["return_codes"], [1, 2])
+            self.assertEqual(result["verdict"], "threat")
+            self.assertEqual(result["threats"], 1)
 
     def test_delete_removes_only_catalogue_pdf_and_prevents_resync(self):
         with tempfile.TemporaryDirectory() as directory:

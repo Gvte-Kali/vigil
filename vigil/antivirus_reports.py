@@ -35,15 +35,52 @@ def read_json(path):
         return None
 
 
+VERDICT_LABELS = {
+    "clean": ("Aucune menace détectée", "No threats detected"),
+    "clean_reserves": ("Aucune menace détectée — réserves", "No threats detected — with limitations"),
+    "suspicious": ("Suspect", "Suspicious"),
+    "threat": ("Infecté — menaces détectées", "Infected — threats detected"),
+    "indeterminate": ("Indéterminé", "Undetermined"),
+    "incomplete": ("Analyse incomplète", "Incomplete analysis"),
+    "blocked": ("Périphérique bloqué", "Device blocked"),
+}
+EXECUTION_LABELS = {
+    "success": ("Terminé avec succès", "Completed successfully"),
+    "warnings": ("Terminé avec avertissements", "Completed with warnings"),
+    "failed": ("Échec", "Failed"),
+    "not_run": ("Non exécuté", "Not run"),
+    "unavailable": ("Non disponible", "Unavailable"),
+}
+COVERAGE_LABELS = {
+    "complete": ("Complète selon le profil", "Complete for the profile"),
+    "limited": ("Limitée", "Limited"),
+    "incomplete": ("Incomplète", "Incomplete"),
+    "not_evaluated": ("Non évaluée", "Not evaluated"),
+}
+
+
+def clamav_signal(signature):
+    if signature.startswith("Heuristics.Encrypted."):
+        return "encrypted"
+    if re.search(r"eicar|^Test[.-]", signature, re.I):
+        return "test"
+    if re.search(r"(?:^|\.)(?:PUA|HackTool|Tool)\.", signature, re.I):
+        return "tool"
+    return "threat"
+
+
 def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
     logs = sorted(path for path in run.glob("clamav_*.log") if path.is_file() and not path.is_symlink())
     issues = []
     execution_ok = False
     empty_files = set()
-    threats = scanned = completed = encrypted_alerts = 0
+    threat_paths = set()
+    threats = scanned = completed = encrypted_alerts = test_alerts = tool_alerts = 0
+    codes = []
+    engine_warnings = False
     for log in logs:
         scanned_count = infected_count = None
-        encrypted_in_log = 0
+        signals = {key: set() for key in ("encrypted", "test", "tool", "threat")}
         summary = False
         with log.open(encoding="utf-8", errors="replace") as stream:
             for raw in stream:
@@ -59,29 +96,37 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
                     scanned_count = int(match[1])
                 if summary and (match := re.fullmatch(r"Infected files:\s*(\d+)", line)):
                     infected_count = int(match[1])
-                if line.endswith(" FOUND") and re.search(r":\s*Heuristics\.Encrypted\.[^:]+\s+FOUND$", line):
-                    encrypted_in_log += 1
+                if line.endswith(" FOUND") and ": " in line:
+                    filename, signature = line.removesuffix(" FOUND").rsplit(": ", 1)
+                    signals[clamav_signal(signature)].add(filename)
+                if re.match(r"^(?:LibClamAV )?WARNING\b", line, re.I):
+                    engine_warnings = True
                 if (not line.endswith(": OK") and re.search(
-                        r"^(?:ERROR|WARNING)\b|\b(?:skipped|ignored|limit exceeded|encrypted)\b| ERROR$",
+                        r"^(?:LibClamAV )?(?:ERROR|WARNING)\b|\b(?:skipped|ignored|limit exceeded|encrypted)\b| ERROR$",
                         line, re.I)):
                     issues.append(line)
+        threat_paths.update(signals["threat"])
+        non_threat = (signals["encrypted"] | signals["test"] | signals["tool"]) - signals["threat"]
+        threats += max(len(signals["threat"]), (infected_count or 0) - len(non_threat))
+        encrypted_alerts += len(signals["encrypted"])
+        test_alerts += len(signals["test"])
+        tool_alerts += len(signals["tool"])
         if scanned_count is not None and infected_count is not None:
             completed += 1
             scanned += scanned_count
-            threats += max(0, infected_count - encrypted_in_log)
-            encrypted_alerts += encrypted_in_log
     if encrypted_alerts:
         issues.append(f"Archives chiffrées non inspectées / Encrypted archive alerts: {encrypted_alerts}")
     try:
         counts = [tuple(map(int, line.split())) for line in (run / "scan-coverage.tsv").read_text().splitlines()]
         expected = sum(total for total, _ in counts)
+        codes = [code for _, code in counts]
         execution_ok = bool(logs) and completed == len(logs) == len(counts) and all(code in {0, 1} for _, code in counts)
         if len(counts) != len(logs) or any(code not in {0, 1} for _, code in counts):
             issues.append("Sortie ClamAV incomplète ou en erreur / Incomplete or failed ClamAV output.")
         unexplained = expected - scanned - len(empty_files)
         if unexplained > 0:
             issues.append(f"Écart inexpliqué inventaire/scan / Unexplained inventory to scan gap: {unexplained}")
-        if any(code == 1 for _, code in counts) and not (threats or encrypted_alerts):
+        if any(code == 1 for _, code in counts) and not (threats or encrypted_alerts or test_alerts or tool_alerts):
             issues.append("Menace signalée sans total cohérent / Threat reported without a consistent count.")
     except (OSError, ValueError):
         expected = None
@@ -92,6 +137,15 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
         options = ""
     if "--scan-archive=no" in options:
         issues.append("Contenu des archives exclu / Archive contents excluded.")
+    clamav = {
+        "execution": ("warnings" if engine_warnings else "success") if execution_ok else
+                     ("failed" if logs or codes or scan_status not in {0, 125} else "not_run"),
+        "coverage": ("limited" if issues else "complete") if execution_ok else
+                    ("incomplete" if logs or codes else "not_evaluated"),
+        "return_codes": codes, "threats": threats, "test_alerts": test_alerts,
+        "tool_alerts": tool_alerts, "encrypted_alerts": encrypted_alerts,
+        "issues": list(issues),
+    }
     triage = read_json(run / "usb-triage.json")
     counts_present = triage is not None and all(
         type(triage.get(key)) is int for key in ("baseline_count", "after_count", "new_count", "hid_count")
@@ -132,23 +186,33 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
                 issues.append("Couverture antivirus complémentaire incomplète / Incomplete additional scan coverage.")
     if any(item.get("severity") == "uninspected" for item in findings):
         issues.append("Fichiers chiffrés ou non inspectés / Encrypted or uninspected files.")
-    if not completed:
-        status = "failed"
-    else:
-        status = "partial" if issues else "complete"
-    if status != "complete":
-        coverage = "partial"
-    verdict = ("threat" if threats or any(item.get("severity") == "threat" for item in findings)
-               else "suspicious" if any(item.get("severity") == "suspicious" for item in findings)
-               else "incomplete" if status != "complete" or coverage != "complete"
-                    or any(item.get("severity") == "uninspected" for item in findings)
+    yara = (enrichment or {}).get("yara_status")
+    if not yara:
+        engine = ((enrichment or {}).get("engines") or {}).get("yara")
+        yara = {"execution": "success" if engine == "ok" else ("failed" if engine else "not_run"),
+                "coverage": "complete" if engine == "ok" else "not_evaluated"}
+    additional = {
+        "execution": ("warnings" if coverage != "complete" else "success") if enrichment else "not_run",
+        "coverage": ("limited" if coverage != "complete" else "complete") if enrichment else "not_evaluated",
+    }
+    coverage = ("incomplete" if not execution_ok else "limited" if issues or coverage != "complete"
+                or yara["coverage"] in {"limited", "incomplete"} or yara["execution"] in {"failed", "unavailable"}
+                else "complete")
+    status = "failed" if not completed else "complete" if execution_ok and coverage == "complete" else "partial"
+    suspicious = tool_alerts or any(item.get("severity") == "suspicious" for item in findings)
+    additional_threats = {str(item.get("path", "")) for item in findings if item.get("severity") == "threat"}
+    total_threats = threats + len(additional_threats - threat_paths)
+    verdict = ("threat" if total_threats
+               else "suspicious" if suspicious
+               else "indeterminate" if not execution_ok
+               else "clean_reserves" if coverage != "complete"
                else "clean")
-    if not completed and triage and (triage.get("blocked_count") or triage.get("blacklisted_count")):
-        verdict = "blocked"
-    return {"execution_status": "complete" if execution_ok and not scan_status else "failed" if not completed else "partial",
+    return {"schema_version": 2, "execution_status": "complete" if execution_ok else "failed",
             "status": status, "verdict": verdict, "profile": profile, "coverage": coverage,
+            "clamav": clamav, "yara": yara, "additional": additional, "suspicions": int(tool_alerts) +
+                sum(item.get("severity") == "suspicious" for item in findings),
             "enrichment": enrichment, "findings": findings,
-            "threats": threats if completed else None, "scanned": scanned,
+            "threats": total_threats if completed or total_threats else None, "scanned": scanned,
             "expected": expected, "empty_files": len(empty_files), "encrypted_alerts": encrypted_alerts,
             "issues": issues, "logs": logs, "triage": triage}
 
@@ -161,9 +225,10 @@ def publish_report(run, name, started, user, project, generator, scan_status, op
     name = report_name(name, started)
     summary["report_name"] = name
     target = run / name
-    metadata = {"name": name, "started": started, "status": summary["status"],
+    metadata = {"schema_version": summary["schema_version"], "clamav": summary["clamav"],
+                "yara": summary["yara"], "additional": summary["additional"], "name": name, "started": started, "status": summary["status"],
                 "verdict": summary["verdict"], "profile": summary["profile"],
-                "coverage": summary["coverage"], "threats": summary["threats"]}
+                "coverage": summary["coverage"], "threats": summary["threats"], "suspicions": summary["suspicions"]}
     with tempfile.TemporaryDirectory(prefix=".antivirus-", dir=run) as directory:
         staged = Path(directory)
         pdf, index = staged / "report.pdf", staged / METADATA
@@ -197,15 +262,8 @@ class AntivirusReport:
         return self.started.astimezone().strftime("%Y-%m-%d %H:%M:%S") if self.started else "—"
 
     def result_label(self, tr):
-        labels = {
-            "clean": ("Aucune menace détectée", "No threats detected"),
-            "suspicious": ("Éléments suspects", "Suspicious findings"),
-            "threat": ("Menaces détectées", "Threats detected"),
-            "incomplete": ("Analyse incomplète", "Incomplete analysis"),
-            "blocked": ("Périphérique bloqué", "Device blocked"),
-        }
-        if self.verdict in labels:
-            return tr(*labels[self.verdict])
+        if self.verdict in VERDICT_LABELS:
+            return tr(*VERDICT_LABELS[self.verdict])
         if self.status == "failed":
             return tr("Échec", "Failed")
         if self.status == "partial":
@@ -241,7 +299,7 @@ def antivirus_reports(state):
             if (target.is_file() and not target.is_symlink() and status in {"complete", "partial", "failed"}
                     and (threats is None or type(threats) is int and threats >= 0)):
                 verdict = data.get("verdict", "unknown")
-                if verdict not in {"clean", "suspicious", "threat", "incomplete", "blocked"}:
+                if verdict not in VERDICT_LABELS:
                     verdict = "unknown"
                 rows.append(AntivirusReport(target, started, status, threats, verdict))
                 runs.add(run.name)
@@ -331,9 +389,15 @@ def main():
                                     module.build_antivirus_report, args.scan_status, args.operation_status,
                                     requires_triage=not args.no_triage)
     language = os.environ.get("VIGIL_LANG")
-    result = {"complete": ("Scan terminé", "Scan completed"), "partial": ("Scan incomplet", "Incomplete scan"),
-              "failed": ("Échec du scan", "Scan failed")}
-    print(f"{result[status][language == 'en']} · {target}")
+    summary = read_json(args.run / METADATA)
+    en = language == "en"
+    for label, key in (("ClamAV", "clamav"), ("YARA", "yara"),
+                       ("Additional checks" if en else "Contrôles complémentaires", "additional")):
+        print(f"{label} · {EXECUTION_LABELS[summary[key]['execution']][en]}")
+    print(f"{'Threats' if en else 'Menaces'} · {summary['threats'] if summary['threats'] is not None else '—'}")
+    print(f"{'Suspicious findings' if en else 'Indicateurs suspects'} · {summary['suspicions']}")
+    print(f"{'Coverage' if en else 'Couverture'} · {COVERAGE_LABELS[summary['coverage']][en]}")
+    print(f"{VERDICT_LABELS[summary['verdict']][en]} · {target}")
     return 0 if status == "complete" else 2
 
 

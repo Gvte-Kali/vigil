@@ -2184,7 +2184,7 @@ def _section_usbhid(story, styles, data):
         styles["StatusDesc"]))
 
 
-def _section_clamav(story, styles, log_paths, action, options, *, status=None, show_engine=True):
+def _section_clamav(story, styles, log_paths, action, options, *, status=None, show_engine=True, assessment=None):
     """Section résultats : scan antivirus ClamAV (un ou plusieurs dossiers).
 
     ``log_paths`` est une liste de chemins de journaux clamscan. Quand elle
@@ -2222,7 +2222,12 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
     is_clean = total_infected == 0
     multi = len(summaries) > 1
 
-    if status in {"partial", "failed"}:
+    if assessment is not None:
+        total_infected = assessment["threats"]
+        is_clean = total_infected == 0
+    if assessment is not None:
+        pass  # The consolidated caller renders execution and verdict separately.
+    elif status in {"partial", "failed"}:
         label = "SCAN INCOMPLET" if status == "partial" else "ÉCHEC DU SCAN"
         story.append(Paragraph(label, styles["StatusBigDanger"]))
     elif is_clean and encrypted:
@@ -2350,7 +2355,10 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
         ]))
         story.append(t)
 
-    if all_infected:
+    if all_infected and assessment is not None:
+        story.append(Paragraph("Alertes ClamAV enregistrées", styles["SectionTitle"]))
+        story.append(threats_table(all_infected, styles))
+    elif all_infected:
         story.append(Spacer(1, 12))
         story.append(Paragraph("Détail des menaces détectées",
                                styles["SectionTitle"]))
@@ -2774,11 +2782,16 @@ def build_antivirus_report(path, run, summary, started, user, project):
     story.append(Spacer(1, 14))
     story.append(Paragraph(tr("État du périphérique", "Device status"), styles["SectionTitle"]))
     verdict = summary.get("verdict")
-    verdict_text = {"threat": tr("INFECTÉ — menaces détectées", "INFECTED — threats detected"),
-                    "clean": tr("SAIN — aucune menace détectée", "CLEAN — no threats detected"),
-                    "suspicious": tr("SUSPECT — vérification nécessaire", "SUSPICIOUS — review required"),
-                    "blocked": tr("BLOQUÉ", "BLOCKED")}.get(verdict, tr("INDÉTERMINÉ", "UNDETERMINED"))
-    story.append(Paragraph(verdict_text, styles["StatusBig"] if verdict == "clean" else styles["StatusBigDanger"]))
+    try:
+        from vigil.antivirus_reports import VERDICT_LABELS, EXECUTION_LABELS, COVERAGE_LABELS
+    except ModuleNotFoundError:
+        from antivirus_reports import VERDICT_LABELS, EXECUTION_LABELS, COVERAGE_LABELS
+    verdict_text = tr(*VERDICT_LABELS.get(verdict, VERDICT_LABELS["indeterminate"]))
+    verdict_style = ParagraphStyle("AntivirusVerdict", parent=styles["StatusBig"],
+                                   textColor={"threat": COLOR_DANGER, "clean": COLOR_SUCCESS}.get(
+                                       verdict, HexColor("#9a5b05") if verdict in {"suspicious", "clean_reserves"}
+                                       else HexColor("#525d66")))
+    story.append(Paragraph(verdict_text.upper(), verdict_style))
     if summary.get("status") != "complete" or summary.get("coverage") != "complete":
         story.append(Paragraph(tr("Couverture limitée : consulter les limites du rapport.", "Limited coverage: see report limitations."), styles["StatusDesc"]))
     story.append(PageBreak())
@@ -2832,6 +2845,17 @@ def build_antivirus_report(path, run, summary, started, user, project):
     story.append(Paragraph(tr("Contrôles HID, liste d’autorisation et liste de blocage.", "HID checks, allowlist and blocklist."), styles["StatusDesc"]))
     if summary["triage"] is not None:
         _section_usbhid(story, styles, summary["triage"])
+        if summary["triage"].get("selection_version") == 1:
+            decisions = {"available": tr("Non sélectionné", "Not selected"),
+                         "blocked": tr("Bloqué", "Blocked"), "mounted": tr("Monté RO", "Mounted RO"),
+                         "incomplete": tr("Montage incomplet", "Mount incomplete"),
+                         "unsupported": tr("Accès non pris en charge", "Unsupported access")}
+            mounted_rows = [(d.get("port", ""), d.get("product", ""), ", ".join(d.get("access", [])),
+                             decisions.get(d.get("selection_state"), "—")) for d in devices]
+            if mounted_rows:
+                story.append(av_detail_table([tr("Port USB", "USB port"), tr("Produit", "Product"),
+                                              tr("Accès", "Access"), tr("Sélection", "Selection")],
+                                             mounted_rows, [24, 50, 56, 35], styles))
     else:
         story.append(Paragraph(tr("Aucun relevé de triage USB disponible.", "USB triage log unavailable."), styles["StatusDesc"]))
     story.append(Spacer(1, 12))
@@ -2882,7 +2906,16 @@ def build_antivirus_report(path, run, summary, started, user, project):
         story.append(av_detail_table([tr("Paramètre", "Parameter"), tr("Valeur", "Value")], details, [55, 110], styles))
     story.append(PageBreak())
     story.append(Paragraph(tr("Analyse antivirus ClamAV", "ClamAV antivirus analysis"), styles["SectionTitle"]))
-    if summary["status"] != "complete":
+    clamav = summary.get("clamav", {})
+    if clamav:
+        story.append(info_table([
+            (tr("Exécution", "Execution"), tr(*EXECUTION_LABELS[clamav["execution"]])),
+            (tr("Couverture ClamAV", "ClamAV coverage"), tr(*COVERAGE_LABELS[clamav["coverage"]])),
+            (tr("Menaces", "Threats"), str(clamav["threats"])),
+            (tr("Signatures de test", "Test signatures"), str(clamav["test_alerts"])),
+            (tr("Outils potentiellement dangereux", "Potentially unsafe tools"), str(clamav["tool_alerts"])),
+        ]))
+    if clamav.get("coverage", summary["status"]) != "complete":
         diagnostic = []
         try:
             for index, line in enumerate((run / "scan-coverage.tsv").read_text().splitlines(), 1):
@@ -2900,8 +2933,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
         if diagnostic:
             story.append(av_detail_table([tr("Source", "Source"), tr("Sortie originale / code", "Original output / code")],
                                          diagnostic, [42, 123], styles))
-        story.append(Paragraph(tr("Le statut global peut aussi refléter les limites des contrôles complémentaires.",
-                                   "Overall status may also reflect additional analysis limitations."), styles["StatusDesc"]))
+
     warnings_by_message = {}
     for parsed in parsed_logs:
         for message in parsed.get("warnings", []):
@@ -2917,7 +2949,8 @@ def build_antivirus_report(path, run, summary, started, user, project):
     if summary["logs"]:
         _section_clamav(story, styles, [str(log) for log in summary["logs"]], "Antivirus",
                         options.read_text(errors="replace").strip() if options.exists() else "",
-                        status=summary["status"], show_engine=False)
+                        status=("complete" if clamav.get("execution") in {"success", "warnings"} else "failed")
+                        if clamav else summary["status"], show_engine=False, assessment=clamav or None)
     else:
         story.append(Paragraph(tr("Aucun journal ClamAV exploitable.", "No usable ClamAV log."), styles["StatusDesc"]))
     enrichment = summary.get("enrichment")
@@ -2927,8 +2960,21 @@ def build_antivirus_report(path, run, summary, started, user, project):
                                styles["SectionTitle"]))
         profile_label = {"standard": tr("Standard", "Standard"),
                          "deep": tr("Approfondi", "Deep")}
-        coverage_label = (tr("Complète", "Complete") if summary.get("coverage") == "complete"
-                          else tr("Incomplète", "Incomplete"))
+        additional = summary.get("additional", {})
+        coverage_label = tr(*COVERAGE_LABELS.get(additional.get("coverage", summary.get("coverage")),
+                                                  COVERAGE_LABELS["not_evaluated"]))
+        yara = summary.get("yara", {})
+        if yara:
+            story.append(info_table([
+                (tr("Exécution YARA", "YARA execution"), tr(*EXECUTION_LABELS[yara["execution"]])),
+                (tr("Couverture YARA", "YARA coverage"), tr(*COVERAGE_LABELS[yara["coverage"]])),
+                *[(tr(fr, en), str(yara.get(key, "—"))) for key, fr, en in (
+                    ("compilation", "Compilation", "Compilation"), ("rules", "Règles actives", "Active rules"),
+                    ("eligible", "Fichiers éligibles", "Eligible files"), ("profile_excluded", "Exclusions de profil", "Profile exclusions"),
+                    ("size_limit", "Limite de taille", "Size limit"), ("count_limit", "Budget de fichiers", "File budget"),
+                    ("errors", "Erreurs", "Errors"), ("timeouts", "Délais dépassés", "Timeouts"),
+                    ("matches", "Correspondances", "Matches"), ("duration_seconds", "Durée YARA (s)", "YARA duration (s)"))],
+            ]))
         counts = enrichment.get("counts") or {}
         story.append(info_table([
             (tr("Profil du scan", "Scan profile"), profile_label.get(summary.get("profile"), "—")),
@@ -3113,21 +3159,10 @@ def build_antivirus_report(path, run, summary, started, user, project):
         story.append(av_detail_table([tr("Limite ou erreur", "Limitation or error")],
                                      [(issue,) for issue in summary["issues"]], [165], styles))
     story.append(Paragraph(tr("Conclusion et statut final", "Conclusion and final status"), styles["SectionTitle"]))
-    label = {"complete": tr("Scan terminé", "Scan completed"),
-             "partial": tr("Scan incomplet", "Incomplete scan"),
-             "failed": tr("Échec du scan", "Scan failed")}
-    verdict_names = {
-        "clean": tr("Aucune menace détectée", "No threats detected"),
-        "suspicious": tr("Éléments suspects", "Suspicious findings"),
-        "threat": tr("Menaces détectées", "Threats detected"),
-        "incomplete": tr("Analyse incomplète", "Incomplete analysis"),
-        "blocked": tr("Périphérique bloqué", "Device blocked"),
-    }
-    final_label = verdict_names.get(summary.get("verdict"), label[summary["status"]])
     story.append(info_table([
-        (tr("Verdict", "Verdict"), final_label),
-        (tr("Couverture", "Coverage"), tr("Complète", "Complete")
-         if summary.get("coverage") == "complete" else tr("Incomplète", "Incomplete")),
+        (tr("Verdict", "Verdict"), verdict_text),
+        (tr("Couverture globale", "Overall coverage"), tr(*COVERAGE_LABELS.get(
+            summary.get("coverage"), COVERAGE_LABELS["incomplete"]))),
     ]))
     build_signature_page(story, styles, user, meta["title"])
     header_footer = make_header_footer(config, meta["header"])
