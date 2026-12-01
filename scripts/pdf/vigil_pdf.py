@@ -2764,7 +2764,32 @@ def build_antivirus_report(path, run, summary, started, user, project):
     meta = _report_meta("clamav")
     styles = build_styles()
     styles["SectionTitle"].keepWithNext = 1
-    story = [Paragraph(tr("Rapport antivirus consolidé", "Consolidated antivirus report"), styles["ReportTitle"])]
+    # Render the bundled Vigil mark as vector paths, without a new dependency.
+    from xml.etree import ElementTree
+    from reportlab.graphics.shapes import Drawing, Group
+    from reportlab.graphics.svgpath import SvgPath
+
+    logo_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "..", "..", "data", "icons", "vigil.svg")
+    story = []
+    if os.path.isfile(logo_path):
+        root = ElementTree.parse(logo_path).getroot()
+        size = 23 * mm
+        logo = Drawing(size, size)
+        group = Group()
+        scale = size / 350
+        group.transform = (scale, 0, 0, -scale, 0, size)
+        for node in root.iter("{http://www.w3.org/2000/svg}path"):
+            css = dict(part.split(":", 1) for part in node.get("style", "").split(";") if ":" in part)
+            group.add(SvgPath(node.get("d"), strokeColor=None,
+                              fillColor=HexColor(css.get("fill", "#000000")),
+                              fillOpacity=float(css.get("opacity", "1"))))
+        logo.add(group)
+        logo.hAlign = "CENTER"
+        story.append(logo)
+    cover_title = ParagraphStyle("VigilCoverTitle", parent=styles["ReportTitle"],
+                                 alignment=TA_CENTER)
+    story.append(Paragraph(tr("Rapport Vigil consolidé", "Consolidated Vigil report"), cover_title))
     build_front_page(story, styles, config, user, project, started)
     story.pop()  # Move the cover page break after the handwritten comment and verdict.
     story.append(Spacer(1, 12))
