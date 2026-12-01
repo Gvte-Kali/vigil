@@ -1,6 +1,7 @@
 """Shared YARA rule store for Vigil frontends (Linux)."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import io
@@ -67,7 +68,7 @@ def _check_store_directory(path):
 
 def _check_lock(fd):
     info = os.fstat(fd)
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o077:
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1 or info.st_mode & 0o077:
         raise ValueError("Unsafe YARA lock")
 
 
@@ -263,12 +264,12 @@ def change_imports(changes, log=print, disabled=None, removed=None):
                         if os.path.exists(name):
                             os.unlink(name)
                     log(f"[INFO] Removed bundled collections: {', '.join(sorted(removed)) or 'none'}")
-                result = prepare_profiles(log, force=True)
+                result = prepare_profiles(log, force=True, locked=True)
                 _commit_transaction(paths)
             except Exception:
                 _recover_transaction()
                 log("[ERROR] Import changes rolled back")
-                prepare_profiles(log, force=True)
+                prepare_profiles(log, force=True, locked=True)
                 raise
         return result
 
@@ -415,20 +416,24 @@ def _source_snapshot(profile):
     return sources, fingerprint
 
 
+@contextmanager
+def _store_lock():
+    CUSTOM.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
+    _check_store_directory(CUSTOM.parent)
+    fd = os.open(CUSTOM.parent / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, "rb") as lock:
+        _check_lock(lock.fileno())
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _recover_transaction()
+        yield
+
+
 def snapshot(profile='deep', force=False):
-    """Fingerprint and compile the same immutable in-memory source snapshot."""
+    """Compile under the same lock as catalogue updates and cache publication."""
     import yara
-    if CUSTOM.parent.exists():
-        _check_store_directory(CUSTOM.parent)
-        fd = os.open(CUSTOM.parent / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-        with os.fdopen(fd, "rb") as lock:
-            _check_lock(lock.fileno())
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            _recover_transaction()
-            sources, fingerprint = _source_snapshot(profile)
-    else:
+    with _store_lock():
         sources, fingerprint = _source_snapshot(profile)
-    return _cached_compile(yara, sources, fingerprint, profile, force=force), fingerprint
+        return _cached_compile(yara, sources, fingerprint, profile, force=force), fingerprint
 
 
 def _verified_cache_bytes(stream):
@@ -556,8 +561,11 @@ def _cached_compile(yara, sources, fingerprint, profile, force=False):
         os.close(fd)
 
 
-def prepare_profiles(log=print, force=False):
+def prepare_profiles(log=print, force=False, *, locked=False):
     """Warm both profiles once after a catalogue operation."""
+    if not locked:
+        with _store_lock():
+            return prepare_profiles(log, force, locked=True)
     import yara
     log(f"[INFO] YARA {yara.__version__} — force rebuild: {force}")
     result = {}
@@ -602,6 +610,9 @@ def import_rules(path, profile="standard", log=print):
     if CUSTOM.parent.resolve() != CUSTOM.parent.absolute() or CUSTOM.parent.resolve().is_relative_to("/investigation"):
         raise ValueError("Unsafe YARA rule store")
     folder.mkdir(mode=0o750, parents=True, exist_ok=True)
+    _check_store_directory(CUSTOM.parent)
+    _check_store_directory(folder.parent)
+    _check_store_directory(folder)
     if folder.resolve() != folder.absolute():
         raise ValueError("Unsafe YARA imports directory")
     target = folder / (hashlib.sha256(incoming.encode()).hexdigest() + ".yar")
@@ -640,11 +651,13 @@ def import_rules(path, profile="standard", log=print):
             try:
                 with os.fdopen(fd_label, "w", encoding="utf-8") as stream:
                     stream.write(path.name)
+                    stream.flush()
+                    os.fsync(stream.fileno())
                 os.replace(label_tmp, target.with_suffix(".name"))
             finally:
                 if os.path.exists(label_tmp):
                     os.unlink(label_tmp)
-            profiles = prepare_profiles(log, force=True)
+            profiles = prepare_profiles(log, force=True, locked=True)
             _commit_transaction(paths)
         except Exception:
             _recover_transaction()
