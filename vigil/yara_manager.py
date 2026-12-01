@@ -176,7 +176,7 @@ def _commit_transaction(paths):
     _sync_directory(CUSTOM.parent)
 
 
-def change_imports(changes, log=print, disabled=None):
+def change_imports(changes, log=print, disabled=None, removed=None):
     """Apply a batch of custom import changes, restoring files on failure."""
     CUSTOM.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
     _check_store_directory(CUSTOM.parent)
@@ -197,7 +197,13 @@ def change_imports(changes, log=print, disabled=None):
             disabled = set(disabled)
             if not disabled <= {entry["repository"] for entry in bundled_manifest()}:
                 raise ValueError("Unknown YARA collection")
+        if removed is not None:
+            removed = set(removed)
+            if not removed <= {entry['repository'] for entry in bundled_manifest()}:
+                raise ValueError('Unknown removed YARA collection')
         paths = []
+        if removed is not None:
+            paths.append(CUSTOM.parent / 'removed-collections.json')
         for profile, key, action in changes:
             path = legacy_path(profile) if key == 'legacy' else CUSTOM.parent / 'imports' / profile / key
             paths.extend((path, path.with_suffix('.disabled'), path.with_suffix('.name')))
@@ -244,6 +250,19 @@ def change_imports(changes, log=print, disabled=None):
                         if os.path.exists(name):
                             os.unlink(name)
                     log(f"[INFO] Disabled bundled collections: {', '.join(sorted(disabled)) or 'none'}")
+                if removed is not None:
+                    target = CUSTOM.parent / "removed-collections.json"
+                    fd, name = tempfile.mkstemp(dir=CUSTOM.parent, prefix=".removed-")
+                    try:
+                        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                            json.dump(sorted(removed), stream)
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                        os.replace(name, target)
+                    finally:
+                        if os.path.exists(name):
+                            os.unlink(name)
+                    log(f"[INFO] Removed bundled collections: {', '.join(sorted(removed)) or 'none'}")
                 result = prepare_profiles(log, force=True)
                 _commit_transaction(paths)
             except Exception:
@@ -293,6 +312,16 @@ def bundled_manifest(official=None):
     return manifest["rules"]
 
 
+def removed_collections():
+    try:
+        values = json.loads(_read(CUSTOM.parent / 'removed-collections.json'))
+    except FileNotFoundError:
+        return set()
+    if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+        raise ValueError('Invalid removed YARA collections')
+    return set(values)
+
+
 def disabled_collections():
     """Persistent local exclusions; bundled source files remain immutable."""
     try:
@@ -316,7 +345,7 @@ def _sources(official, custom, profile, disabled=None):
     base = OFFICIAL.parent
     seen = set()
     identifiers = set()
-    disabled = disabled_collections() if disabled is None else disabled
+    disabled = (disabled_collections() if disabled is None else set(disabled)) | removed_collections()
     for entry in bundled_manifest(official):
         relative = Path(entry["path"])
         if (relative.is_absolute() or len(relative.parts) < 2 or ".." in relative.parts
