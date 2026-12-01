@@ -2,6 +2,138 @@
   "schema_version": 1,
   "rules": [
     {
+      "path": "deep/atr/APT_babar_pdb.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "APT/APT_babar_pdb.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "malware",
+      "family": "APT_babar_pdb",
+      "ids": [
+        "apt_babar_malware"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "46e5cc4f4a67e58d1ef88b0be4615b39934b2d0e20e58e8b3049185bd9ed4b7f",
+      "upstream_sha256": "46e5cc4f4a67e58d1ef88b0be4615b39934b2d0e20e58e8b3049185bd9ed4b7f",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "PDB précis et dix autres chaînes obligatoires, plusieurs génériques ; vérifier spécificité.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "deep/atr/APT_manitsme_trojan_pdb.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "APT/APT_manitsme_trojan_pdb.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "malware",
+      "family": "APT_manitsme_trojan_pdb",
+      "ids": [
+        "apt_manitsme_trojan"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "f05803c27f968d52e6e525537eccc4b6dda78124e8b1dd484cd11f725687e14f",
+      "upstream_sha256": "f05803c27f968d52e6e525537eccc4b6dda78124e8b1dd484cd11f725687e14f",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "PDB associé à onze autres chaînes dont certaines spécifiques ; pas un PDB seul.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "deep/atr/MALW_Rovnix.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "malware/MALW_Rovnix.yar",
+      "license": "Apache-2.0",
+      "author": "Intel Security",
+      "category": "malware",
+      "family": "MALW_Rovnix",
+      "ids": [
+        "rovnix_downloader"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "57a1c623d0add44d882b57ef5e28a194d64e4961a6da9695365a78aedbe21595",
+      "upstream_sha256": "57a1c623d0add44d882b57ef5e28a194d64e4961a6da9695365a78aedbe21595",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Marqueur MZ proche du début, groupe sink et boot obligatoires ; vérifier PE et coût.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "deep/atr/RANSOM_Darkside.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "ransomware/RANSOM_Darkside.yar",
+      "license": "Apache-2.0",
+      "author": "TS @ McAfee ATR",
+      "category": "ransomware",
+      "family": "RANSOM_Darkside",
+      "ids": [
+        "RANSOM_Darkside_DLL_May2021"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "3b4fd09e08609f27bd7aeaebdf983500029e188ec70d628057a652c328702842",
+      "upstream_sha256": "5e4a8e242bef9462cef9d31c75b2a7a5f5b001cc7cf560777e71fd6777bf9955",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Taille bornée et plusieurs motifs obligatoires ; garde PE à vérifier avant activation.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "deep/atr/RANSOM_wannaren.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "ransomware/RANSOM_wannaren.yar",
+      "license": "Apache-2.0",
+      "author": "McAfee ATR Team",
+      "category": "ransomware",
+      "family": "RANSOM_wannaren",
+      "ids": [
+        "wannaren_ransomware"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "7ae0ed5e33e1f28b3d7daa7d1dd54a82d93b40cf53b73448732e49b2fd312ace",
+      "upstream_sha256": "7ae0ed5e33e1f28b3d7daa7d1dd54a82d93b40cf53b73448732e49b2fd312ace",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Combinaison de motifs avec format ; coût à mesurer.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
       "path": "deep/mandiant/GORAT.yar",
       "repository": "mandiant/red_team_tool_countermeasures",
       "revision": "3561b71724dbfa3e2bb78106aaa2d7f8b892c43b",
@@ -400,6 +532,430 @@
         "clean fixture smoke test"
       ],
       "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "standard/atr/APT_Derusbi.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "APT/APT_Derusbi.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "malware",
+      "family": "APT_Derusbi",
+      "ids": [
+        "apt_win_exe_trojan_derusbi"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "d74de8226b1c4526112fca2c42f9223cbd8b24281d1863be5b4a82408287d448",
+      "upstream_sha256": "1fe988b7189e6733f178015c3fc8aa7ea578f669d9f0f8fe74ab411a325da13e",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "MZ, taille et combinaisons de nombreux motifs ; vérifier les alternatives imbriquées.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/APT_Operation_SoftCell.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "APT/APT_Operation_SoftCell.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "malware",
+      "family": "APT_Operation_SoftCell",
+      "ids": [
+        "trochilus_softcell",
+        "mangzamel_softcell"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "3bca8a2a364df7e9f7ab26ce35b75700cc15bceeab2909d2108c811c59e8735b",
+      "upstream_sha256": "11fa8734ff7d41e888f7b02caf666df97f15461ac39beef0d0689bcef616c0da",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.; Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/APT_Troj_HermWiper.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "APT/APT_Troj_HermWiper.yar",
+      "license": "Apache-2.0",
+      "author": " cb @ Trellix ATR",
+      "category": "wiper",
+      "family": "APT_Troj_HermWiper",
+      "ids": [
+        "HermeticWiper"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "c0ba581d9dd7843a854c15e272e488d2e6444f71a7c16670ce4f1dc5f95e9e37",
+      "upstream_sha256": "c0ba581d9dd7843a854c15e272e488d2e6444f71a7c16670ce4f1dc5f95e9e37",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/APT_auriga_biscuit.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "APT/APT_auriga_biscuit.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "malware",
+      "family": "APT_auriga_biscuit",
+      "ids": [
+        "apt_auriga_driver"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "dc4b0e8e3b55a2c3d49f0279122d674b11b5db7f98d5fc3faeca49ffe4277583",
+      "upstream_sha256": "dc4b0e8e3b55a2c3d49f0279122d674b11b5db7f98d5fc3faeca49ffe4277583",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/APT_karkoff_dnspionaje.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "APT/APT_karkoff_dnspionaje.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "malware",
+      "family": "APT_karkoff_dnspionaje",
+      "ids": [
+        "karkoff_dnspionaje"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "1c3e60fbbe34f40d38ad2f491fbc161853be8006c21e26357a016036ca0810e2",
+      "upstream_sha256": "1c3e60fbbe34f40d38ad2f491fbc161853be8006c21e26357a016036ca0810e2",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/MALW_screenlocker_5h311_1nj3c706.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "malware/MALW_screenlocker_5h311_1nj3c706.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "malware",
+      "family": "MALW_screenlocker_5h311_1nj3c706",
+      "ids": [
+        "screenlocker_5h311_1nj3c706"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "85acf14885ade937bef35827549f2a9467eb88d3f708b274726f9ea9acec8d5a",
+      "upstream_sha256": "85acf14885ade937bef35827549f2a9467eb88d3f708b274726f9ea9acec8d5a",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/RANSOM_Buran.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "ransomware/RANSOM_Buran.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "ransomware",
+      "family": "RANSOM_Buran",
+      "ids": [
+        "buran_ransomware"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "01e7f46b47ff51948bc6c7239caee643c34cb3f1661f5f69e3929f276a6d0e6f",
+      "upstream_sha256": "01e7f46b47ff51948bc6c7239caee643c34cb3f1661f5f69e3929f276a6d0e6f",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/RANSOM_Pico.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "ransomware/RANSOM_Pico.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "ransomware",
+      "family": "RANSOM_Pico",
+      "ids": [
+        "pico_ransomware"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "2382bb7aad2629f1959ffb69871a5b36c8fa1d28769fee1c3fe473242b102989",
+      "upstream_sha256": "2382bb7aad2629f1959ffb69871a5b36c8fa1d28769fee1c3fe473242b102989",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/RANSOM_Shiva.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "ransomware/RANSOM_Shiva.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "ransomware",
+      "family": "RANSOM_Shiva",
+      "ids": [
+        "unpacked_shiva_ransomware"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "7d11f6fbb8e73be9634a6b1242c28cf5bea7a63ce462e60a8c02c35001df1461",
+      "upstream_sha256": "7d11f6fbb8e73be9634a6b1242c28cf5bea7a63ce462e60a8c02c35001df1461",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/RANSOM_acroware.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "ransomware/RANSOM_acroware.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "ransomware",
+      "family": "RANSOM_acroware",
+      "ids": [
+        "screenlocker_acroware"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "8a6420f66d4ce23cfd3f9b33ea28ca7ab3a30836346e7a8c0c266f1f5b5a9005",
+      "upstream_sha256": "8a6420f66d4ce23cfd3f9b33ea28ca7ab3a30836346e7a8c0c266f1f5b5a9005",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/RANSOM_coronavirus.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "ransomware/RANSOM_coronavirus.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "ransomware",
+      "family": "RANSOM_coronavirus",
+      "ids": [
+        "installer_coronavirus",
+        "ransomware_coronavirus"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "bab404f60afba58b57d71d8c4ce4735f3b312ce84d8a46c32332369cf5a93b32",
+      "upstream_sha256": "bab404f60afba58b57d71d8c4ce4735f3b312ce84d8a46c32332369cf5a93b32",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.; Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/RANSOM_jeff_dev.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "ransomware/RANSOM_jeff_dev.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "ransomware",
+      "family": "RANSOM_jeff_dev",
+      "ids": [
+        "jeff_dev_ransomware"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "e0d6c3bc7169aefaa2659a8d2b3258f7a42787ff7cf0da910dcbd992e4892e12",
+      "upstream_sha256": "e0d6c3bc7169aefaa2659a8d2b3258f7a42787ff7cf0da910dcbd992e4892e12",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/RANSOM_locdoor.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "ransomware/RANSOM_locdoor.yar",
+      "license": "Apache-2.0",
+      "author": "Marc Rivero | McAfee ATR Team",
+      "category": "ransomware",
+      "family": "RANSOM_locdoor",
+      "ids": [
+        "locdoor_ransomware"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "991eb33bf2f4d901f6ce00f304802f46e765ceede8bc99eb97d991f83df70c34",
+      "upstream_sha256": "991eb33bf2f4d901f6ce00f304802f46e765ceede8bc99eb97d991f83df70c34",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/RANSOM_netwalker.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "ransomware/RANSOM_netwalker.yar",
+      "license": "Apache-2.0",
+      "author": "McAfee ATR team",
+      "category": "ransomware",
+      "family": "RANSOM_netwalker",
+      "ids": [
+        "Netwalker"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "49a8df3529d83c8baacd458d6f43efb29669e08e902c4e3ee7c95fe1e07945a8",
+      "upstream_sha256": "bb516eeb0904fd21040e77440469d1442d42911d87ef12271ded6d41396a6360",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/RANSOM_termite.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "ransomware/RANSOM_termite.yar",
+      "license": "Apache-2.0",
+      "author": "McAfee ATR Team",
+      "category": "ransomware",
+      "family": "RANSOM_termite",
+      "ids": [
+        "termite_ransomware"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "65d328c2b0f4985f479e3a17472c2756b4fd8ca8db761e5235d3fb0c69e15678",
+      "upstream_sha256": "65d328c2b0f4985f479e3a17472c2756b4fd8ca8db761e5235d3fb0c69e15678",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/atr/ransom_BlackKingDom.yar",
+      "repository": "advanced-threat-research/Yara-Rules",
+      "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
+      "source": "ransomware/ransom_BlackKingDom.yar",
+      "license": "Apache-2.0",
+      "author": "McAfee ATR",
+      "category": "ransomware",
+      "family": "ransom_BlackKingDom",
+      "ids": [
+        "ransom_Black_KingDom"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/advanced-threat-research/Yara-Rules",
+      "sha256": "c9be1cca16dc48e564cb0197329d9b29dfb5057b69fe56117883cfc4c9da8e2b",
+      "upstream_sha256": "c9be1cca16dc48e564cb0197329d9b29dfb5057b69fe56117883cfc4c9da8e2b",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Garde de format et combinaison de motifs ; candidat sous réserve de compilation et corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Advanced-Threat-Research-LICENSE"
     },
     {
       "path": "standard/reversinglabs/AutoColor.yar",

@@ -43,6 +43,20 @@ class BundledYaraTests(unittest.TestCase):
         self.assertEqual(deep.match(data=training, timeout=5), [])
         self.assertEqual(manager.profile_status()["deep"]["state"], "ready")
 
+    def test_atr_mixed_sources_keep_only_reviewed_rules(self):
+        from vigil.yara_catalogue import namespace_origin
+
+        standard, _ = manager.snapshot("standard")
+        deep, _ = manager.snapshot("deep")
+        names = {rule.identifier for rule in deep}
+        self.assertIn("HermeticWiper", {rule.identifier for rule in standard})
+        self.assertIn("RANSOM_Darkside_DLL_May2021", names)
+        self.assertTrue(names.isdisjoint({"Lockbit2_Jul21", "shadowspawn_utility", "RANSOM_Darkside"}))
+        namespaces = {namespace for namespace in manager._source_snapshot("deep")[0]
+                      if namespace.startswith("atr_")}
+        self.assertEqual(len(namespaces), 21)
+        self.assertTrue(all(namespace_origin(ns)["collection"] == "atr" for ns in namespaces))
+
     def test_rejects_manifest_digest_mismatch(self):
         rows = manager.bundled_manifest()
         rows[0] = {**rows[0], "sha256": "0" * 64}

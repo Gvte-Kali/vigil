@@ -113,8 +113,7 @@ def _sources(official, custom, profile):
             raise ValueError(f"Bundled YARA checksum mismatch: {relative}")
         if profile == "deep" or relative.parts[0] == "standard":
             provider = entry["repository"].split("/")[0].lower()
-            if provider == "jpcertcc":
-                provider = "jpcert"
+            provider = {"jpcertcc": "jpcert", "advanced-threat-research": "atr"}.get(provider, provider)
             result[provider + "_" + digest] = source
     return result
 

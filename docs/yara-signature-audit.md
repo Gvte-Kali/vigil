@@ -7,7 +7,8 @@ nav_exclude: true
 # Audit des signatures YARA pour supports USB
 
 Date de recette locale : 1 décembre 2026. La base active est le manifeste
-`config/yara/manifest.json`. Les fichiers tiers sont redistribués à l’identique.
+`config/yara/manifest.json`. Les fichiers tiers sont redistribués avec leurs mentions d’origine. Les
+extraits de fichiers mixtes sont signalés dans le manifeste et dans leur en-tête.
 Les licences originales sont conservées dans `config/yara/licenses/`.
 
 ## ReversingLabs
@@ -55,26 +56,44 @@ individuel de chacun de leurs fichiers.
 | Yara-Rules/rules | `0f93570194a80d2f2032869055808b0ddcdfb360` | GNU GPL v2 à la racine | 566 | Compatibilité des droits par fichier non établie. Le candidat PDF relève d’heuristiques génériques. |
 | Volexity/threat-intel | `683296427d8c7f08938ce6c587f618c938cf4c54` | BSD-2-Clause | 27 | Le fichier DISGOMOJI contient des règles pouvant reconnaître un simple chemin de compilation cité dans un document. |
 | bartblaze/Yara-rules | `5cc871d82361de8a80d387ec8bbd01fe4258b4a9` | MIT | 110 | Fichier LNKR écarté pour les branches à faible seuil sur des chaînes JavaScript banales. |
-| advanced-threat-research/Yara-Rules | `1919562a59f190bda60c982424f6a24c542ee3e0` | Apache-2.0 | 125 | Candidat VBS Mykins trop permissif, avec une expression à alternatives courtes et un seul autre motif requis. |
+| advanced-threat-research/Yara-Rules | `1919562a59f190bda60c982424f6a24c542ee3e0` | Apache-2.0 | 125 | 23 règles retenues. Le candidat VBS Mykins reste hors du catalogue pour ses alternatives courtes et son faible seuil. |
 
 Deux des candidats supplémentaires sont retenus, un par fournisseur BSD.
 La règle native EICAR est incluse séparément pour les recettes.
 
+## Advanced Threat Research
+
+L’audit fourni recense 167 règles, dont 24 proposées pour les deux profils.
+Les fichiers amont de ces candidats ont été vérifiés par SHA-256 à la
+révision indiquée dans le tableau. La licence Apache-2.0 est incluse dans
+le paquet.
+
+Le catalogue intègre **18 règles standard et 5 règles supplémentaires en
+approfondi**. Pour Derusbi, SoftCell, Darkside et Netwalker, les fichiers
+locaux contiennent seulement les déclarations sélectionnées avec les
+en-têtes et imports nécessaires. Ces quatre extraits conservent aussi
+l’empreinte du fichier amont dans le manifeste.
+
+`Lockbit2_Jul21` reste en réserve. Sa branche `all of them` peut déclencher
+une correspondance sans garde de format ni limite de taille. Le catalogue
+contient déjà une règle LockBit de ReversingLabs. Les autres règles hors
+sélection restent écartées.
+
 ## Recette mesurée
 
 Python 3.12 et yara-python 4.5.4. Compilation stricte, sans inclusions.
-Corpus sain de 13 fichiers : texte de formation, scripts d’administration,
+Corpus sain de 15 fichiers : texte de formation, scripts d’administration,
 configuration, Autorun sans commande, OOXML, PDF, ZIP, PNG, WAV et deux
-binaires ELF système. Les deux profils ont scanné ce même petit corpus
+binaires ELF système et deux lanceurs Windows fournis avec pip. Les deux profils ont scanné ce même petit corpus
 directement avec le moteur YARA, sans les autres heuristiques de Vigil.
 
-| Profil | Règles compilées, EICAR compris | Temps compilation | Cache | Scan des 13 fichiers |
+| Profil | Règles compilées, EICAR compris | Temps compilation | Cache | Scan des 15 fichiers |
 |---|---:|---:|---:|---:|
-| Standard | 281 | 252,41 ms | 2 820 222 octets | 9,82 ms |
-| Approfondi | 295 | 235,79 ms | 2 946 142 octets | 11,34 ms |
+| Standard | 299 | 238,79 ms | 3 004 147 octets | 13,90 ms |
+| Approfondi | 318 | 255,98 ms | 3 148 924 octets | 17,72 ms |
 
 Aucune correspondance, aucun avertissement et aucun délai d’expiration sur ce
-corpus. Le pic RSS du processus de mesure est de 62 760 Kio après les deux
+corpus. Le pic RSS du processus de mesure est de 63 680 Kio après les deux
 profils. Les durées sont celles d’un seul passage. Les tests positifs
 utilisent EICAR et un marqueur de règle personnalisée inoffensif. Ils
 vérifient le chemin de détection et non le taux de détection sur malware réel.
