@@ -12,12 +12,13 @@ class CatalogueWorker(QThread):
     log_text = Signal(str)
     cache_text = Signal(str)
 
-    def start_once(self, *, custom_path=None, profile="standard", purge=False, disabled=None, import_changes=None):
+    def start_once(self, *, custom_path=None, profile="standard", purge=False, disabled=None, import_changes=None, removed=None):
         if not self.isRunning():
             self.custom_path = custom_path
             self.profile = profile
             self.purge = purge
             self.disabled = disabled
+            self.removed = removed
             self.import_changes = import_changes
             self.start()
 
@@ -27,8 +28,8 @@ class CatalogueWorker(QThread):
     def run(self):
         try:
             self.log('[INFO] Starting YARA catalogue operation')
-            if self.import_changes is not None:
-                profiles = change_imports(self.import_changes, self.log, disabled=self.disabled)
+            if self.import_changes is not None or self.removed is not None:
+                profiles = change_imports(self.import_changes or [], self.log, disabled=self.disabled, removed=self.removed)
                 result = 'Custom collections updated'
                 if self.disabled is not None:
                     result = 'Custom and bundled collections updated'
