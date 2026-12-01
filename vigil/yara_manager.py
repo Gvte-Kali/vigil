@@ -82,7 +82,7 @@ def import_inventory():
     return rows
 
 
-def change_imports(changes, log=print):
+def change_imports(changes, log=print, disabled=None):
     """Apply a batch of custom import changes, restoring files on failure."""
     CUSTOM.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
     if CUSTOM.parent.resolve() != CUSTOM.parent.absolute() or CUSTOM.parent.resolve().is_relative_to("/investigation"):
@@ -98,6 +98,10 @@ def change_imports(changes, log=print):
             raise ValueError("Unknown import or operation")
         if len({(p, k) for p, k, _ in changes}) != len(changes):
             raise ValueError("Duplicate import operation")
+        if disabled is not None:
+            disabled = set(disabled)
+            if not disabled <= {entry["repository"] for entry in bundled_manifest()}:
+                raise ValueError("Unknown YARA collection")
         undo = []
         with tempfile.TemporaryDirectory(dir=CUSTOM.parent, prefix=".import-change-") as backup:
             try:
@@ -119,6 +123,25 @@ def change_imports(changes, log=print):
                                 dest = Path(backup) / f"{index}-{source.suffix}"
                                 os.replace(source, dest)
                                 undo.append((source, dest))
+                if disabled is not None:
+                    target = CUSTOM.parent / "disabled-collections.json"
+                    if target.exists():
+                        dest = Path(backup) / "previous-collections"
+                        os.replace(target, dest)
+                        undo.append((target, dest))
+                    else:
+                        undo.append((target, None))
+                    fd, name = tempfile.mkstemp(dir=CUSTOM.parent, prefix=".collections-")
+                    try:
+                        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                            json.dump(sorted(disabled), stream)
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                        os.replace(name, target)
+                    finally:
+                        if os.path.exists(name):
+                            os.unlink(name)
+                    log(f"[INFO] Disabled bundled collections: {', '.join(sorted(disabled)) or 'none'}")
                 result = prepare_profiles(log, force=True)
             except Exception:
                 for source, dest in reversed(undo):
@@ -179,49 +202,8 @@ def disabled_collections():
 
 
 def set_disabled_collections(values, log=print):
-    """Validate both profiles before publishing a local exclusion change."""
-    allowed = {entry["repository"] for entry in bundled_manifest()}
-    values = set(values)
-    if not values <= allowed:
-        raise ValueError("Unknown YARA collection")
-    CUSTOM.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
-    if CUSTOM.parent.resolve() != CUSTOM.parent.absolute() or CUSTOM.parent.resolve().is_relative_to("/investigation"):
-        raise ValueError("Unsafe YARA state directory")
-    target = CUSTOM.parent / "disabled-collections.json"
-    lock_fd = os.open(CUSTOM.parent / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    with os.fdopen(lock_fd, "rb") as lock:
-        if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
-            raise ValueError("Unsafe YARA lock")
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        previous = disabled_collections()
-        import yara
-        official = _read(OFFICIAL)
-        standard = active_custom("standard")
-        deep = standard + "\n" + active_custom("deep")
-        for profile, custom in (("standard", standard), ("deep", deep)):
-            log(f"[INFO] Validating proposed {profile} collection selection")
-            yara.compile(sources=_deduplicate(_sources(official, custom, profile, disabled=values)),
-                         includes=False, externals=DEFAULT_EXTERNALS, error_on_warning=True)
-        def publish(selection):
-            fd, name = tempfile.mkstemp(dir=CUSTOM.parent, prefix=".collections-")
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                    json.dump(sorted(selection), stream)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(name, target)
-            finally:
-                if os.path.exists(name):
-                    os.unlink(name)
-        publish(values)
-        try:
-            log(f"[INFO] Disabled collections: {', '.join(sorted(values)) or 'none'}")
-            return prepare_profiles(log, force=True)
-        except Exception:
-            publish(previous)
-            log("[ERROR] Previous collection selection restored; rebuilding previous caches")
-            prepare_profiles(log, force=True)
-            raise
+    """Use the same batch transaction for bundled and imported collections."""
+    return change_imports([], log, disabled=values)
 
 
 def _sources(official, custom, profile, disabled=None):
@@ -464,7 +446,7 @@ def validate():
     return {"sha256": digest, "custom_path": str(CUSTOM)}
 
 
-def import_rules(path, profile="standard"):
+def import_rules(path, profile="standard", log=print):
     """Install a local source after validating both complete profiles."""
     path = Path(path)
     if path.suffix.lower() not in {".yar", ".yara"} or profile not in {"standard", "deep"}:
@@ -472,8 +454,9 @@ def import_rules(path, profile="standard"):
     incoming = _read(path)
     if not incoming.strip():
         raise ValueError("Empty YARA source")
-    deep_path = CUSTOM.with_name("custom-deep.yar")
     folder = CUSTOM.parent / "imports" / profile
+    if CUSTOM.parent.resolve() != CUSTOM.parent.absolute() or CUSTOM.parent.resolve().is_relative_to("/investigation"):
+        raise ValueError("Unsafe YARA rule store")
     folder.mkdir(mode=0o750, parents=True, exist_ok=True)
     if folder.resolve() != folder.absolute():
         raise ValueError("Unsafe YARA imports directory")
@@ -493,6 +476,7 @@ def import_rules(path, profile="standard"):
         candidate = (standard if profile == "standard" else deep) + "\n" + incoming + "\n"
         if len(candidate.encode("utf-8")) > MAX_BYTES:
             raise ValueError("Combined custom rules exceed size limit")
+        log(f"[INFO] Validating import {path.name} ({profile}, {len(incoming.encode())} bytes)")
         official = _read(OFFICIAL)
         if profile == "standard":
             _compile(official, candidate, "standard")
@@ -514,10 +498,16 @@ def import_rules(path, profile="standard"):
             finally:
                 if os.path.exists(label_tmp):
                     os.unlink(label_tmp)
+            profiles = prepare_profiles(log, force=True)
+        except Exception:
+            target.unlink(missing_ok=True)
+            target.with_suffix(".name").unlink(missing_ok=True)
+            log("[ERROR] Import rolled back")
+            raise
         finally:
             if os.path.exists(name):
                 os.unlink(name)
-    return {"profile": profile, "custom_path": str(target), "profiles": prepare_profiles(log=lambda _: None)}
+    return {"profile": profile, "custom_path": str(target), "profiles": profiles}
 
 
 def export_rules():
