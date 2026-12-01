@@ -311,11 +311,11 @@ printf '%s\n' '----------- SCAN SUMMARY -----------' 'Scanned files: 1' 'Infecte
             fixture(run, expected=1, errors=1, infected=1,
                     text="/investigation/a/eicar.com: Eicar-Test-Signature FOUND")
             (run / "clamav_second.log").write_text(
-                "/investigation/b/encrypted.zip: Heuristics.Encrypted.Zip FOUND\\n"
-                "----------- SCAN SUMMARY -----------\\n"
-                "Scanned files: 1\\nInfected files: 1\\n")
+                "/investigation/b/encrypted.zip: Heuristics.Encrypted.Zip FOUND\n"
+                "----------- SCAN SUMMARY -----------\n"
+                "Scanned files: 1\nInfected files: 1\n")
             with (run / "scan-coverage.tsv").open("a") as stream:
-                stream.write("1 1\\n")
+                stream.write("1 1\n")
             result = scan_summary(run, 0, 0)
             self.assertEqual(result["verdict"], "threat")
             self.assertEqual(result["threats"], 1)
