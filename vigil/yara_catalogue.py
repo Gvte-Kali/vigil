@@ -1,10 +1,7 @@
 """YARA provenance and maintenance of retired local catalogues."""
-import hashlib
-import json
 import os
 import stat
 import re
-from pathlib import Path
 import fcntl
 
 if __package__:
@@ -13,17 +10,10 @@ else:
     from yara_manager import CUSTOM
 
 STORE = CUSTOM.parent / "catalogue"
-SOURCES = {
-    "reversinglabs": ("reversinglabs/reversinglabs-yara-rules", "standard"),
-    "signature-base": ("Neo23x0/signature-base", "deep"),
-    "elastic": ("elastic/protections-artifacts", "deep"),
-    "jpcert": ("JPCERTCC/jpcert-yara", "standard"),
-    "volexity": ("volexity/threat-intel", "standard"),
-    "community": ("Yara-Rules/rules", "deep"),
-    "bart-blaze": ("bartblaze/Yara-rules", "deep"),
-    "atr": ("advanced-threat-research/Yara-Rules", "deep"),
-    "mandiant": ("mandiant/red_team_tool_countermeasures", "deep"),
-}
+# Known namespaces remain readable in historical reports and safe to purge locally.
+SOURCES = ("reversinglabs", "signature-base", "elastic", "jpcert", "volexity",
+           "community", "bart-blaze", "atr", "mandiant")
+
 
 def namespace_origin(namespace):
     """Decode the exact collection and source digest used by the compiler."""
@@ -38,80 +28,25 @@ def namespace_origin(namespace):
     return {"collection": "unknown", "source_sha256": None}
 
 
-def status():
-    result = {}
-    for key in SOURCES:
-        try:
-            result[key] = json.loads((STORE / (key + ".json")).read_text())
-        except (OSError, ValueError):
-            result[key] = {}
-    return result
-
-def deprecated_path(path):
-    """Recognize explicitly deprecated upstream directories and file names."""
-    parts = Path(path).parts
-    return any(part.casefold() == "deprecated" for part in parts[:-1]) or (
-        bool(parts) and bool(re.search(r"(?:^|[_.-])deprecated(?:$|[_.-])", parts[-1], re.I))
-    )
-
-
-def excluded_utility(key, path):
-    # This upstream utility matches ordinary words, not just domain names.
-    return key == "community" and path == "utils/domain.yar"
-
-
-def repair_source(key, path, source):
-    """Repair the reviewed empty alternative without changing other signatures."""
-    if key == "community" and path == "malware/RAT_PoetRATPython.yar":
-        return source.replace("$grammer_massacre = /BADD|Bad Error Happened|/",
-                              "$grammer_massacre = /BADD|Bad Error Happened/")
-    return source
-
-
-USB_MALWARE_CATEGORIES = frozenset({
-    "backdoor", "downloader", "exploit", "infostealer",
-    "ransomware", "rootkit", "trojan", "virus",
-})
-
-
-def usb_source_allowed(key, path):
-    """Conservative initial USB policy; unreviewed collections remain installed."""
-    if key != "reversinglabs" or not path:
-        return False
-    parts = Path(path).parts
-    return (len(parts) == 3 and parts[0] == "yara"
-            and parts[1] in USB_MALWARE_CATEGORIES
-            and Path(path).suffix.lower() in {".yar", ".yara"}
-            and not deprecated_path(path))
-
-
-def sources(profile):
-    result = {}
-    for key, meta in status().items():
-        if not meta or key != "reversinglabs":
-            continue
-        for name, source in meta["sources"].items():
-            path = meta.get("source_paths", {}).get(name)
-            if not usb_source_allowed(key, path):
-                continue
-            repaired = repair_source(key, path, source)
-            if repaired != source:
-                name = hashlib.sha256(repaired.encode()).hexdigest()
-            result[key.replace("-", "_") + "_" + name] = repaired
-    return result
-
-def install(key, log=print):
-    """Report the retirement of the old downloader to existing callers."""
-    raise ValueError(f"{key}: remote collections were replaced by bundled signatures")
-
-
-def describe():
+def catalogue_entries():
+    """Return one row per local rule, plus any custom inventory diagnostic."""
     if __package__:
-        from .yara_manager import bundled_manifest
+        from .yara_manager import bundled_manifest, custom_identifiers
     else:
-        from yara_manager import bundled_manifest
-    return "\n".join(f"{row['profile']} · {', '.join(row['ids'])} · {row['repository']}"
-                     for row in bundled_manifest())
+        from yara_manager import bundled_manifest, custom_identifiers
+
+    rows = [dict(identifier=identifier, profile=row["profile"], origin="bundled",
+                 category=row["category"], license=row["license"], revision=row["revision"])
+            for row in bundled_manifest() for identifier in row["ids"]]
+    rows.append(dict(identifier="Vigil_EICAR_Test_File", profile="standard",
+                     origin="bundled", category="test", license="", revision=""))
+    try:
+        for profile, identifiers in custom_identifiers().items():
+            rows.extend(dict(identifier=name, profile=profile, origin="custom",
+                             category="", license="", revision="") for name in identifiers)
+    except (OSError, ValueError, ImportError) as error:
+        return rows, str(error)
+    return rows, ""
 
 
 def purge_legacy(log=print):

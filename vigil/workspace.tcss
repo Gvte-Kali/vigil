@@ -187,3 +187,7 @@ PickerTable > .picker-table--file { color: $foreground; }
     margin-left: 1;
 }
 /* Keep Textual's native tab strip geometry and hit testing. */
+
+#yara-inventory {
+    height: 16;
+}

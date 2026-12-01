@@ -317,6 +317,8 @@ class Workspace(App):
                                 yield Button(t("Importer des règles", "Import rules"), id="yara-import")
                                 yield Button(t("Recompiler les bases", "Rebuild profiles"), id="yara-rebuild")
                                 yield Button(t("Purger les anciennes collections", "Purge retired collections"), id="yara-purge")
+                                yield Input(placeholder=t("Rechercher une règle", "Find a rule"), id="yara-search")
+                                yield DataTable(id="yara-inventory", cursor_type="row")
                         with TabPane(t("Catalogue de modules", "Module catalogue"), id="catalogue"):
                             yield Static(t("Catalogue de modules", "Module catalogue"), classes="heading")
                             with Horizontal(id="case-tools-modules"):
@@ -346,17 +348,40 @@ class Workspace(App):
                 result = await asyncio.to_thread(yara_catalogue.purge_legacy, lambda _: None)
             else:
                 result = await asyncio.to_thread(yara_manager.prepare_profiles, lambda _: None, force=True)
-            widget.update(str(result) + "\n" + yara_catalogue.describe())
+            self.refresh_yara_catalogue()
+            if not self.yara_diagnostic:
+                if operation == "import":
+                    widget.update(self.tr("Règles importées.", "Rules imported."))
+                elif operation == "purge":
+                    widget.update(self.tr("Collections retirées", "Removed collections") + f" · {len(result)}")
+                else:
+                    widget.update(self.tr("Profils recompilés.", "Profiles rebuilt."))
         except Exception as error:
             widget.update(str(error))
 
-    def on_mount(self):
-        from . import yara_catalogue
-        widget = self.query_one("#yara-catalogue-status", Static)
+    def refresh_yara_catalogue(self):
+        from .yara_catalogue import catalogue_entries
+
         try:
-            widget.update(yara_catalogue.describe())
+            self.yara_entries, self.yara_diagnostic = catalogue_entries()
         except (OSError, ValueError, KeyError) as error:
-            widget.update(str(error))
+            self.yara_entries, self.yara_diagnostic = [], str(error)
+        self.query_one("#yara-catalogue-status", Static).update(self.yara_diagnostic)
+        self.filter_yara_catalogue()
+
+    def filter_yara_catalogue(self):
+        table = self.query_one("#yara-inventory", DataTable)
+        query = self.query_one("#yara-search", Input).value.strip().casefold()
+        table.clear()
+        for row in getattr(self, "yara_entries", []):
+            origin = (self.tr("Intégrée", "Bundled") if row["origin"] == "bundled"
+                      else self.tr("Personnalisée", "Custom"))
+            cells = (row["identifier"], row["profile"], origin, row["category"],
+                     row["license"], row["revision"][:12])
+            if any(query in value.casefold() for value in cells):
+                table.add_row(*(value or "—" for value in cells))
+
+    def on_mount(self):
         self.adjust_sidebar()
         self.start_workspace()
 
@@ -447,9 +472,12 @@ class Workspace(App):
             "analysis-table": [t("Module", "Module"), t("Description", "Description")],
             "history-table": [t("Date", "Date"), t("Opérateur", "Operator"), "Action"],
             "report-table": [t("Analyse", "Analysis"), t("Rapport", "Report")],
+            "yara-inventory": [t("Règle", "Rule"), t("Profil", "Profile"), t("Origine", "Origin"),
+                               t("Catégorie", "Category"), t("Licence", "License"), t("Révision", "Revision")],
         }
         for selector, names in columns.items():
             self.table(selector).add_columns(*names)
+        self.refresh_yara_catalogue()
         if self.brand.plain == "Vigil":
             self.brand = await asyncio.to_thread(logo)
         self.query_one("#brand", Static).update(self.brand)
@@ -931,6 +959,8 @@ class Workspace(App):
             self.filter_cases()
         elif event.input.id == "module-search":
             self.filter_modules()
+        elif event.input.id == "yara-search":
+            self.filter_yara_catalogue()
 
     def on_select_changed(self, event):
         if event.select.id == "tool-filter":

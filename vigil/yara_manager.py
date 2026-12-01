@@ -56,6 +56,27 @@ def _custom(path=None):
         return ""
 
 
+def custom_identifiers():
+    """Read both custom profiles using the same namespace and externals as scans."""
+    standard = _custom()
+    deep = _custom(CUSTOM.with_name("custom-deep.yar"))
+    if not standard.strip() and not deep.strip():
+        return {}
+    import yara
+
+    def identifiers(source):
+        if not source.strip():
+            return set()
+        try:
+            return {rule.identifier for rule in yara.compile(
+                source=source, includes=False, externals=DEFAULT_EXTERNALS, error_on_warning=True)}
+        except yara.Error as error:
+            raise ValueError(f"Invalid custom YARA rules: {error}") from error
+
+    base = identifiers(standard)
+    return {"standard": sorted(base), "deep": sorted(identifiers(standard + "\n" + deep) - base)}
+
+
 def bundled_manifest(official=None):
     manifest = json.loads(_read(OFFICIAL.parent / "manifest.json"))
     if manifest.get("schema_version") != 1 or not isinstance(manifest.get("rules"), list):

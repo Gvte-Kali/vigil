@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from vigil import yara_manager as manager
+from vigil.yara_catalogue import catalogue_entries
 
 try:
     import yara
@@ -55,6 +56,11 @@ class BundledYaraTests(unittest.TestCase):
         result = manager.import_rules(source, "deep")
         target = Path(result["custom_path"])
         previous = target.read_bytes()
+        entries, diagnostic = catalogue_entries()
+        self.assertEqual(diagnostic, "")
+        self.assertEqual([(row["identifier"], row["profile"]) for row in entries if row["origin"] == "custom"],
+                         [("AnalystMarker", "deep")])
+        self.assertTrue(any(row["origin"] == "bundled" for row in entries))
         standard, _ = manager.snapshot("standard")
         deep, _ = manager.snapshot("deep")
         self.assertEqual(standard.match(data=b"VIGIL_QA_MARKER_2026"), [])

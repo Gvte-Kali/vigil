@@ -72,6 +72,9 @@ class TerminalWorkspaceTest(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(await pilot.click("#nav-configuration"))
                 self.assertEqual([pane.id for pane in workspace.query("#configuration-tabs TabPane")],
                                  ["entity", "configuration-system", "yara-catalogue", "catalogue"])
+                workspace.query_one("#yara-search", Input).value = "Vigil_EICAR_Test_File"
+                await pilot.pause()
+                self.assertEqual(workspace.table("yara-inventory").row_count, 1)
                 from textual.widgets import Select, TabbedContent
                 from vigil.session import session_preferences
 

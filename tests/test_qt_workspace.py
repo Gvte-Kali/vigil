@@ -626,6 +626,12 @@ class WorkspaceTest(unittest.TestCase):
             self.assertEqual(type(tabs), type(window.case_navigation))
             self.assertEqual([tabs.tabText(i) for i in range(tabs.count())],
                              ["Entity", "System", "Module catalogue", "YARA catalogue"])
+            from PySide6.QtWidgets import QLineEdit, QTableWidget
+
+            inventory = window.findChild(QTableWidget, "yara-inventory")
+            window.findChild(QLineEdit, "yara-search").setText("Vigil_EICAR_Test_File")
+            self.assertEqual([inventory.item(row, 0).text() for row in range(inventory.rowCount())
+                              if not inventory.isRowHidden(row)], ["Vigil_EICAR_Test_File"])
             for index, child in enumerate((window.entity_panel, window.diagnostics, window.catalogue)):
                 tabs.setCurrentIndex(index)
                 self.assertTrue(window.configuration_pages.currentWidget().isAncestorOf(child))

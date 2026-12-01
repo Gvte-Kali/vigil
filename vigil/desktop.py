@@ -511,7 +511,8 @@ class Workspace(QMainWindow):
         catalogue = self.workspace_tab(self.configuration_tabs, self.configuration_pages,
                                        "Catalogue de modules", "Module catalogue")
         from .qt_yara_catalogue import CatalogueWorker
-        from .yara_manager import bundled_manifest, profile_status, CUSTOM
+        from .yara_catalogue import catalogue_entries
+        from .yara_manager import profile_status
         yara_page = self.workspace_tab(self.configuration_tabs, self.configuration_pages,
                                        "Catalogue YARA", "YARA catalogue")
         notice = QLabel()
@@ -523,6 +524,7 @@ class Workspace(QMainWindow):
         actions = QHBoxLayout()
         yara_page.addLayout(actions)
         table = self.data_table(6)
+        table.setObjectName("yara-inventory")
         table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setAlternatingRowColors(True)
@@ -530,7 +532,7 @@ class Workspace(QMainWindow):
             table.setColumnWidth(column, width)
         self.bind(lambda _: table.setHorizontalHeaderLabels([
             self.tr_pair("Règle", "Rule"), self.tr_pair("Profil", "Profile"),
-            self.tr_pair("État", "Status"), self.tr_pair("Catégorie", "Category"),
+            self.tr_pair("Origine", "Origin"), self.tr_pair("Catégorie", "Category"),
             self.tr_pair("Licence", "License"), self.tr_pair("Révision", "Revision")
         ]), "", "")
         self.yara_worker = CatalogueWorker(self)
@@ -577,12 +579,15 @@ class Workspace(QMainWindow):
             table.blockSignals(True)
             table.setRowCount(0)
             try:
-                for entry in bundled_manifest():
-                    self.add_table_row(table, [", ".join(entry["ids"]), entry["profile"],
-                        self.tr_pair("Intégrée", "Bundled"), entry["category"], entry["license"], entry["revision"][:12]])
-                for profile, path in (("standard", CUSTOM), ("deep", CUSTOM.with_name("custom-deep.yar"))):
-                    self.add_table_row(table, ["Custom", profile,
-                        self.tr_pair("Présente", "Present") if path.exists() else "—", "—", "—", "—"])
+                rows, diagnostic = catalogue_entries()
+                for entry in rows:
+                    origin = (self.tr_pair("Personnalisée", "Custom") if entry["origin"] == "custom"
+                              else self.tr_pair("Intégrée", "Bundled"))
+                    self.add_table_row(table, [entry["identifier"], entry["profile"], origin,
+                        entry["category"] or "—", entry["license"] or "—", entry["revision"][:12] or "—"])
+                if diagnostic:
+                    status_label.setText(diagnostic)
+                    details.appendPlainText(diagnostic)
                 for row in range(table.rowCount()):
                     item = table.item(row, 0)
                     item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
@@ -592,7 +597,14 @@ class Workspace(QMainWindow):
                 details.appendPlainText(str(error))
             finally:
                 table.blockSignals(False)
+            filter_yara()
             update_buttons()
+
+        def filter_yara(*_):
+            query = yara_search.text().strip().casefold()
+            for row in range(table.rowCount()):
+                table.setRowHidden(row, not any(query in table.item(row, column).text().casefold()
+                                                for column in range(table.columnCount())))
 
         def update_buttons(*_):
             busy = self.yara_worker.isRunning()
@@ -615,7 +627,10 @@ class Workspace(QMainWindow):
 
         def finished_yara(result):
             details.appendPlainText(result)
-            status_label.setText(self.tr_pair("Opération terminée — consulter le bilan.", "Operation finished — see results."))
+            status_label.setText(
+                self.tr_pair("Échec de l’opération YARA. Consultez la console.", "YARA operation failed. See the console.")
+                if result.startswith("ERROR:") else
+                self.tr_pair("Catalogue YARA actualisé.", "YARA catalogue refreshed."))
 
         def import_yara():
             path, _ = QFileDialog.getOpenFileName(self, "YARA", "", "YARA (*.yar *.yara)")
@@ -628,7 +643,11 @@ class Workspace(QMainWindow):
 
         selected_button = self.button(actions, "Importer des règles", "Import rules", import_yara, primary=True)
         self.button(actions, "Console", "Console", console.show)
-        actions.addStretch(1)
+        yara_search = QLineEdit()
+        yara_search.setObjectName("yara-search")
+        self.bind(yara_search.setPlaceholderText, "Rechercher une règle", "Find a rule")
+        yara_search.textChanged.connect(filter_yara)
+        actions.addWidget(yara_search, 1)
         yara_page.addWidget(status_label)
         yara_page.addWidget(cache_label)
         cache_actions = QHBoxLayout()
@@ -646,7 +665,7 @@ class Workspace(QMainWindow):
         self.yara_worker.finished_text.connect(finished_yara)
         self.yara_worker.finished.connect(refresh_yara)
         self.yara_worker.finished.connect(refresh_cache_status)
-        refresh_yara()
+        self.bind(refresh_yara, "", "")
         QTimer.singleShot(0, refresh_cache_status)
         catalogue_actions = QHBoxLayout()
         catalogue.addLayout(catalogue_actions)

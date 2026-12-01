@@ -84,7 +84,9 @@ Les signatures YARA intégrées sont déclarées dans `config/yara/manifest.json
 avec leur provenance, leur profil et leur empreinte. Le profil approfondi
 inclut le standard. Les scans chargent ces sources hors ligne.
 
-Le catalogue YARA permet d’importer des fichiers `.yar` ou `.yara` et de
+Dans la GUI et la TUI, ouvrir **Configuration → Catalogue YARA** pour rechercher
+les règles intégrées et personnalisées par nom, origine ou profil. Ce catalogue
+fonctionne hors ligne. Il permet d’importer des fichiers `.yar` ou `.yara` et de
 choisir le profil. Les règles standard vont dans `yara/custom.yar` sous le
 répertoire d’état. Les règles réservées au profil approfondi vont dans
 `yara/custom-deep.yar`. Depuis la CLI, utiliser `vigil antivirus yara list`,
