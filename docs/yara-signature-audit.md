@@ -49,8 +49,8 @@ individuel de chacun de leurs fichiers.
 
 | Dépôt | Révision | Licence amont | Fichiers amont | Décision |
 |---|---|---|---:|---|
-| JPCERTCC/jpcert-yara | `7837438e7bcb100bcc7f9d2be09152b19d967c0c` | BSD-3-Clause | 86 | MedusaLocker3 en standard. AgentTesla orienté mémoire et MalDocinPDF, orienté recherche d’objets embarqués, écartés. |
-| mandiant/red_team_tool_countermeasures | `3561b71724dbfa3e2bb78106aaa2d7f8b892c43b` | BSD-2-Clause | 173 | GORAT macOS en approfondi. Le candidat LNKSmasher cible un outil à double usage. |
+| JPCERTCC/jpcert-yara | `7837438e7bcb100bcc7f9d2be09152b19d967c0c` | BSD-3-Clause | 86 | 32 nouvelles règles ajoutées. MedusaLocker3 était déjà intégré. |
+| mandiant/red_team_tool_countermeasures | `3561b71724dbfa3e2bb78106aaa2d7f8b892c43b` | BSD-2-Clause | 173 | Aucune règle active. GORAT macOS retiré à la suite de son classement contextuel. |
 | elastic/protections-artifacts | `418cfd9aaa89ffc4b6a55e3d01c384facf4fd548` | Elastic License 2.0 | 1 057 | 31 candidates compilées localement. Entrées hors catalogue officiel. |
 | Neo23x0/signature-base | `a09dc48ba4078e10d725169e860ef6a7fa598d79` | DRL 1.1 | 756 | Redistribution avec ce projet non validée. |
 | Yara-Rules/rules | `0f93570194a80d2f2032869055808b0ddcdfb360` | GNU GPL v2 à la racine | 566 | Compatibilité des droits par fichier non établie. Le candidat PDF relève d’heuristiques génériques. |
@@ -58,7 +58,6 @@ individuel de chacun de leurs fichiers.
 | bartblaze/Yara-rules | `5cc871d82361de8a80d387ec8bbd01fe4258b4a9` | MIT | 110 | 19 règles intégrées. Fichier LNKR écarté pour les branches à faible seuil sur des chaînes JavaScript banales. |
 | advanced-threat-research/Yara-Rules | `1919562a59f190bda60c982424f6a24c542ee3e0` | Apache-2.0 | 125 | 23 règles retenues. Le candidat VBS Mykins reste hors du catalogue pour ses alternatives courtes et son faible seuil. |
 
-Deux des candidats supplémentaires sont retenus, un par fournisseur BSD.
 La règle native EICAR est incluse séparément pour les recettes.
 
 ## Advanced Threat Research
@@ -125,6 +124,26 @@ restent à établir selon le critère de licence du projet. Aucune signature
 Elastic n’est incluse dans le paquet. Les opérateurs autorisés peuvent
 suivre le [parcours d’import local](actions/antivirus.md#import-local-de-règles-tierces).
 
+## JPCERT/CC et Mandiant
+
+L’audit JPCERT/CC propose 36 règles sur 239 déclarations. Les révisions
+Git et les empreintes des fichiers candidats ont été vérifiées. La licence
+BSD-3-Clause d’origine accompagne les signatures. Les fichiers mixtes
+ont été réduits aux déclarations retenues, avec leurs imports et leurs
+mentions. Le manifeste enregistre les empreintes amont et locales.
+
+Sont ajoutées **19 règles standard** et **13 règles supplémentaires en
+approfondi**. Quatre candidates au profil approfondi déclenchaient sur
+des motifs cités dans le rapport d’audit et restent en réserve :
+`BlackTech_AresPYDoor_str`, `Kimsuky_downloader_vbs`, `malware_SysrvBot`
+et `backdoor_SysrvBot_webshell`.
+
+L’audit Mandiant classe 24 des 172 règles uniques comme contextuelles.
+Aucune n’est activée dans les profils antivirus. La règle macOS GORAT,
+auparavant en approfondi, est retirée selon ce classement. Les deux
+profils ne trouvent aucune correspondance YARA sur les deux rapports
+d’audit après ces changements.
+
 ## Recette mesurée
 
 Python 3.12 et yara-python 4.5.4. Compilation stricte, sans inclusions.
@@ -135,11 +154,11 @@ directement avec le moteur YARA, sans les autres heuristiques de Vigil.
 
 | Profil | Règles compilées, EICAR compris | Temps compilation | Cache | Scan des 15 fichiers |
 |---|---:|---:|---:|---:|
-| Standard | 307 | 263,59 ms | 3 072 613 octets | 18,65 ms |
-| Approfondi | 337 | 253,27 ms | 3 243 094 octets | 14,40 ms |
+| Standard | 326 | 251,83 ms | 3 112 683 octets | 14,73 ms |
+| Approfondi | 368 | 236,08 ms | 3 304 533 octets | 12,93 ms |
 
 Aucune correspondance, aucun avertissement et aucun délai d’expiration sur ce
-corpus. Le pic RSS du processus de mesure est de 64 080 Kio après les deux
+corpus. Le pic RSS du processus de mesure est de 64 488 Kio après les deux
 profils. Les durées sont celles d’un seul passage. Les tests positifs
 utilisent EICAR et un marqueur de règle personnalisée inoffensif. Ils
 vérifient le chemin de détection et non le taux de détection sur malware réel.

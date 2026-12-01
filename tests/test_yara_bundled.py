@@ -71,6 +71,17 @@ class BundledYaraTests(unittest.TestCase):
                      if match.rule == "CryLock")
         self.assertEqual(namespace_origin(match.namespace)["collection"], "bart-blaze")
 
+    def test_jpcert_profiles_and_mandiant_contextual_exclusion(self):
+        standard, _ = manager.snapshot("standard")
+        deep, _ = manager.snapshot("deep")
+        std = {rule.identifier for rule in standard}
+        all_names = {rule.identifier for rule in deep}
+        self.assertIn("APT10_ANEL_dll", std)
+        self.assertNotIn("APT10_ANEL_lnk", std)
+        self.assertIn("APT10_ANEL_lnk", all_names)
+        self.assertTrue(all_names.isdisjoint({"APT_Backdoor_MacOS_GORAT_1",
+                                              "BlackTech_AresPYDoor_str", "malware_SysrvBot"}))
+
     def test_rejects_manifest_digest_mismatch(self):
         rows = manager.bundled_manifest()
         rows[0] = {**rows[0], "sha256": "0" * 64}

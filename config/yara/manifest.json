@@ -2,6 +2,227 @@
   "schema_version": 1,
   "rules": [
     {
+      "path": "deep/JPCERTCC/apt10.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "APT10/apt10.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "apt10",
+      "ids": [
+        "APT10_ANEL_lnk"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "82e217c58a0d1d8060079cde0eec1810e5c3781f45e0bb345aa6256cf54f6284",
+      "upstream_sha256": "fbfb4b31ea1f95e413d20ee99ae4c0525f20b1a701586b795d5ca0ac155f92a6",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "deep/JPCERTCC/snakekeylogger.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/snakekeylogger.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "snakekeylogger",
+      "ids": [
+        "malware_SnakeKeylogger"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "cdfe90e3e8faa1abd0242bea14bea1560d21d6b9405ed5f535dd27535c4dde6b",
+      "upstream_sha256": "cdfe90e3e8faa1abd0242bea14bea1560d21d6b9405ed5f535dd27535c4dde6b",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "deep/JPCERTCC/sqroot.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/sqroot.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "sqroot",
+      "ids": [
+        "malware_sqroot_lnk",
+        "malware_sqroot_webphp",
+        "malware_sqroot_snapshot",
+        "malware_sqroot_keylogger",
+        "malware_sqroot_pluginloader"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "dcb1e1126892388bf80622af10d7af40990a28ef8d22ea14c54aa2adde8bfa5e",
+      "upstream_sha256": "b90593ca6a624b58c5ff63cd8d1daf2d6e7c707a407a227a25de53b8a43bfbc1",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.; Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.; Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.; Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.; Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "deep/JPCERTCC/stonemite.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/stonemite.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "stonemite",
+      "ids": [
+        "malware_STONEMITE"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "49227f98d3039d50d96271e437bff59152583017fc48c6580e62e578afda4500",
+      "upstream_sha256": "49227f98d3039d50d96271e437bff59152583017fc48c6580e62e578afda4500",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "deep/JPCERTCC/sysrvbot.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/sysrvbot.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "sysrvbot",
+      "ids": [
+        "backdoor_SysrvBot_tomcat",
+        "backdoor_SysrvBot_downloader"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "20fc5c8b042436abd8ad5d8e5e1f931f01741069ef651085692df62a1076dd83",
+      "upstream_sha256": "f64a7ec6b2fc53720c688248a2340e35d533404b85618ccfeb4ac3042b0f2076",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.; Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "deep/JPCERTCC/vboxuserrat.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/vboxuserrat.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "vboxuserrat",
+      "ids": [
+        "malware_vboxuserRAT"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "999c1813fdb90ea45dc90d0dd22d4b84cfdface81e784b216c0acdd3c6bf685b",
+      "upstream_sha256": "999c1813fdb90ea45dc90d0dd22d4b84cfdface81e784b216c0acdd3c6bf685b",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "deep/JPCERTCC/webrcs.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/webrcs.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "webrcs",
+      "ids": [
+        "malware_webrcs_lnk"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "32c581a1cdfcfb68c12d6777186b1b16ff34b721ce1078ddf16e2366356150b7",
+      "upstream_sha256": "7ad7d9cc0fd90189ce74d3a8fb548c43c754753903066dd8e9e52807ffe13019",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "deep/JPCERTCC/webview2loader.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/webview2loader.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "webview2loader",
+      "ids": [
+        "malware_webview2loader"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "0bc1832f0a5896cf0af22ac85c60e2aee0583ee94b359728b7d1197566f4932d",
+      "upstream_sha256": "0bc1832f0a5896cf0af22ac85c60e2aee0583ee94b359728b7d1197566f4932d",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat ciblé fichier/script ou combinaison de motifs ; validation renforcée de la spécificité et du coût avant activation.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
       "path": "deep/atr/APT_babar_pdb.yar",
       "repository": "advanced-threat-research/Yara-Rules",
       "revision": "1919562a59f190bda60c982424f6a24c542ee3e0",
@@ -377,31 +598,6 @@
       "license_file": "licenses/Bart-Blaze-LICENSE"
     },
     {
-      "path": "deep/mandiant/GORAT.yar",
-      "repository": "mandiant/red_team_tool_countermeasures",
-      "revision": "3561b71724dbfa3e2bb78106aaa2d7f8b892c43b",
-      "source": "rules/REDFLARE (Gorat)/production/yara/APT_Backdoor_MacOS_GORAT_1.yar",
-      "license": "BSD-2-Clause",
-      "author": "FireEye",
-      "category": "backdoor",
-      "family": "GORAT",
-      "review": "Mach-O or fat header with all five strings including the family-specific network markers",
-      "ids": [
-        "APT_Backdoor_MacOS_GORAT_1"
-      ],
-      "profile": "deep",
-      "source_url": "https://github.com/mandiant/red_team_tool_countermeasures",
-      "sha256": "ffd98a5398cb3bdf3eb494a2d56d44794435de07a7d4ae04fa52c3fa4cbc864a",
-      "integrated": "2026-12-01",
-      "validation": "static-review; strict compile; clean fixture smoke test",
-      "modifications": [],
-      "tests": [
-        "strict compilation",
-        "clean fixture smoke test"
-      ],
-      "license_file": "licenses/Mandiant-LICENSE"
-    },
-    {
       "path": "deep/reversinglabs/Bytecode.MSIL.Ransomware.CobraLocker.yar",
       "repository": "reversinglabs/reversinglabs-yara-rules",
       "revision": "e0a0be54aa1e11ccfd6854e4f19e9476f328fd84",
@@ -752,6 +948,32 @@
       "license_file": "licenses/ReversingLabs.txt"
     },
     {
+      "path": "standard/JPCERTCC/IcedID.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/IcedID.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "IcedID",
+      "ids": [
+        "malware_IcedID_loader"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "3352dc3b00ea6a4d1e2db576f01188a8b80a82d59632ed49f9f6a6ddb6f3a1f9",
+      "upstream_sha256": "3352dc3b00ea6a4d1e2db576f01188a8b80a82d59632ed49f9f6a6ddb6f3a1f9",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
       "path": "standard/JPCERTCC/MedusaLocker.yar",
       "repository": "JPCERTCC/jpcert-yara",
       "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
@@ -769,6 +991,259 @@
       "sha256": "6837fd459ec054bca57dae6462f22126a98bed2a18ece89bd275964beda34efd",
       "integrated": "2026-12-01",
       "validation": "static-review; strict compile; clean fixture smoke test",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "standard/JPCERTCC/applejeus.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "Lazarus/applejeus.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "applejeus",
+      "ids": [
+        "AppleJeus_UnionCrypto_code",
+        "AppleJeus_UnionCrypto_loader"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "3e26be517fbed6c9b3d470482199bf1ef67a229d3ef374f5a4249fdfaefd63dc",
+      "upstream_sha256": "3e26be517fbed6c9b3d470482199bf1ef67a229d3ef374f5a4249fdfaefd63dc",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.; Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "standard/JPCERTCC/apt10.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "APT10/apt10.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "apt10",
+      "ids": [
+        "APT10_ANEL_dll",
+        "APT10_ANEL_str"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "b72ca8efb101a949a811bbfbcbae186ea7e39c811546dccc57440c9f6aef53a9",
+      "upstream_sha256": "fbfb4b31ea1f95e413d20ee99ae4c0525f20b1a701586b795d5ca0ac155f92a6",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.; Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "standard/JPCERTCC/apt29.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "APT29/apt29.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "apt29",
+      "ids": [
+        "APT29_wellmess_pe",
+        "APT29_wellmess_elf"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "6cae82c7be59133d5fcfc8dd2ffc9688942dd300bda0c6fd03683623f7267a89",
+      "upstream_sha256": "d70d5172801eb2fe322fc8236bc0a13c9f50636ad2c368c3b9d485d6485695d4",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.; Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "standard/JPCERTCC/blacktech.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "BlackTech/blacktech.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "blacktech",
+      "ids": [
+        "BlackTech_IconDown_pe",
+        "BlackTech_Flagprodownloader_str",
+        "BlackTech_Bifrose_elf",
+        "BlackTech_SpiderRAT_str",
+        "malware_Kivars_Loader",
+        "malware_Kivars"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "f30575502e614c6203796fbf93e264d5cb81cbe437904edd3e7e8fc024e7f53c",
+      "upstream_sha256": "a8fe87114c12a1a4cc0cd15874891d1cef6410516f9fca989821cf81028bc68c",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.; Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.; Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.; Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.; Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.; Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "standard/JPCERTCC/darkcloud.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/darkcloud.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "darkcloud",
+      "ids": [
+        "malware_DarkCloud_Stealer_str"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "911a66efc493c08723224c88d6b751be43b6378571f9e22892da96d5ee73cc9f",
+      "upstream_sha256": "911a66efc493c08723224c88d6b751be43b6378571f9e22892da96d5ee73cc9f",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "standard/JPCERTCC/doplugs.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/doplugs.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "doplugs",
+      "ids": [
+        "malware_DOPLUGSLoader"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "a634877873eea4f1c8e9ed7dcfa8f466c58ed7c466253f528c5a1ab431b36680",
+      "upstream_sha256": "57730847ceca734107356755a804d2ab6cc763d024887253821b946fbc098e3e",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "standard/JPCERTCC/qbot.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/qbot.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "qbot",
+      "ids": [
+        "malware_QakBot"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "0aa94e8c2840154f4be1c26e1a19dd85558886ba292120cacf266c7d8143ef67",
+      "upstream_sha256": "0aa94e8c2840154f4be1c26e1a19dd85558886ba292120cacf266c7d8143ef67",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "standard/JPCERTCC/sqroot.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/sqroot.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "sqroot",
+      "ids": [
+        "malware_sqroot_coreloader",
+        "malware_sqroot_corerat"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "f549788885830520213be587af883051ccf2967004712dd20ed45eb5655991a1",
+      "upstream_sha256": "b90593ca6a624b58c5ff63cd8d1daf2d6e7c707a407a227a25de53b8a43bfbc1",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.; Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/JPCERTCC-LICENSE"
+    },
+    {
+      "path": "standard/JPCERTCC/windealer.yar",
+      "repository": "JPCERTCC/jpcert-yara",
+      "revision": "7837438e7bcb100bcc7f9d2be09152b19d967c0c",
+      "source": "other/windealer.yara",
+      "license": "BSD-3-Clause",
+      "author": "JPCERT/CC Incident Response Group",
+      "category": "malware",
+      "family": "windealer",
+      "ids": [
+        "malware_WinDealer"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/JPCERTCC/jpcert-yara",
+      "sha256": "4720624ca989d206e0b80e7612d5568e2fd34c8cc0e9e918d9714ddd68d07832",
+      "upstream_sha256": "4720624ca989d206e0b80e7612d5568e2fd34c8cc0e9e918d9714ddd68d07832",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "Candidat : contrôle du format et combinaison de motifs propres à la famille ; confirmer chaque alternative et tester le corpus.",
       "modifications": [],
       "tests": [
         "strict compilation",
