@@ -28,17 +28,16 @@ class CatalogueWorker(QThread):
         try:
             self.log('[INFO] Starting YARA catalogue operation')
             if self.import_changes is not None:
-                profiles = change_imports(self.import_changes, self.log)
+                profiles = change_imports(self.import_changes, self.log, disabled=self.disabled)
                 result = 'Custom collections updated'
                 if self.disabled is not None:
-                    profiles = set_disabled_collections(self.disabled, self.log)
                     result = 'Custom and bundled collections updated'
             elif self.disabled is not None:
                 profiles = set_disabled_collections(self.disabled, self.log)
                 result = 'Collection selection updated'
             elif self.custom_path is not None:
                 self.log(f'[INFO] Importing {self.custom_path} into {self.profile}')
-                result = import_rules(self.custom_path, self.profile)
+                result = import_rules(self.custom_path, self.profile, log=self.log)
                 profiles = result["profiles"]
             else:
                 result = purge_legacy(self.log) if self.purge else ""
