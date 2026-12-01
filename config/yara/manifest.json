@@ -134,6 +134,249 @@
       "license_file": "licenses/Advanced-Threat-Research-LICENSE"
     },
     {
+      "path": "deep/bart-blaze/Andromeda.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/crimeware/Andromeda.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "Andromeda",
+      "ids": [
+        "Andromeda"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "f14ad4dc09e905a9bd91cc529f3a541c990395615f633e286be2795003d58e2e",
+      "upstream_sha256": "f14ad4dc09e905a9bd91cc529f3a541c990395615f633e286be2795003d58e2e",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "motifs binaires alternatifs, contrôler chaque branche",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "deep/bart-blaze/BazarBackdoor.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/crimeware/BazarBackdoor.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "BazarBackdoor",
+      "ids": [
+        "BazarBackdoor"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "38f3e5e23b10a50195ea20a78bc0d5270697f47a44398ff28bb071ecb806c40d",
+      "upstream_sha256": "38f3e5e23b10a50195ea20a78bc0d5270697f47a44398ff28bb071ecb806c40d",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "alternatives binaires, vérifier la branche courte",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "deep/bart-blaze/GootLoader_Dotnet.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/crimeware/GootLoader_Dotnet",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "GootLoader_Dotnet",
+      "ids": [
+        "GootLoader_Dotnet"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "ebfdda786294e1c0624cd8921bd9a51f883f79d765a5bf8f388d2d844ee1d4a8",
+      "upstream_sha256": "ebfdda786294e1c0624cd8921bd9a51f883f79d765a5bf8f388d2d844ee1d4a8",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "deux longs motifs MSIL; fichier sans extension à importer explicitement",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "deep/bart-blaze/IcedID.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/crimeware/IcedID.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "IcedID",
+      "ids": [
+        "IcedID_core_loader"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "4b2735ca8a22b664a6837dd75ba989febe2ae268c2c8f5af48c67d1a79ff73e8",
+      "upstream_sha256": "90badcca90ba46146024ffa25a2701d066dc5b076f1fa36dcbafd2e48bf6fcf5",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "motif binaire long, vérifier spécificité",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "deep/bart-blaze/OfflRouter.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/crimeware/OfflRouter.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "OfflRouter",
+      "ids": [
+        "OfflRouter"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "865b3a8139d7fe1a06681bc99307adef72bae73a95d3613a9a70f070a5a74226",
+      "upstream_sha256": "865b3a8139d7fe1a06681bc99307adef72bae73a95d3613a9a70f070a5a74226",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "séquence MSIL de transformation, vérifier code partagé",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "deep/bart-blaze/PurpleFox.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/crimeware/PurpleFox.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "PurpleFox",
+      "ids": [
+        "PurpleFox_a",
+        "PurpleFox_b",
+        "PurpleFox_c"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "0c6f294b86dc9bf3112764e78bf84638d52c032e5389ac42c5195ba4157aca0f",
+      "upstream_sha256": "47781415e6fac8d045b50c45403e3e88ff6666d318791e07488318cee2af676b",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "motifs binaires; vérifier chaque motif; motifs binaires; vérifier chaque motif; motifs binaires; vérifier chaque motif",
+      "modifications": [
+        "Selected declarations only; retained file header and imports",
+        "Required a PE signature for: PurpleFox_c"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "deep/bart-blaze/REvil_Dropper.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/ransomware/REvil_Dropper.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "REvil_Dropper",
+      "ids": [
+        "REvil_Dropper"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "357fb547662da1141c7ed570ab328cc0ab46fe255ca61c7bd4ca88d5a34b21a5",
+      "upstream_sha256": "357fb547662da1141c7ed570ab328cc0ab46fe255ca61c7bd4ca88d5a34b21a5",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "longues séquences binaires alternatives",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "deep/bart-blaze/SystemBC.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/crimeware/SystemBC.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "SystemBC",
+      "ids": [
+        "SystemBC_Socks"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "4298943aaaf5bb21a12ee67d87068f645bf619819f39041726bf814a86776e35",
+      "upstream_sha256": "c0a33bce0a00fe50a71fdb15d5c3883ad4e5544376c1192b6fd5b818dd59f75f",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "motifs binaires longs, tester bibliothèques communes",
+      "modifications": [
+        "Selected declarations only; retained file header and imports"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "deep/bart-blaze/WhiteBlack.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/ransomware/WhiteBlack.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "WhiteBlack",
+      "ids": [
+        "WhiteBlack"
+      ],
+      "profile": "deep",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "56db9d0e49249046aff305b5033d42ef1633107da054573dc942e4b523e38b18",
+      "upstream_sha256": "56db9d0e49249046aff305b5033d42ef1633107da054573dc942e4b523e38b18",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "longues séquences binaires alternatives",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
       "path": "deep/mandiant/GORAT.yar",
       "repository": "mandiant/red_team_tool_countermeasures",
       "revision": "3561b71724dbfa3e2bb78106aaa2d7f8b892c43b",
@@ -956,6 +1199,201 @@
         "clean fixture smoke test"
       ],
       "license_file": "licenses/Advanced-Threat-Research-LICENSE"
+    },
+    {
+      "path": "standard/bart-blaze/AuroraStealer.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/crimeware/AuroraStealer.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "AuroraStealer",
+      "ids": [
+        "AuroraStealer"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "ce9337058f0f4475fe65e736ec812bc5b744b21f8189332029e20592877c0c52",
+      "upstream_sha256": "064d049cd489e122637fcaafc2ddc68a6bba490462ecd8f97259063d904a5532",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "25 symboles Go, combinaison distinctive",
+      "modifications": [
+        "Required a PE signature for: AuroraStealer"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "standard/bart-blaze/AveMaria.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/crimeware/AveMaria.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "AveMaria",
+      "ids": [
+        "AveMaria"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "b449c526f97e26488cf2d7730e4659ce55de3fd6b79d10c5966c07a774343b0e",
+      "upstream_sha256": "a40ff4da860c0710005eed7d60f7210913dec5b16bfde9ae0d245705935b46d1",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "3 marqueurs dont identifiants de famille; tester les combinaisons",
+      "modifications": [
+        "Required a PE signature for: AveMaria"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "standard/bart-blaze/CryLock.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/ransomware/CryLock.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "CryLock",
+      "ids": [
+        "CryLock"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "e0bbbcbf97b7b3d380090d24007868b1b62b7d9b0227e59e70409a5822526248",
+      "upstream_sha256": "d9b5a38e615c170f74763836c32cb3089aab8786d3bbb359205536f3b002a38b",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "2 marqueurs de configuration inhabituels",
+      "modifications": [
+        "Required a PE signature for: CryLock"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "standard/bart-blaze/Ekans.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/ransomware/Ekans.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "Ekans",
+      "ids": [
+        "Ekans"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "42f70379ec11fdf3a9d62988168f9180d211bd6eba6f88c94c0eec07d6a5e65a",
+      "upstream_sha256": "f3dcdc714eb538e969f8ad9003c74fc03a6d5e1ee755fa7d6501d9323fe6e87c",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "3 messages dont erreurs atypiques; tester les combinaisons",
+      "modifications": [
+        "Required a PE signature for: Ekans"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "standard/bart-blaze/KeyBase.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/crimeware/KeyBase.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "KeyBase",
+      "ids": [
+        "KeyBase"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "0f08f0e4f90f0a1b7a017acee8220e2819762b7f8cc875a83f43381520e18123",
+      "upstream_sha256": "0f08f0e4f90f0a1b7a017acee8220e2819762b7f8cc875a83f43381520e18123",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "MZ et groupes de chaînes de keylogger",
+      "modifications": [],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "standard/bart-blaze/Oyster.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/crimeware/Oyster.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "Oyster",
+      "ids": [
+        "Oyster"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "bde717ef51adaf3911fc0dae31c19a775ba3daa7815d467eabfa62b2bd7a92e1",
+      "upstream_sha256": "81764c12c43bbe705548b2b30b0063d176a9900f261f02598cf6018b06ca162b",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "6 messages spécifiques du loader",
+      "modifications": [
+        "Required a PE signature for: Oyster"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
+    },
+    {
+      "path": "standard/bart-blaze/RedLine.yar",
+      "repository": "bartblaze/Yara-rules",
+      "revision": "5cc871d82361de8a80d387ec8bbd01fe4258b4a9",
+      "source": "rules/crimeware/RedLine.yar",
+      "license": "MIT",
+      "author": "@bartblaze",
+      "category": "malware",
+      "family": "RedLine",
+      "ids": [
+        "RedLine_a",
+        "RedLine_b"
+      ],
+      "profile": "standard",
+      "source_url": "https://github.com/bartblaze/Yara-rules",
+      "sha256": "cb8e1fddae68e82feed962407d2e39a8df53ca288961678b2b3e8698f5ec49ea",
+      "upstream_sha256": "06298964ec6e3ca5afd0a966a647e6dc51b03bc68c00d71281e50894f0f3a8c7",
+      "integrated": "2026-12-01",
+      "validation": "audit selection; strict compilation; clean fixture smoke test",
+      "review": "45 marqueurs de stealer; 45 marqueurs de stealer",
+      "modifications": [
+        "Required a PE signature for: RedLine_a, RedLine_b"
+      ],
+      "tests": [
+        "strict compilation",
+        "clean fixture smoke test"
+      ],
+      "license_file": "licenses/Bart-Blaze-LICENSE"
     },
     {
       "path": "standard/reversinglabs/AutoColor.yar",

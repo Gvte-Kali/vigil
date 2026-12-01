@@ -55,7 +55,7 @@ individuel de chacun de leurs fichiers.
 | Neo23x0/signature-base | `a09dc48ba4078e10d725169e860ef6a7fa598d79` | DRL 1.1 | 756 | Redistribution avec ce projet non validée. |
 | Yara-Rules/rules | `0f93570194a80d2f2032869055808b0ddcdfb360` | GNU GPL v2 à la racine | 566 | Compatibilité des droits par fichier non établie. Le candidat PDF relève d’heuristiques génériques. |
 | Volexity/threat-intel | `683296427d8c7f08938ce6c587f618c938cf4c54` | BSD-2-Clause | 27 | Le fichier DISGOMOJI contient des règles pouvant reconnaître un simple chemin de compilation cité dans un document. |
-| bartblaze/Yara-rules | `5cc871d82361de8a80d387ec8bbd01fe4258b4a9` | MIT | 110 | Fichier LNKR écarté pour les branches à faible seuil sur des chaînes JavaScript banales. |
+| bartblaze/Yara-rules | `5cc871d82361de8a80d387ec8bbd01fe4258b4a9` | MIT | 110 | 19 règles intégrées. Fichier LNKR écarté pour les branches à faible seuil sur des chaînes JavaScript banales. |
 | advanced-threat-research/Yara-Rules | `1919562a59f190bda60c982424f6a24c542ee3e0` | Apache-2.0 | 125 | 23 règles retenues. Le candidat VBS Mykins reste hors du catalogue pour ses alternatives courtes et son faible seuil. |
 
 Deux des candidats supplémentaires sont retenus, un par fournisseur BSD.
@@ -79,6 +79,28 @@ une correspondance sans garde de format ni limite de taille. Le catalogue
 contient déjà une règle LockBit de ReversingLabs. Les autres règles hors
 sélection restent écartées.
 
+## Bart Blaze
+
+La révision Git `5cc871d82361de8a80d387ec8bbd01fe4258b4a9` a été confirmée
+sur le dépôt amont. L’inventaire fourni compte 111 fichiers et 144 règles,
+dont 23 candidates. Les empreintes des fichiers candidats ont été comparées
+aux blobs amont. La licence MIT est incluse.
+
+Le catalogue intègre **8 règles standard et 11 supplémentaires en
+approfondi**. Le fichier GootLoader sans extension amont est distribué
+avec l’extension `.yar`. Le fichier IcedID contient seulement la règle
+sélectionnée. Huit règles Windows déclenchaient sur les motifs cités
+dans le rapport d’audit. Une garde PE leur a été ajoutée tout en conservant
+leurs conditions amont. Le manifeste conserve les deux empreintes et le
+détail des adaptations. Cette garde limite la détection aux fichiers PE.
+
+Jupyter et Pulsar restent en réserve pour leurs correspondances textuelles.
+RoyalRoad RTF demande un corpus documentaire élargi. La règle structurelle
+WinRAR ADS reste hors du catalogue antivirus. Le rapport d’audit a été
+rescanné après ces décisions. Les deux profils y produisent zéro
+correspondance. Le test CryLock vérifie les mêmes marqueurs dans du texte
+et dans une fixture PE synthétique inerte.
+
 ## Recette mesurée
 
 Python 3.12 et yara-python 4.5.4. Compilation stricte, sans inclusions.
@@ -89,11 +111,11 @@ directement avec le moteur YARA, sans les autres heuristiques de Vigil.
 
 | Profil | Règles compilées, EICAR compris | Temps compilation | Cache | Scan des 15 fichiers |
 |---|---:|---:|---:|---:|
-| Standard | 299 | 238,79 ms | 3 004 147 octets | 13,90 ms |
-| Approfondi | 318 | 255,98 ms | 3 148 924 octets | 17,72 ms |
+| Standard | 307 | 263,59 ms | 3 072 613 octets | 18,65 ms |
+| Approfondi | 337 | 253,27 ms | 3 243 094 octets | 14,40 ms |
 
 Aucune correspondance, aucun avertissement et aucun délai d’expiration sur ce
-corpus. Le pic RSS du processus de mesure est de 63 680 Kio après les deux
+corpus. Le pic RSS du processus de mesure est de 64 080 Kio après les deux
 profils. Les durées sont celles d’un seul passage. Les tests positifs
 utilisent EICAR et un marqueur de règle personnalisée inoffensif. Ils
 vérifient le chemin de détection et non le taux de détection sur malware réel.

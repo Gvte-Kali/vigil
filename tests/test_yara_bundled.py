@@ -57,6 +57,20 @@ class BundledYaraTests(unittest.TestCase):
         self.assertEqual(len(namespaces), 21)
         self.assertTrue(all(namespace_origin(ns)["collection"] == "atr" for ns in namespaces))
 
+    def test_bart_blaze_crylock_requires_pe_context(self):
+        from vigil.yara_catalogue import namespace_origin
+
+        standard, _ = manager.snapshot("standard")
+        markers = b"///END COMMANDS LIST\x00///END PROCESSES KILL LIST"
+        self.assertFalse(any(match.rule == "CryLock" for match in standard.match(data=markers)))
+        header = bytearray(128)
+        header[:2] = b"MZ"
+        header[60:64] = (64).to_bytes(4, "little")
+        header[64:68] = b"PE\0\0"
+        match = next(match for match in standard.match(data=bytes(header) + markers)
+                     if match.rule == "CryLock")
+        self.assertEqual(namespace_origin(match.namespace)["collection"], "bart-blaze")
+
     def test_rejects_manifest_digest_mismatch(self):
         rows = manager.bundled_manifest()
         rows[0] = {**rows[0], "sha256": "0" * 64}
