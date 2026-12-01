@@ -31,19 +31,21 @@ def namespace_origin(namespace):
 def catalogue_entries():
     """Return one row per local rule, plus any custom inventory diagnostic."""
     if __package__:
-        from .yara_manager import bundled_manifest, custom_identifiers
+        from .yara_manager import bundled_manifest, custom_identifiers, disabled_collections
     else:
-        from yara_manager import bundled_manifest, custom_identifiers
+        from yara_manager import bundled_manifest, custom_identifiers, disabled_collections
 
+    disabled = disabled_collections()
     rows = [dict(identifier=identifier, profile=row["profile"], origin="bundled",
+                 repository=row["repository"], active=row["repository"] not in disabled,
                  category=row["category"], license=row["license"], revision=row["revision"])
             for row in bundled_manifest() for identifier in row["ids"]]
     rows.append(dict(identifier="Vigil_EICAR_Test_File", profile="standard",
-                     origin="bundled", category="test", license="", revision=""))
+                     origin="bundled", category="test", license="", revision="", repository="Gvte-Kali/vigil", active=True))
     try:
         for profile, identifiers in custom_identifiers().items():
             rows.extend(dict(identifier=name, profile=profile, origin="custom",
-                             category="", license="", revision="") for name in identifiers)
+                             category="", license="", revision="", repository="", active=True) for name in identifiers)
     except (OSError, ValueError, ImportError) as error:
         return rows, str(error)
     return rows, ""
