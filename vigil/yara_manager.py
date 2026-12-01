@@ -63,7 +63,9 @@ def _check_store_directory(path):
     if path.exists():
         info = path.stat()
         if not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o022:
-            raise ValueError("YARA state directory is writable by other users")
+            raise ValueError(f"YARA state directory is writable by other users: {path} "
+                             f"(mode {stat.S_IMODE(info.st_mode):04o}, uid {info.st_uid}, gid {info.st_gid}). "
+                             "Remove group/other write permissions from this directory before retrying.")
 
 
 def _check_lock(fd):
