@@ -727,7 +727,31 @@ def build_styles():
     return styles
 
 
-def make_header_footer(config, header_label):
+def _vigil_brand_logo(size):
+    # Render the bundled Vigil mark as vector paths, without a new dependency.
+    from xml.etree import ElementTree
+    from reportlab.graphics.shapes import Drawing, Group
+    from reportlab.graphics.svgpath import SvgPath
+
+    logo_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "..", "..", "data", "icons", "vigil.svg")
+    if os.path.isfile(logo_path):
+        root = ElementTree.parse(logo_path).getroot()
+        logo = Drawing(size, size)
+        group = Group()
+        scale = size / 350
+        group.transform = (scale, 0, 0, -scale, 0, size)
+        for node in root.iter("{http://www.w3.org/2000/svg}path"):
+            css = dict(part.split(":", 1) for part in node.get("style", "").split(";") if ":" in part)
+            group.add(SvgPath(node.get("d"), strokeColor=None,
+                              fillColor=HexColor(css.get("fill", "#000000")),
+                              fillOpacity=float(css.get("opacity", "1"))))
+        logo.add(group)
+        return logo
+    return None
+
+
+def make_header_footer(config, header_label, brand=False):
     """Fabrique le callback de page avec bandeau accent + pied de page."""
     entity_name = config.get("entity_name", "") or "VIGIL"
     establishment = config.get("establishment", "") or ""
@@ -735,6 +759,8 @@ def make_header_footer(config, header_label):
         header_text = f"{entity_name} / {establishment}"
     else:
         header_text = entity_name
+
+    logo = _vigil_brand_logo(10 * mm) if brand else None
 
     def header_footer(canvas_obj, doc):
         canvas_obj.saveState()
@@ -745,6 +771,9 @@ def make_header_footer(config, header_label):
         canvas_obj.setFillColor(white)
 
         canvas_obj.setFont("Helvetica-Bold", 11)
+        if logo is not None:
+            from reportlab.graphics import renderPDF
+            renderPDF.draw(logo, canvas_obj, 7 * mm, height - 11 * mm)
         canvas_obj.drawString(20 * mm, height - 8 * mm, header_text)
 
         canvas_obj.setFont("Helvetica", 9)
@@ -2764,29 +2793,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
     meta = _report_meta("clamav")
     styles = build_styles()
     styles["SectionTitle"].keepWithNext = 1
-    # Render the bundled Vigil mark as vector paths, without a new dependency.
-    from xml.etree import ElementTree
-    from reportlab.graphics.shapes import Drawing, Group
-    from reportlab.graphics.svgpath import SvgPath
-
-    logo_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                             "..", "..", "data", "icons", "vigil.svg")
     story = []
-    if os.path.isfile(logo_path):
-        root = ElementTree.parse(logo_path).getroot()
-        size = 23 * mm
-        logo = Drawing(size, size)
-        group = Group()
-        scale = size / 350
-        group.transform = (scale, 0, 0, -scale, 0, size)
-        for node in root.iter("{http://www.w3.org/2000/svg}path"):
-            css = dict(part.split(":", 1) for part in node.get("style", "").split(";") if ":" in part)
-            group.add(SvgPath(node.get("d"), strokeColor=None,
-                              fillColor=HexColor(css.get("fill", "#000000")),
-                              fillOpacity=float(css.get("opacity", "1"))))
-        logo.add(group)
-        logo.hAlign = "CENTER"
-        story.append(logo)
     cover_title = ParagraphStyle("VigilCoverTitle", parent=styles["ReportTitle"],
                                  alignment=TA_CENTER)
     story.append(Paragraph(tr("Rapport Vigil consolidé", "Consolidated Vigil report"), cover_title))
@@ -3195,7 +3202,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
             summary.get("coverage"), COVERAGE_LABELS["incomplete"]))),
     ]))
     build_signature_page(story, styles, user, meta["title"])
-    header_footer = make_header_footer(config, meta["header"])
+    header_footer = make_header_footer(config, meta["header"], brand=True)
     insert_report_toc(story, styles, toc_position)
     VigilTOCDoc(str(path), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
                       topMargin=22 * mm, bottomMargin=18 * mm, title=meta["doc_title"],
