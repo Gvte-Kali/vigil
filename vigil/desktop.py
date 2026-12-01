@@ -667,6 +667,18 @@ class Workspace(QMainWindow):
             bundled_page = QWidget()
             bundled_layout = QVBoxLayout(bundled_page)
             bundled = self.data_table(2)
+            bundled_header = bundled.horizontalHeader()
+            bundled_header.setStretchLastSection(False)
+            bundled_header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+
+            def resize_bundled_columns():
+                width = bundled.viewport().width()
+                collection_width = width * 3 // 4
+                bundled.setColumnWidth(0, collection_width)
+                bundled.setColumnWidth(1, width - collection_width)
+
+            bundled_header.geometriesChanged.connect(resize_bundled_columns)
+            QTimer.singleShot(0, resize_bundled_columns)
             bundled.setHorizontalHeaderLabels([self.tr_pair("Collection", "Collection"), self.tr_pair("État", "State")])
             bundled.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
             bundled.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
