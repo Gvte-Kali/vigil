@@ -512,7 +512,7 @@ class Workspace(QMainWindow):
                                        "Catalogue de modules", "Module catalogue")
         from .qt_yara_catalogue import CatalogueWorker
         from .yara_catalogue import catalogue_entries
-        from .yara_manager import profile_status, bundled_manifest, disabled_collections
+        from .yara_manager import profile_status, bundled_manifest, disabled_collections, import_inventory
         from PySide6.QtGui import QDesktopServices
         from PySide6.QtCore import QUrl
         from PySide6.QtWidgets import QHeaderView
@@ -625,7 +625,7 @@ class Workspace(QMainWindow):
             table.setEnabled(not busy)
 
 
-        def start_yara(*, custom_path=None, profile="standard", purge=False, disabled=None):
+        def start_yara(*, custom_path=None, profile="standard", purge=False, disabled=None, import_changes=None):
             if self.yara_worker.isRunning():
                 return
             status_label.setText(self.tr_pair("Suppression en cours…", "Removing…") if purge else self.tr_pair("Opération YARA en cours…", "YARA operation in progress…"))
@@ -633,7 +633,7 @@ class Workspace(QMainWindow):
             console.show()
             console.raise_()
             cache_label.setText(self.tr_pair("Bases YARA : opération en cours", "YARA bases: working"))
-            self.yara_worker.start_once(custom_path=custom_path, profile=profile, purge=purge, disabled=disabled)
+            self.yara_worker.start_once(custom_path=custom_path, profile=profile, purge=purge, disabled=disabled, import_changes=import_changes)
             update_buttons()
 
         def finished_yara(result):
@@ -655,27 +655,50 @@ class Workspace(QMainWindow):
         def manage_lists():
             dialog = QDialog(self)
             dialog.setWindowTitle(self.tr_pair("Listes YARA", "YARA lists"))
-            dialog.resize(720, 450)
+            dialog.resize(850, 500)
             layout = QVBoxLayout(dialog)
-            layout.addWidget(QLabel(self.tr_pair("Cochez les collections intégrées à activer.", "Check bundled collections to enable.")))
-            inventory = self.data_table(2)
-            inventory.setHorizontalHeaderLabels([self.tr_pair("Collection", "Collection"), self.tr_pair("Type", "Type")])
-            inventory.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-            inventory.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+            tabs = QTabWidget()
+            layout.addWidget(tabs)
             disabled = disabled_collections()
+            bundled = self.data_table(2)
+            bundled.setHorizontalHeaderLabels([self.tr_pair("Collection", "Collection"), self.tr_pair("Type", "Type")])
             for name in sorted({entry["repository"] for entry in bundled_manifest()}):
-                self.add_table_row(inventory, [name, self.tr_pair("Intégrée", "Bundled")])
-                item = inventory.item(inventory.rowCount()-1, 0)
+                self.add_table_row(bundled, [name, self.tr_pair("Intégrée à Vigil", "Bundled with Vigil")])
+                item = bundled.item(bundled.rowCount()-1, 0)
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 item.setCheckState(Qt.CheckState.Unchecked if name in disabled else Qt.CheckState.Checked)
-            layout.addWidget(inventory)
+            tabs.addTab(bundled, self.tr_pair("Intégrées", "Bundled"))
+            custom_page = QWidget()
+            custom_layout = QVBoxLayout(custom_page)
+            inventory = self.data_table(3)
+            inventory.setHorizontalHeaderLabels([self.tr_pair("Fichier", "File"), self.tr_pair("Profil", "Profile"), self.tr_pair("État", "State")])
+            inventory.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+            inventory.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+            records = import_inventory()
+            pending = {}
+            for record in records:
+                self.add_table_row(inventory, [record["name"], record["profile"], self.tr_pair("Activée", "Enabled") if record["active"] else self.tr_pair("Désactivée", "Disabled")])
+            custom_layout.addWidget(inventory)
+            buttons = QHBoxLayout()
+            custom_layout.addLayout(buttons)
+            def mark(action):
+                for index in inventory.selectionModel().selectedRows():
+                    row = index.row()
+                    pending[row] = action
+                    inventory.item(row, 2).setText({"enable": self.tr_pair("À activer", "Enable pending"), "disable": self.tr_pair("À désactiver", "Disable pending"), "delete": self.tr_pair("À supprimer", "Delete pending")}[action])
+            for action, fr, en in (("enable", "Activer", "Enable"), ("disable", "Désactiver", "Disable"), ("delete", "Supprimer", "Delete")):
+                button = QPushButton(self.tr_pair(fr, en))
+                button.clicked.connect(lambda checked=False, action=action: mark(action))
+                buttons.addWidget(button)
+            tabs.addTab(custom_page, self.tr_pair("Importées", "Imported"))
             apply = QPushButton(self.tr_pair("Appliquer et recompiler", "Apply and rebuild"))
             apply.clicked.connect(dialog.accept)
             layout.addWidget(apply)
             if dialog.exec():
-                values = {inventory.item(i, 0).text() for i in range(inventory.rowCount()) if inventory.item(i, 0).checkState() == Qt.CheckState.Unchecked}
-                if values != disabled:
-                    start_yara(disabled=values)
+                values = {bundled.item(i, 0).text() for i in range(bundled.rowCount()) if bundled.item(i, 0).checkState() == Qt.CheckState.Unchecked}
+                changes = [(records[i]["profile"], records[i]["key"], action) for i, action in pending.items()]
+                if values != disabled or changes:
+                    start_yara(disabled=values if values != disabled else None, import_changes=changes or None)
 
         selected_button = self.button(actions, "Importer des règles", "Import rules", import_yara, primary=True)
         lists_button = self.button(actions, "Listes", "Lists", manage_lists)
