@@ -127,6 +127,32 @@ class BundledYaraTests(unittest.TestCase):
         deep, _ = manager.snapshot("deep")
         self.assertEqual(standard.match(data=b"VIGIL_QA_MARKER_2026"), [])
         self.assertEqual([r.rule for r in deep.match(data=b"VIGIL_QA_MARKER_2026")], ["AnalystMarker"])
-        with self.assertRaises(yara.Error):
+        with self.assertRaisesRegex(ValueError, "already imported"):
             manager.import_rules(source, "deep")
         self.assertEqual(target.read_bytes(), previous)
+
+    def test_collection_batch_and_rollback(self):
+        source = self.root / "batch.yar"
+        source.write_text('rule BatchMarker { strings: $a = "VIGIL_BATCH_MARKER" condition: $a }')
+        manager.import_rules(source, "standard")
+        record = manager.import_inventory()[0]
+        key = record["key"]
+        repository = manager.bundled_manifest()[0]["repository"]
+        manager.change_imports([("standard", key, "disable")], disabled={repository})
+        self.assertFalse(manager.import_inventory()[0]["active"])
+        self.assertEqual(manager.disabled_collections(), {repository})
+        for profile in ("standard", "deep"):
+            rules, _ = manager.snapshot(profile)
+            self.assertNotIn("BatchMarker", {r.identifier for r in rules})
+        original = manager.prepare_profiles
+        with patch.object(manager, "prepare_profiles", side_effect=[RuntimeError("test failure"), {}]):
+            with self.assertRaisesRegex(RuntimeError, "test failure"):
+                manager.change_imports([("standard", key, "delete")], disabled=set())
+        self.assertEqual(manager.disabled_collections(), {repository})
+        self.assertEqual(manager.import_inventory()[0]["key"], key)
+        manager.change_imports([("standard", key, "enable")], disabled=set())
+        for profile in ("standard", "deep"):
+            rules, _ = manager.snapshot(profile)
+            self.assertIn("BatchMarker", {r.identifier for r in rules})
+        manager.change_imports([("standard", key, "delete")])
+        self.assertEqual(manager.import_inventory(), [])
