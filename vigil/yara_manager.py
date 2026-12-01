@@ -56,13 +56,28 @@ def _custom(path=None):
         return ""
 
 
+def _check_store_directory(path):
+    if path.resolve() != path.absolute() or path.resolve().is_relative_to("/investigation"):
+        raise ValueError("Unsafe YARA state directory")
+    if path.exists():
+        info = path.stat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o022:
+            raise ValueError("YARA state directory is writable by other users")
+
+
+def _check_lock(fd):
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o077:
+        raise ValueError("Unsafe YARA lock")
+
+
 def imported_sources(profile, include_disabled=False):
     """Individual imports, stored independently of the legacy aggregate."""
     folder = CUSTOM.parent / "imports" / profile
     if not folder.exists():
         return {}
-    if folder.resolve() != folder.absolute():
-        raise ValueError("Unsafe YARA imports directory")
+    _check_store_directory(CUSTOM.parent)
+    _check_store_directory(folder)
     return {p.name: _read(p) for p in sorted(folder.glob("*.yar"))
             if include_disabled or not p.with_suffix(".disabled").exists()}
 
@@ -92,12 +107,12 @@ def import_inventory():
 def change_imports(changes, log=print, disabled=None):
     """Apply a batch of custom import changes, restoring files on failure."""
     CUSTOM.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
+    _check_store_directory(CUSTOM.parent)
     if CUSTOM.parent.resolve() != CUSTOM.parent.absolute() or CUSTOM.parent.resolve().is_relative_to("/investigation"):
         raise ValueError("Unsafe YARA state directory")
     lock_fd = os.open(CUSTOM.parent / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     with os.fdopen(lock_fd, "rb") as lock:
-        if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
-            raise ValueError("Unsafe YARA lock")
+        _check_lock(lock.fileno())
         fcntl.flock(lock, fcntl.LOCK_EX)
         known = {(r["profile"], r["key"]): r for r in import_inventory()}
         if any((p, k) not in known or action not in {"enable", "disable", "delete"}
@@ -165,7 +180,10 @@ def change_imports(changes, log=print, disabled=None):
 def active_custom(profile):
     legacy = legacy_path(profile)
     source = "" if legacy.with_suffix(".disabled").exists() else _custom(legacy)
-    return "\n".join([source, *imported_sources(profile).values()])
+    combined = "\n".join([source, *imported_sources(profile).values()])
+    if len(combined.encode("utf-8")) > MAX_BYTES:
+        raise ValueError("Combined custom rules exceed size limit")
+    return combined
 
 
 def custom_identifiers():
@@ -478,8 +496,7 @@ def import_rules(path, profile="standard", log=print):
         raise ValueError("Unsafe YARA rule store")
     lock_fd = os.open(CUSTOM.parent / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     with os.fdopen(lock_fd, "rb") as lock:
-        if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
-            raise ValueError("Unsafe YARA lock")
+        _check_lock(lock.fileno())
         fcntl.flock(lock, fcntl.LOCK_EX)
         if target.exists():
             raise ValueError("This YARA source is already imported")
