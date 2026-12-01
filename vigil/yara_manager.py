@@ -291,18 +291,30 @@ def _cached_compile(yara, sources, fingerprint, profile, force=False):
 
 def prepare_profiles(log=print, force=False):
     """Warm both profiles once after a catalogue operation."""
+    import yara
+    log(f"[INFO] YARA {yara.__version__} — force rebuild: {force}")
     result = {}
     for profile in ("standard", "deep"):
-        log(f"{profile}: preparing YARA cache")
+        log(f"[INFO] {profile}: validating source integrity and loading active rules")
         start = time.monotonic()
-        compiled, fingerprint = snapshot(profile, force=force)
+        sources, fingerprint = _source_snapshot(profile)
+        log(f"[INFO] {profile}: {len(sources)} namespaces, {sum(len(s.encode()) for s in sources.values())} source bytes")
+        log(f"[INFO] {profile}: SHA-256 {fingerprint}")
+        log(f"[INFO] {profile}: compiling / loading cache")
+        compiled = _cached_compile(yara, sources, fingerprint, profile, force=force)
         try:
             count = sum(1 for _ in compiled)
         except TypeError:
             count = None
         result[profile] = {"sha256": fingerprint, "rules": count,
                            "seconds": round(time.monotonic() - start, 2)}
-        log(f"{profile}: {result[profile]}")
+        log(f"[OK] {profile}: {count} compiled rules in {result[profile]['seconds']} s")
+    states = profile_status()
+    for profile, state in states.items():
+        log(f"[INFO] {profile}: cache verification: {state['state']}, {state['bytes']} bytes")
+        if state["state"] != "ready":
+            raise ValueError(f"{profile}: compiled cache not verified ({state['state']})")
+    log("[OK] Both profile caches verified")
     return result
 
 
