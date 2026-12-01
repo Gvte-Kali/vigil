@@ -1,9 +1,10 @@
 import traceback
+from datetime import datetime
 
 from PySide6.QtCore import QThread, Signal
 
 from .yara_catalogue import purge_legacy
-from .yara_manager import import_rules, prepare_profiles
+from .yara_manager import import_rules, prepare_profiles, set_disabled_collections
 
 
 class CatalogueWorker(QThread):
@@ -11,25 +12,36 @@ class CatalogueWorker(QThread):
     log_text = Signal(str)
     cache_text = Signal(str)
 
-    def start_once(self, *, custom_path=None, profile="standard", purge=False):
+    def start_once(self, *, custom_path=None, profile="standard", purge=False, disabled=None):
         if not self.isRunning():
             self.custom_path = custom_path
             self.profile = profile
             self.purge = purge
+            self.disabled = disabled
             self.start()
+
+    def log(self, message):
+        self.log_text.emit(f"{datetime.now():%H:%M:%S} {message}")
 
     def run(self):
         try:
-            if self.custom_path is not None:
+            self.log('[INFO] Starting YARA catalogue operation')
+            if self.disabled is not None:
+                profiles = set_disabled_collections(self.disabled, self.log)
+                result = 'Collection selection updated'
+            elif self.custom_path is not None:
+                self.log(f'[INFO] Importing {self.custom_path} into {self.profile}')
                 result = import_rules(self.custom_path, self.profile)
                 profiles = result["profiles"]
             else:
-                result = purge_legacy(self.log_text.emit) if self.purge else ""
-                profiles = prepare_profiles(self.log_text.emit, force=True)
+                result = purge_legacy(self.log) if self.purge else ""
+                profiles = prepare_profiles(self.log, force=True)
             self.cache_text.emit("\n".join(f"{key}: {value['rules']} rules / {value['seconds']} s"
                                            for key, value in profiles.items()))
+            self.log('[OK] Catalogue operation completed')
             self.finished_text.emit(str(result))
         except Exception as error:
             self.cache_text.emit("Cache status unknown — see logs")
-            self.log_text.emit(traceback.format_exc())
+            self.log(f'[ERROR] {error}')
+            self.log(traceback.format_exc())
             self.finished_text.emit(f"ERROR: {error}")
