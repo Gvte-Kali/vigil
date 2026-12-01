@@ -105,9 +105,13 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
                         r"^(?:LibClamAV )?(?:ERROR|WARNING)\b|\b(?:skipped|ignored|limit exceeded|encrypted)\b| ERROR$",
                         line, re.I)):
                     issues.append(line)
-        threat_paths.update(signals["threat"])
-        non_threat = (signals["encrypted"] | signals["test"] | signals["tool"]) - signals["threat"]
-        threats += max(len(signals["threat"]), (infected_count or 0) - len(non_threat))
+        # Every non-encryption ClamAV detection is actionable, including
+        # test signatures and potentially unsafe tools. Keep their descriptive
+        # categories separate, but do not downgrade the global verdict.
+        actionable = signals["threat"] | signals["test"] | signals["tool"]
+        threat_paths.update(actionable)
+        encrypted_only = signals["encrypted"] - actionable
+        threats += max(len(actionable), (infected_count or 0) - len(encrypted_only))
         encrypted_alerts += len(signals["encrypted"])
         test_alerts += len(signals["test"])
         tool_alerts += len(signals["tool"])
