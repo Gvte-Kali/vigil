@@ -97,14 +97,60 @@ def disabled_collections():
     return set(values)
 
 
-def _sources(official, custom, profile):
+def set_disabled_collections(values, log=print):
+    """Validate both profiles before publishing a local exclusion change."""
+    allowed = {entry["repository"] for entry in bundled_manifest()}
+    values = set(values)
+    if not values <= allowed:
+        raise ValueError("Unknown YARA collection")
+    CUSTOM.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
+    if CUSTOM.parent.resolve() != CUSTOM.parent.absolute() or CUSTOM.parent.resolve().is_relative_to("/investigation"):
+        raise ValueError("Unsafe YARA state directory")
+    target = CUSTOM.parent / "disabled-collections.json"
+    lock_fd = os.open(CUSTOM.parent / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(lock_fd, "rb") as lock:
+        if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+            raise ValueError("Unsafe YARA lock")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        previous = disabled_collections()
+        import yara
+        official = _read(OFFICIAL)
+        standard = _custom()
+        deep = standard + "\n" + _custom(CUSTOM.with_name("custom-deep.yar"))
+        for profile, custom in (("standard", standard), ("deep", deep)):
+            log(f"[INFO] Validating proposed {profile} collection selection")
+            yara.compile(sources=_deduplicate(_sources(official, custom, profile, disabled=values)),
+                         includes=False, externals=DEFAULT_EXTERNALS, error_on_warning=True)
+        def publish(selection):
+            fd, name = tempfile.mkstemp(dir=CUSTOM.parent, prefix=".collections-")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    json.dump(sorted(selection), stream)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(name, target)
+            finally:
+                if os.path.exists(name):
+                    os.unlink(name)
+        publish(values)
+        try:
+            log(f"[INFO] Disabled collections: {', '.join(sorted(values)) or 'none'}")
+            return prepare_profiles(log, force=True)
+        except Exception:
+            publish(previous)
+            log("[ERROR] Previous collection selection restored; rebuilding previous caches")
+            prepare_profiles(log, force=True)
+            raise
+
+
+def _sources(official, custom, profile, disabled=None):
     result = {"vigil": official}
     if custom.strip():
         result["custom"] = custom
     base = OFFICIAL.parent
     seen = set()
     identifiers = set()
-    disabled = disabled_collections()
+    disabled = disabled_collections() if disabled is None else disabled
     for entry in bundled_manifest(official):
         relative = Path(entry["path"])
         if (relative.is_absolute() or len(relative.parts) < 2 or ".." in relative.parts
