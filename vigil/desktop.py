@@ -512,7 +512,7 @@ class Workspace(QMainWindow):
                                        "Catalogue de modules", "Module catalogue")
         from .qt_yara_catalogue import CatalogueWorker
         from .yara_catalogue import catalogue_entries
-        from .yara_manager import profile_status, bundled_manifest, disabled_collections, import_inventory
+        from .yara_manager import profile_status, bundled_manifest, disabled_collections, import_inventory, removed_collections
         from PySide6.QtGui import QDesktopServices
         from PySide6.QtCore import QUrl
         from PySide6.QtWidgets import QHeaderView, QComboBox, QTabWidget, QMessageBox
@@ -584,7 +584,7 @@ class Workspace(QMainWindow):
                 for entry in rows:
                     origin = (self.tr_pair("Importée", "Imported") if entry["origin"] == "custom"
                               else self.tr_pair("Intégrée à Vigil", "Bundled with Vigil"))
-                    self.add_table_row(table, [entry["identifier"], entry["profile"], entry["repository"] or "Local", origin,
+                    self.add_table_row(table, [entry["identifier"], self.tr_pair("Approfondi", "Deep") if entry["profile"] == "deep" else "Standard", entry["repository"] or entry.get("filename") or "Local", origin,
                         entry["category"] or "—", self.tr_pair("Activée", "Enabled") if entry["active"] else self.tr_pair("Désactivée", "Disabled"), entry["license"] or "—", entry["revision"][:12] or "—"])
                     row = table.rowCount() - 1
                     table.item(row, 0).setToolTip(entry["identifier"])
@@ -631,7 +631,7 @@ class Workspace(QMainWindow):
             table.setEnabled(not busy)
 
 
-        def start_yara(*, custom_path=None, profile="standard", purge=False, disabled=None, import_changes=None):
+        def start_yara(*, custom_path=None, profile="standard", purge=False, disabled=None, import_changes=None, removed=None):
             if self.yara_worker.isRunning():
                 return
             status_label.setText(self.tr_pair("Suppression en cours…", "Removing…") if purge else self.tr_pair("Opération YARA en cours…", "YARA operation in progress…"))
@@ -639,7 +639,7 @@ class Workspace(QMainWindow):
             console.show()
             console.raise_()
             cache_label.setText(self.tr_pair("Bases YARA : opération en cours", "YARA bases: working"))
-            self.yara_worker.start_once(custom_path=custom_path, profile=profile, purge=purge, disabled=disabled, import_changes=import_changes)
+            self.yara_worker.start_once(custom_path=custom_path, profile=profile, purge=purge, disabled=disabled, import_changes=import_changes, removed=removed)
             update_buttons()
 
         def finished_yara(result):
@@ -666,14 +666,41 @@ class Workspace(QMainWindow):
             tabs = QTabWidget()
             layout.addWidget(tabs)
             disabled = disabled_collections()
+            removed = removed_collections()
+            bundled_page = QWidget()
+            bundled_layout = QVBoxLayout(bundled_page)
             bundled = self.data_table(2)
-            bundled.setHorizontalHeaderLabels([self.tr_pair("Collection", "Collection"), self.tr_pair("Type", "Type")])
+            bundled.setHorizontalHeaderLabels([self.tr_pair("Collection", "Collection"), self.tr_pair("État", "State")])
+            bundled.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+            bundled.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+            states = {}
+            state_labels = {"enabled": self.tr_pair("Activée", "Enabled"),
+                            "disabled": self.tr_pair("Désactivée", "Disabled"),
+                            "removed": self.tr_pair("Supprimée", "Removed")}
             for name in sorted({entry["repository"] for entry in bundled_manifest()}):
-                self.add_table_row(bundled, [name, self.tr_pair("Intégrée à Vigil", "Bundled with Vigil")])
-                item = bundled.item(bundled.rowCount()-1, 0)
-                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                item.setCheckState(Qt.CheckState.Unchecked if name in disabled else Qt.CheckState.Checked)
-            tabs.addTab(bundled, self.tr_pair("Intégrées", "Bundled"))
+                state = "removed" if name in removed else "disabled" if name in disabled else "enabled"
+                states[name] = state
+                self.add_table_row(bundled, [name, state_labels[state]])
+            bundled_layout.addWidget(bundled)
+            bundled_buttons = QHBoxLayout()
+            bundled_layout.addLayout(bundled_buttons)
+            def mark_bundled(state):
+                for index in bundled.selectionModel().selectedRows():
+                    row = index.row()
+                    name = bundled.item(row, 0).text()
+                    if states[name] == "removed" and state != "restore":
+                        continue
+                    if state == "restore" and states[name] != "removed":
+                        continue
+                    states[name] = "disabled" if state == "restore" else state
+                    bundled.item(row, 1).setText(state_labels[states[name]])
+            for state, fr, en in (("enabled", "Activer", "Enable"), ("disabled", "Désactiver", "Disable"),
+                                  ("removed", "Supprimer", "Remove"), ("restore", "Restaurer", "Restore")):
+                button = QPushButton(self.tr_pair(fr, en))
+                button.clicked.connect(lambda checked=False, state=state: mark_bundled(state))
+                bundled_buttons.addWidget(button)
+            bundled_layout.addWidget(QLabel(self.tr_pair("Une collection restaurée reste désactivée jusqu’à son activation.", "Restored collections remain disabled until enabled.")))
+            tabs.addTab(bundled_page, self.tr_pair("Intégrées", "Bundled"))
             custom_page = QWidget()
             custom_layout = QVBoxLayout(custom_page)
             inventory = self.data_table(3)
@@ -701,20 +728,21 @@ class Workspace(QMainWindow):
             apply.clicked.connect(dialog.accept)
             layout.addWidget(apply)
             if dialog.exec():
-                values = {bundled.item(i, 0).text() for i in range(bundled.rowCount()) if bundled.item(i, 0).checkState() == Qt.CheckState.Unchecked}
+                values = {name for name, state in states.items() if state == "disabled"}
+                removed_values = {name for name, state in states.items() if state == "removed"}
                 changes = [(records[i]["profile"], records[i]["key"], action) for i, action in pending.items()]
                 if any(action == "delete" for _, _, action in changes):
                     if QMessageBox.question(self, "YARA", self.tr_pair("Supprimer définitivement les imports sélectionnés ?", "Permanently delete selected imports?")) != QMessageBox.StandardButton.Yes:
                         return
-                if values != disabled or changes:
-                    start_yara(disabled=values if values != disabled else None, import_changes=changes or None)
+                if values != disabled or changes or removed_values != removed:
+                    start_yara(disabled=values if values != disabled else None, import_changes=changes or None, removed=removed_values if removed_values != removed else None)
 
         selected_button = self.button(actions, "Importer des règles", "Import rules", import_yara, primary=True)
         lists_button = self.button(actions, "Listes", "Lists", manage_lists)
         self.button(actions, "Console", "Console", console.show)
         yara_search = QLineEdit()
         yara_search.setObjectName("yara-search")
-        self.bind(yara_search.setPlaceholderText, "Rechercher une règle", "Find a rule")
+        self.bind(yara_search.setPlaceholderText, "Rechercher une règle, un dépôt ou une catégorie…", "Find a rule, repository or category…")
         yara_search.textChanged.connect(filter_yara)
         yara_search.setClearButtonEnabled(True)
         yara_page.addWidget(yara_search)
