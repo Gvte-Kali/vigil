@@ -173,3 +173,18 @@ class BundledYaraTests(unittest.TestCase):
         alias.symlink_to(directory, target_is_directory=True)
         with self.assertRaisesRegex(ValueError, "Unsafe YARA state directory"):
             manager._check_store_directory(alias)
+
+    def test_interrupted_transaction_recovers_on_scan(self):
+        source = self.root / "recovery.yar"
+        source.write_text('rule RecoveryMarker { condition: true }')
+        result = manager.import_rules(source, "standard")
+        target = Path(result["custom_path"])
+        original = target.read_bytes()
+        manager._begin_transaction([target, target.with_suffix(".disabled")])
+        target.unlink()
+        target.with_suffix(".disabled").touch()
+        rules, _ = manager.snapshot("standard")
+        self.assertIn("RecoveryMarker", {r.identifier for r in rules})
+        self.assertEqual(target.read_bytes(), original)
+        self.assertFalse(target.with_suffix(".disabled").exists())
+        self.assertFalse((manager.CUSTOM.parent / ".pending-transaction.json").exists())
