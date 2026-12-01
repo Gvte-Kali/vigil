@@ -86,6 +86,17 @@ def bundled_manifest(official=None):
     return manifest["rules"]
 
 
+def disabled_collections():
+    """Persistent local exclusions; bundled source files remain immutable."""
+    try:
+        values = json.loads(_read(CUSTOM.parent / "disabled-collections.json"))
+    except FileNotFoundError:
+        return set()
+    if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+        raise ValueError("Invalid disabled YARA collections")
+    return set(values)
+
+
 def _sources(official, custom, profile):
     result = {"vigil": official}
     if custom.strip():
@@ -93,6 +104,7 @@ def _sources(official, custom, profile):
     base = OFFICIAL.parent
     seen = set()
     identifiers = set()
+    disabled = disabled_collections()
     for entry in bundled_manifest(official):
         relative = Path(entry["path"])
         if (relative.is_absolute() or len(relative.parts) < 2 or ".." in relative.parts
@@ -111,6 +123,8 @@ def _sources(official, custom, profile):
         digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
         if digest != entry["sha256"]:
             raise ValueError(f"Bundled YARA checksum mismatch: {relative}")
+        if entry["repository"] in disabled:
+            continue
         if profile == "deep" or relative.parts[0] == "standard":
             provider = entry["repository"].split("/")[0].lower()
             provider = {"jpcertcc": "jpcert", "advanced-threat-research": "atr",
