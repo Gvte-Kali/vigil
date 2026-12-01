@@ -30,6 +30,9 @@ class CatalogueWorker(QThread):
             if self.import_changes is not None:
                 profiles = change_imports(self.import_changes, self.log)
                 result = 'Custom collections updated'
+                if self.disabled is not None:
+                    profiles = set_disabled_collections(self.disabled, self.log)
+                    result = 'Custom and bundled collections updated'
             elif self.disabled is not None:
                 profiles = set_disabled_collections(self.disabled, self.log)
                 result = 'Collection selection updated'
