@@ -188,3 +188,32 @@ class BundledYaraTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), original)
         self.assertFalse(target.with_suffix(".disabled").exists())
         self.assertFalse((manager.CUSTOM.parent / ".pending-transaction.json").exists())
+
+    def test_logical_removal_and_restoration(self):
+        entry = manager.bundled_manifest()[0]
+        repository = entry["repository"]
+        manager.change_imports([], removed={repository})
+        rows, diagnostic = catalogue_entries()
+        self.assertEqual(diagnostic, "")
+        self.assertFalse(any(row.get("repository") == repository for row in rows))
+        rules, _ = manager.snapshot("deep")
+        self.assertTrue(set(entry["ids"]).isdisjoint(r.identifier for r in rules))
+        manager.change_imports([], removed=set(), disabled={repository})
+        rows, diagnostic = catalogue_entries()
+        self.assertEqual(diagnostic, "")
+        restored = [row for row in rows if row.get("repository") == repository]
+        self.assertTrue(restored)
+        self.assertTrue(all(not row["active"] for row in restored))
+        manager.change_imports([], disabled=set())
+
+    def test_disabled_custom_remains_in_catalogue(self):
+        source = self.root / "visible.yar"
+        source.write_text('rule VisibleMarker { condition: true }')
+        manager.import_rules(source, "standard")
+        record = manager.import_inventory()[0]
+        manager.change_imports([("standard", record["key"], "disable")])
+        rows, diagnostic = catalogue_entries()
+        self.assertEqual(diagnostic, "")
+        row = next(row for row in rows if row["identifier"] == "VisibleMarker")
+        self.assertFalse(row["active"])
+        self.assertEqual(row["filename"], "visible.yar")
