@@ -512,7 +512,10 @@ class Workspace(QMainWindow):
                                        "Catalogue de modules", "Module catalogue")
         from .qt_yara_catalogue import CatalogueWorker
         from .yara_catalogue import catalogue_entries
-        from .yara_manager import profile_status
+        from .yara_manager import profile_status, bundled_manifest, disabled_collections
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        from PySide6.QtWidgets import QHeaderView
         yara_page = self.workspace_tab(self.configuration_tabs, self.configuration_pages,
                                        "Catalogue YARA", "YARA catalogue")
         notice = QLabel()
@@ -523,16 +526,17 @@ class Workspace(QMainWindow):
         yara_page.addWidget(notice)
         actions = QHBoxLayout()
         yara_page.addLayout(actions)
-        table = self.data_table(6)
+        table = self.data_table(8)
         table.setObjectName("yara-inventory")
         table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setAlternatingRowColors(True)
-        for column, width in enumerate((210, 170, 140, 110, 110)):
+        for column, width in enumerate((340, 100, 230, 120, 110, 100, 100, 110)):
             table.setColumnWidth(column, width)
         self.bind(lambda _: table.setHorizontalHeaderLabels([
             self.tr_pair("Règle", "Rule"), self.tr_pair("Profil", "Profile"),
-            self.tr_pair("Origine", "Origin"), self.tr_pair("Catégorie", "Category"),
+            self.tr_pair("Origine", "Origin"), self.tr_pair("Type", "Type"), self.tr_pair("Catégorie", "Category"),
+            self.tr_pair("État", "State"),
             self.tr_pair("Licence", "License"), self.tr_pair("Révision", "Revision")
         ]), "", "")
         self.yara_worker = CatalogueWorker(self)
@@ -583,8 +587,14 @@ class Workspace(QMainWindow):
                 for entry in rows:
                     origin = (self.tr_pair("Personnalisée", "Custom") if entry["origin"] == "custom"
                               else self.tr_pair("Intégrée", "Bundled"))
-                    self.add_table_row(table, [entry["identifier"], entry["profile"], origin,
-                        entry["category"] or "—", entry["license"] or "—", entry["revision"][:12] or "—"])
+                    self.add_table_row(table, [entry["identifier"], entry["profile"], entry["repository"] or "Local", origin,
+                        entry["category"] or "—", self.tr_pair("Activée", "Enabled") if entry["active"] else self.tr_pair("Désactivée", "Disabled"), entry["license"] or "—", entry["revision"][:12] or "—"])
+                    row = table.rowCount() - 1
+                    table.item(row, 0).setToolTip(entry["identifier"])
+                    table.item(row, 7).setToolTip(entry["revision"])
+                    if entry["repository"]:
+                        table.item(row, 2).setData(Qt.ItemDataRole.UserRole, "https://github.com/" + entry["repository"])
+                        table.item(row, 2).setToolTip("https://github.com/" + entry["repository"])
                 if diagnostic:
                     status_label.setText(diagnostic)
                     details.appendPlainText(diagnostic)
@@ -601,20 +611,21 @@ class Workspace(QMainWindow):
             update_buttons()
 
         def filter_yara(*_):
-            query = yara_search.text().strip().casefold()
+            query = yara_search.text().strip().casefold().split()
             for row in range(table.rowCount()):
-                table.setRowHidden(row, not any(query in table.item(row, column).text().casefold()
-                                                for column in range(table.columnCount())))
+                table.setRowHidden(row, not all(any(word in table.item(row, column).text().casefold()
+                                                for column in range(table.columnCount())) for word in query))
 
         def update_buttons(*_):
             busy = self.yara_worker.isRunning()
             selected_button.setEnabled(not busy)
+            lists_button.setEnabled(not busy)
             rebuild_button.setEnabled(not busy)
             purge_button.setEnabled(not busy)
             table.setEnabled(not busy)
 
 
-        def start_yara(*, custom_path=None, profile="standard", purge=False):
+        def start_yara(*, custom_path=None, profile="standard", purge=False, disabled=None):
             if self.yara_worker.isRunning():
                 return
             status_label.setText(self.tr_pair("Suppression en cours…", "Removing…") if purge else self.tr_pair("Opération YARA en cours…", "YARA operation in progress…"))
@@ -622,7 +633,7 @@ class Workspace(QMainWindow):
             console.show()
             console.raise_()
             cache_label.setText(self.tr_pair("Bases YARA : opération en cours", "YARA bases: working"))
-            self.yara_worker.start_once(custom_path=custom_path, profile=profile, purge=purge)
+            self.yara_worker.start_once(custom_path=custom_path, profile=profile, purge=purge, disabled=disabled)
             update_buttons()
 
         def finished_yara(result):
@@ -641,13 +652,41 @@ class Workspace(QMainWindow):
                 if accepted:
                     start_yara(custom_path=path, profile="standard" if choice == names[0] else "deep")
 
+        def manage_lists():
+            dialog = QDialog(self)
+            dialog.setWindowTitle(self.tr_pair("Listes YARA", "YARA lists"))
+            dialog.resize(720, 450)
+            layout = QVBoxLayout(dialog)
+            layout.addWidget(QLabel(self.tr_pair("Cochez les collections intégrées à activer.", "Check bundled collections to enable.")))
+            inventory = self.data_table(2)
+            inventory.setHorizontalHeaderLabels([self.tr_pair("Collection", "Collection"), self.tr_pair("Type", "Type")])
+            inventory.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+            inventory.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+            disabled = disabled_collections()
+            for name in sorted({entry["repository"] for entry in bundled_manifest()}):
+                self.add_table_row(inventory, [name, self.tr_pair("Intégrée", "Bundled")])
+                item = inventory.item(inventory.rowCount()-1, 0)
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(Qt.CheckState.Unchecked if name in disabled else Qt.CheckState.Checked)
+            layout.addWidget(inventory)
+            apply = QPushButton(self.tr_pair("Appliquer et recompiler", "Apply and rebuild"))
+            apply.clicked.connect(dialog.accept)
+            layout.addWidget(apply)
+            if dialog.exec():
+                values = {inventory.item(i, 0).text() for i in range(inventory.rowCount()) if inventory.item(i, 0).checkState() == Qt.CheckState.Unchecked}
+                if values != disabled:
+                    start_yara(disabled=values)
+
         selected_button = self.button(actions, "Importer des règles", "Import rules", import_yara, primary=True)
+        lists_button = self.button(actions, "Listes", "Lists", manage_lists)
         self.button(actions, "Console", "Console", console.show)
         yara_search = QLineEdit()
         yara_search.setObjectName("yara-search")
         self.bind(yara_search.setPlaceholderText, "Rechercher une règle", "Find a rule")
         yara_search.textChanged.connect(filter_yara)
-        actions.addWidget(yara_search, 1)
+        yara_search.setClearButtonEnabled(True)
+        yara_search.addAction(self.action_icon("search", ACCENT), QLineEdit.ActionPosition.LeadingPosition)
+        yara_page.addWidget(yara_search)
         yara_page.addWidget(status_label)
         yara_page.addWidget(cache_label)
         cache_actions = QHBoxLayout()
@@ -657,6 +696,14 @@ class Workspace(QMainWindow):
         purge_button = self.button(cache_actions, "Purger les anciennes collections", "Purge retired collections",
                                    lambda: start_yara(purge=True))
         cache_actions.addStretch(1)
+        table.horizontalHeader().setStretchLastSection(False)
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        def open_repository(row, column):
+            if column == 2:
+                url = table.item(row, column).data(Qt.ItemDataRole.UserRole)
+                if url and url.startswith("https://github.com/"):
+                    QDesktopServices.openUrl(QUrl(url))
+        table.cellDoubleClicked.connect(open_repository)
         yara_page.addWidget(table, 1)
         self.yara_worker.cache_text.connect(cache_label.setText)
         table.itemSelectionChanged.connect(update_buttons)
