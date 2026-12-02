@@ -99,6 +99,15 @@ def check(operation, target, directory):
     identity = mount_identity(target)
     key = hashlib.sha256(os.fsencode(target)).hexdigest()
     path = directory / f"integrity-{key}.json"
+    if operation == "status":
+        try:
+            reference = json.loads(path.read_text(encoding="ascii"))
+        except FileNotFoundError:
+            reference = None
+        valid = bool(reference and reference.get("version") == 1 and reference.get("identity") == identity)
+        print(json.dumps({"target": target, "status": "recorded" if valid else "stale" if reference else "not_recorded",
+                          "reference": reference if valid else None}, ensure_ascii=True))
+        return 0
     if operation == "verify":
         try:
             reference = json.loads(path.read_text(encoding="ascii"))
@@ -167,7 +176,7 @@ def check(operation, target, directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("record", "verify"))
+    parser.add_argument("operation", choices=("record", "verify", "status"))
     parser.add_argument("target")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()

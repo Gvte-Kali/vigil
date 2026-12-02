@@ -156,6 +156,8 @@ app.add_typer(modules, name="modules")
 app.add_typer(cases, name="cases")
 app.add_typer(evidence, name="evidence")
 app.add_typer(devices, name="devices")
+integrity_app = command_group("Manage file-tree integrity references.")
+devices.add_typer(integrity_app, name="integrity")
 DatabaseOption = Annotated[Optional[Path], typer.Option("--db", help="Alternative case database path.")]
 
 
@@ -258,6 +260,33 @@ def mount_device(device: Optional[str] = typer.Option(None, help="Block device t
         emit(result, "devices.mount")
         if not result["success"]:
             raise typer.Exit(1)
+
+
+@integrity_app.command("status", cls=CompactCommand, help="Show the reference for a verified mount.",
+                       epilog="Example: vigil devices integrity status --target /investigation/sdb1")
+def integrity_status(target: str = typer.Option(..., help="Verified investigation mount point.")):
+    with device_command():
+        emit(device_manager.integrity_operation("status", target), "devices.integrity.status")
+
+
+@integrity_app.command("record", cls=CompactCommand, help="Record a full file-tree baseline.",
+                       epilog="Example: vigil devices integrity record --target /investigation/sdb1")
+def integrity_record(target: str = typer.Option(..., help="Verified investigation mount point.")):
+    with device_command():
+        result = device_manager.integrity_operation("record", target)
+        emit(result, "devices.integrity.record")
+        if not result["success"]:
+            raise typer.Exit(1)
+
+
+@integrity_app.command("verify", cls=CompactCommand, help="Compare the current file tree against its baseline.",
+                       epilog="Example: vigil devices integrity verify --target /investigation/sdb1")
+def integrity_verify(target: str = typer.Option(..., help="Verified investigation mount point.")):
+    with device_command():
+        result = device_manager.integrity_operation("verify", target)
+        emit(result, "devices.integrity.verify")
+        if not result["success"]:
+            raise typer.Exit(2 if result["exit_code"] == 2 else 1)
 
 
 @devices.command("unmount", cls=CompactCommand, help="Unmount a Vigil resource.",

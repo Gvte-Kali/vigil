@@ -107,6 +107,8 @@ def render_result(kind, data, console=None):
         mount_table(console, data.get("mounts", []))
     elif kind == "devices.triage":
         fields(console, "Selected device — triage", data)
+    elif kind.startswith("devices.integrity."):
+        fields(console, "File-tree integrity", data)
     elif kind == "doctor":
         tools = data["tools"]
         scripts = data["scripts"]

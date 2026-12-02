@@ -240,6 +240,38 @@ def operate(action, zone, *, device=None, target=None, confirm_write=False, inte
         return {"operation": action, "zone": zone, "success": success, "exit_code": code, "mounts": after}
 
 
+def integrity_operation(action, target):
+    """Run the guarded file-tree fingerprint on a verified investigation mount."""
+    if action not in {"status", "record", "verify"}:
+        raise ValueError("Invalid integrity operation")
+    if dev_mode.active() and action == "record":
+        raise ValueError(dev_mode.BLOCKED)
+    import hashlib
+    with device_lease(shared=action != "record") as fd:
+        matches = [r for r in status() if r["zone"] == "/investigation"
+                   and r["mountpoint"] == target and r["verified"]]
+        if len(matches) != 1:
+            raise ValueError("A verified investigation mount is required")
+        directory = default_database().parent / "device-operations"
+        key = hashlib.sha256(os.fsencode(target)).hexdigest()
+        path = directory / f"integrity-{key}.json"
+        script = legacy_base() / "scripts/analyse/vigil_mount_integrity.py"
+        if action == "status":
+            result = subprocess.run(["/usr/bin/python3", str(script), "status", target, str(directory)],
+                                    capture_output=True, text=True, check=False)
+            if result.returncode:
+                raise ValueError(result.stderr.strip() or "Integrity status unavailable")
+            return json.loads(result.stdout)
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if action == "record" and path.exists():
+            raise ValueError("A reference already exists; preserve the original baseline")
+        code = _run(["/usr/bin/python3", str(script), action, target, str(directory)], fd, machine=True)
+        _audit("integrity." + action, "/investigation", "success" if code == 0 else "failed", matches)
+        return {"operation": action, "target": target, "success": code == 0, "exit_code": code,
+                "reference": str(path)}
+
+
+
 def shell_check(arguments):
     try:
         action, zone, operand = arguments

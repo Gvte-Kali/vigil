@@ -49,3 +49,11 @@ class MountIntegrityTest(unittest.TestCase):
                     patch.object(integrity, "tree_digest", side_effect=OSError("fixture I/O error")):
                 with self.assertRaisesRegex(OSError, "fixture I/O"):
                     integrity.check("verify", one, root)
+
+    def test_status_without_reference_does_not_read_content(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()) as output, \
+                patch.object(integrity, "mount_identity", return_value=["boot", "mount"]), \
+                patch.object(integrity, "tree_digest") as digest:
+            self.assertEqual(integrity.check("status", "/investigation/test", Path(tmp)), 0)
+            digest.assert_not_called()
+            self.assertIn("not_recorded", output.getvalue())
