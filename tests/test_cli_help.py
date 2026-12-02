@@ -1,20 +1,15 @@
 """Non-privileged checks for compact English CLI help."""
 import unittest
-try:
-    from typer import _click as click
-except ImportError:
-    import click
 from typer.main import get_command
+from typer.core import TyperGroup
 from typer.testing import CliRunner
 from vigil.cli import app
 
 
 def paths(group, prefix=()):
     yield prefix
-    if isinstance(group, click.Group):
-        ctx = click.Context(group)
-        for name in group.list_commands(ctx):
-            child = group.get_command(ctx, name)
+    if isinstance(group, TyperGroup):
+        for name, child in group.commands.items():
             if child is not None and not child.hidden:
                 yield from paths(child, prefix + (name,))
 
@@ -30,13 +25,13 @@ class CompactHelpTest(unittest.TestCase):
                     self.assertIn("Usage:", result.output)
                     self.assertNotIn("╭", result.output)
                     self.assertNotIn("Gérer", result.output)
-                    if path and not isinstance(self.resolve(path), click.Group):
+                    if path and not isinstance(self.resolve(path), TyperGroup):
                         self.assertIn("Example:", result.output)
 
     def resolve(self, path):
         cmd = get_command(app)
         for name in path:
-            cmd = cmd.get_command(click.Context(cmd), name)
+            cmd = cmd.commands[name]
         return cmd
 
     def test_tree_matches_live_registry(self):

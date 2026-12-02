@@ -11,11 +11,7 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
-try:
-    from typer import _click as click
-except ImportError:
-    import click
-from typer.core import TyperGroup, TyperCommand
+from typer.core import TyperGroup, TyperCommand, TyperArgument
 from typer.main import get_command
 
 from . import clamav, device_manager, storage
@@ -31,8 +27,11 @@ class CompactHelp:
     """Use Click's compact formatter instead of Typer's large Rich panels."""
 
     def format_help(self, ctx, formatter):
-        click.Command.format_help(self, ctx, formatter)
-        if isinstance(self, click.Group):
+        self.format_usage(ctx, formatter)
+        self.format_help_text(ctx, formatter)
+        self.format_options(ctx, formatter)
+        self.format_epilog(ctx, formatter)
+        if isinstance(self, TyperGroup):
             formatter.write_paragraph()
             formatter.write_text("Use COMMAND -h for details.")
 
@@ -42,7 +41,7 @@ class CompactHelp:
         arguments = []
         options = []
         for parameter in self.get_params(ctx):
-            if isinstance(parameter, click.Argument):
+            if isinstance(parameter, TyperArgument):
                 label = parameter.human_readable_name
                 description = getattr(parameter, "help", "") or ""
                 if parameter.required:
@@ -58,22 +57,31 @@ class CompactHelp:
         if options:
             with formatter.section("Options"):
                 formatter.write_dl(options)
-        if isinstance(self, click.Group):
+        if isinstance(self, TyperGroup):
             self.format_commands(ctx, formatter)
 
 
 class CompactCommand(CompactHelp, TyperCommand):
     def get_help(self, ctx):
-        return click.Command.get_help(self, ctx)
+        formatter = ctx.make_formatter()
+        self.format_help(ctx, formatter)
+        return formatter.getvalue().rstrip()
 
 
 class CompactGroup(CompactHelp, TyperGroup):
     def get_help(self, ctx):
-        return click.Command.get_help(self, ctx)
+        formatter = ctx.make_formatter()
+        self.format_help(ctx, formatter)
+        return formatter.getvalue().rstrip()
 
     def format_commands(self, ctx, formatter):
         if ctx.parent is not None:
-            return click.Group.format_commands(self, ctx, formatter)
+            rows = [(name, cmd.get_short_help_str(limit=100))
+                    for name, cmd in self.commands.items() if not cmd.hidden]
+            if rows:
+                with formatter.section("Commands"):
+                    formatter.write_dl(rows)
+            return
         sections = (
             ("Interfaces", ("gui", "tui")),
             ("Investigation", ("devices", "cases", "evidence", "antivirus")),
@@ -104,11 +112,11 @@ class VigilCLI(typer.Typer):
             # A bare group is an explicit help request, with a successful exit.
             group = get_command(self)
             for name in arguments:
-                if not isinstance(group, click.Group) or name not in group.commands:
+                if not isinstance(group, TyperGroup) or name not in group.commands:
                     break
                 group = group.commands[name]
             else:
-                if isinstance(group, click.Group):
+                if isinstance(group, TyperGroup):
                     arguments.append("--help")
             if sys.stderr.isatty() and ("--help" in arguments or "-h" in arguments):
                 show_logo(stream=sys.stderr)
@@ -146,13 +154,12 @@ DatabaseOption = Annotated[Optional[Path], typer.Option("--db", help="Alternativ
 
 def tree_lines(group, prefix=""):
     """Read the actual Click registry built by Typer, including future groups."""
-    ctx = click.Context(group)
-    commands = [(name, group.get_command(ctx, name)) for name in group.list_commands(ctx)]
+    commands = list(group.commands.items())
     commands = [(name, cmd) for name, cmd in commands if cmd is not None and not cmd.hidden]
     for index, (name, cmd) in enumerate(commands):
         last = index == len(commands) - 1
         yield prefix + ("└── " if last else "├── ") + name
-        if isinstance(cmd, click.Group):
+        if isinstance(cmd, TyperGroup):
             yield from tree_lines(cmd, prefix + ("    " if last else "│   "))
 
 
