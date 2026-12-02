@@ -23,7 +23,7 @@ class CompactHelpTest(unittest.TestCase):
                     result = runner.invoke(app, [*path, flag], terminal_width=80)
                     self.assertEqual(result.exit_code, 0, repr(result.exception))
                     self.assertIn("Usage:", result.output)
-                    self.assertNotIn("╭", result.output)
+                    self.assertIn("╭", result.output)
                     self.assertNotIn("Gérer", result.output)
                     if path and not isinstance(self.resolve(path), TyperGroup):
                         self.assertIn("Example:", result.output)
@@ -47,8 +47,15 @@ class CompactHelpTest(unittest.TestCase):
         for text in ("Arguments:", "PATH", "Input file or directory path", "--profile", "standard", "deep"):
             self.assertIn(text, result.output)
 
+    def test_narrow_help_wraps(self):
+        for width in (48, 60, 80):
+            result = CliRunner().invoke(app, ["devices", "mount", "-h"], terminal_width=width)
+            self.assertEqual(result.exit_code, 0, repr(result.exception))
+            self.assertIn("--confirm-write", result.output)
+            self.assertTrue(all(len(line) <= width for line in result.output.splitlines()), result.output)
+
     def test_root_is_compact(self):
         result = CliRunner().invoke(app, ["-h"], terminal_width=80)
         for text in ("Interfaces:", "Investigation:", "System:", "Options:"):
             self.assertIn(text, result.output)
-        self.assertLess(len(result.output.splitlines()), 35)
+        self.assertLess(len(result.output.splitlines()), 40)

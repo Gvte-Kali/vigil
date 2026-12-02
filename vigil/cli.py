@@ -1,7 +1,9 @@
 """Vigil 2.0 commands, usable without Qt or a desktop session."""
 import json
+import io
 import os
 import sqlite3
+import shutil
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -11,6 +13,11 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
+from rich import box
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
 from typer.core import TyperGroup, TyperCommand, TyperArgument
 from typer.main import get_command
 
@@ -24,80 +31,76 @@ from .terminal import show_logo
 
 
 class CompactHelp:
-    """Use Click's compact formatter instead of Typer's large Rich panels."""
+    """Render compact, accessible Rich panels without Click internals."""
 
-    def format_help(self, ctx, formatter):
-        self.format_usage(ctx, formatter)
-        self.format_help_text(ctx, formatter)
-        self.format_options(ctx, formatter)
-        self.format_epilog(ctx, formatter)
-        if isinstance(self, TyperGroup):
-            formatter.write_paragraph()
-            formatter.write_text("Use COMMAND -h for details.")
-
-    def format_options(self, ctx, formatter):
-        # Typer arguments carry descriptions; Click's default formatter
-        # otherwise only lists options.
-        arguments = []
-        options = []
+    def help_sections(self, ctx):
+        arguments, options = [], []
         for parameter in self.get_params(ctx):
             if isinstance(parameter, TyperArgument):
-                label = parameter.human_readable_name
                 description = getattr(parameter, "help", "") or ""
                 if parameter.required:
                     description += " [required]"
-                arguments.append((label, description.strip()))
+                arguments.append((parameter.human_readable_name, description.strip()))
             else:
                 record = parameter.get_help_record(ctx)
                 if record:
                     options.append(record)
-        if arguments:
-            with formatter.section("Arguments"):
-                formatter.write_dl(arguments)
-        if options:
-            with formatter.section("Options"):
-                formatter.write_dl(options)
         if isinstance(self, TyperGroup):
-            self.format_commands(ctx, formatter)
+            yield from self.command_sections(ctx)
+        if arguments:
+            yield "Arguments", arguments, "cyan"
+        if options:
+            yield "Options", options, "bright_blue"
+
+    def get_help(self, ctx):
+        buffer = io.StringIO()
+        interactive = sys.stdout.isatty()
+        console = Console(file=buffer, width=ctx.terminal_width or min(
+            100, shutil.get_terminal_size((80, 24)).columns),
+            force_terminal=interactive and ctx.color is not False,
+            no_color=bool(os.environ.get("NO_COLOR")) or ctx.color is False,
+            color_system="auto", highlight=False, legacy_windows=False)
+        usage = ctx.make_formatter()
+        self.format_usage(ctx, usage)
+        console.print(Text(usage.getvalue().strip(), style="bold cyan"))
+        if self.help:
+            console.print(Text(self.help.strip()))
+        for title, rows, color in self.help_sections(ctx):
+            table = Table.grid(padding=(0, 1))
+            table.add_column(style="bold cyan", no_wrap=False, max_width=30)
+            table.add_column(ratio=1)
+            for name, description in rows:
+                table.add_row(Text(str(name)), Text(str(description or "")))
+            console.print(Panel(table, title=Text(title + ":", style="bold"),
+                                title_align="left", border_style=color,
+                                box=box.ROUNDED, padding=(0, 1)))
+        if self.epilog:
+            console.print(Text(self.epilog.strip(), style="dim"))
+        if isinstance(self, TyperGroup):
+            console.print(Text("Use COMMAND -h for details.", style="dim"))
+        return buffer.getvalue().rstrip()
 
 
 class CompactCommand(CompactHelp, TyperCommand):
-    def get_help(self, ctx):
-        formatter = ctx.make_formatter()
-        self.format_help(ctx, formatter)
-        return formatter.getvalue().rstrip()
+    pass
 
 
 class CompactGroup(CompactHelp, TyperGroup):
-    def get_help(self, ctx):
-        formatter = ctx.make_formatter()
-        self.format_help(ctx, formatter)
-        return formatter.getvalue().rstrip()
-
-    def format_commands(self, ctx, formatter):
-        if ctx.parent is not None:
-            rows = [(name, cmd.get_short_help_str(limit=100))
-                    for name, cmd in self.commands.items() if not cmd.hidden]
-            if rows:
-                with formatter.section("Commands"):
-                    formatter.write_dl(rows)
-            return
+    def command_sections(self, ctx):
         sections = (
-            ("Interfaces", ("gui", "tui")),
-            ("Investigation", ("devices", "cases", "evidence", "antivirus")),
-            ("System", ("doctor", "modules", "tree")),
+            ("Interfaces", ("gui", "tui"), "cyan"),
+            ("Investigation", ("devices", "cases", "evidence", "antivirus"), "bright_cyan"),
+            ("System", ("doctor", "modules", "tree"), "blue"),
+        ) if ctx.parent is None else (
+            ("Commands", tuple(self.commands), "cyan"),
         )
-        remaining = set(self.list_commands(ctx))
-        for title, names in sections + (("Other commands", tuple(sorted(remaining - {
-                name for _, group in sections for name in group}))),):
-            rows = []
-            for name in names:
-                command = self.get_command(ctx, name)
-                if command is not None and not command.hidden:
-                    rows.append((name, command.get_short_help_str(limit=100)))
+        known = {name for _, names, _ in sections for name in names}
+        sections += (("Other commands", tuple(sorted(set(self.commands) - known)), "cyan"),)
+        for title, names, color in sections:
+            rows = [(name, self.commands[name].get_short_help_str(limit=100))
+                    for name in names if name in self.commands and not self.commands[name].hidden]
             if rows:
-                with formatter.section(title):
-                    formatter.write_dl(rows)
+                yield title, rows, color
 
 
 class VigilCLI(typer.Typer):
