@@ -50,3 +50,14 @@ vigil --json modules list
 vigil --format table devices status
 vigil cases list | jq .
 ```
+
+### Integrity and progress
+Fast mounting defers the complete file-tree fingerprint without disabling RO protections. Full mode reads accessible regular files and verifies the baseline at unmount when available. It is not a raw disk hash. A later baseline cannot prove the earlier state of the device. Consolidated scans show periodic activity even without ClamAV results; ETA may be unknown.
+
+```bash
+vigil devices mount --integrity fast
+vigil devices mount --integrity full
+vigil devices integrity status --target /investigation/sdb1
+vigil devices integrity record --target /investigation/sdb1
+vigil devices integrity verify --target /investigation/sdb1
+```

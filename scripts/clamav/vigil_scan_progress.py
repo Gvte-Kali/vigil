@@ -114,12 +114,27 @@ def main():
     parser.add_argument("tty", nargs="?", type=int, default=0)
     args = parser.parse_args()
     if args.count:
+        stop = threading.Event()
+        def heartbeat():
+            tick = 0
+            started = time.monotonic()
+            while not stop.is_set():
+                if sys.stderr.isatty() or os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1":
+                    print("Enumerating files" + "." * (1 + tick % 3) +
+                          " | elapsed " + duration(time.monotonic() - started), file=sys.stderr, flush=True)
+                tick += 1
+                stop.wait(1)
+        thread = threading.Thread(target=heartbeat, daemon=True)
+        thread.start()
         try:
             print(count_files(args.count))
             return 0
         except OSError as exc:
             print(safe(str(exc)), file=sys.stderr)
             return 2
+        finally:
+            stop.set()
+            thread.join()
     with open(args.log, "ab") as log:
         return monitor(sys.stdin.buffer, log, args.total, sys.stdout, tty=bool(args.tty),
                        embedded=os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1")
