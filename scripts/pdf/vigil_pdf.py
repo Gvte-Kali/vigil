@@ -3011,7 +3011,6 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
     story.append(av_detail_table([tr("Analyse", "Analysis"), tr("Module", "Module"),
                                   tr("Disponibilité", "Availability"), tr("Exécution", "Execution"),
                                   tr("Couverture", "Coverage")], rows, [38, 35, 29, 34, 29], styles))
-    append_file_findings(story, styles, summary, parsed_logs, tr)
     annex = []
     signatures_by_name = {}
     for parsed in parsed_logs:
@@ -3089,6 +3088,7 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
                         if clamav else summary["status"], show_engine=False, assessment=clamav or None)
     else:
         story.append(Paragraph(tr("Aucun journal ClamAV exploitable.", "No usable ClamAV log."), styles["StatusDesc"]))
+    append_file_findings(story, styles, summary, parsed_logs, tr)
     enrichment = summary.get("enrichment")
     if enrichment:
         story.append(Spacer(1, 12))

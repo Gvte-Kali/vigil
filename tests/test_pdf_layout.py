@@ -122,11 +122,18 @@ class PDFLayoutTest(unittest.TestCase):
                     self.assertEqual(pages[0], 2)
                     self.assertEqual(pages[-1], len(pdf.pages) - 1)
                     self.assertTrue(any(annex_title in entry.title for entry in pdf.outline))
+                    titles = [entry.title.split(". ", 1)[1] for entry in pdf.outline]
+                    clamav_title = "Analyse antivirus ClamAV" if lang == "fr" else "ClamAV antivirus analysis"
+                    findings_title = "Détections par fichier" if lang == "fr" else "Findings by file"
+                    self.assertLess(titles.index(clamav_title), titles.index(findings_title))
+                    self.assertLess(titles.index(findings_title), titles.index(annex_title))
                     all_text = " ".join(page.extract_text() for page in pdf.pages[2:])
                     for value in ("Ωμέγα", r"Sauvegarde\2026", "Demo_Audit_000",
                                   "Demo.Signature", "synthetic finding", "fixture"):
                         self.assertIn(value, all_text)
                     self.assertIn("ClamAV, YARA", " ".join(all_text.split()))
+                    grouped = all_text[all_text.index(findings_title):all_text.index(annex_title)]
+                    self.assertLess(grouped.index("Demo.Signature"), grouped.index("Demo_Audit_000"))
                     multi = PdfReader(root / lang / "multi.pdf")
                     evidence = " ".join(page.extract_text() for page in multi.pages)
                     self.assertIn(f"{7:064x}", evidence)
