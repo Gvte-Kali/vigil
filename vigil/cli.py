@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -28,6 +29,9 @@ from .case_import import import_archive, verify_archive
 from .core import BUILTIN_MODULES, discover, doctor
 from .images import inspect_raw
 from .terminal import show_logo
+from .cli_output import render_result
+
+OUTPUT_MODE = ContextVar('vigil_output_mode', default='auto')
 
 
 class CompactHelp:
@@ -186,11 +190,16 @@ def show_version(requested: bool):
 
 @app.callback()
 def options(
+    output_format: Annotated[str, typer.Option('--format', help='Output format: auto, table, or json (structured commands).')] = 'auto',
+    json_output: Annotated[bool, typer.Option('--json', help='Emit original JSON for structured commands.')] = False,
     version_requested: Annotated[Optional[bool], typer.Option(
         "--version", callback=show_version, is_eager=True, help="Show the Vigil version and exit.",
     )] = None,
 ):
     """Vigil digital forensics workspace."""
+    if output_format not in {"auto", "table", "json"}:
+        raise typer.BadParameter("Choose auto, table, or json.", param_hint="--format")
+    OUTPUT_MODE.set("json" if json_output else output_format)
 
 
 @contextmanager
@@ -202,8 +211,13 @@ def command():
         raise typer.Exit(1) from error
 
 
-def emit(result):
-    typer.echo(json.dumps(result, ensure_ascii=False))
+def emit(result, kind):
+    mode = OUTPUT_MODE.get()
+    if mode == "json" or (mode == "auto" and not sys.stdout.isatty()):
+        typer.echo(json.dumps(result, ensure_ascii=False))
+    else:
+        render_result(kind, result)
+
 
 
 @contextmanager
@@ -211,7 +225,7 @@ def device_command():
     try:
         yield
     except (OSError, ValueError) as error:
-        emit({"success": False, "error": str(error)})
+        emit({"success": False, "error": str(error)}, "error")
         raise typer.Exit(1) from error
 
 
@@ -220,7 +234,7 @@ def device_command():
 def list_devices():
     """List block devices"""
     with device_command():
-        emit({"devices": device_manager.inventory()})
+        emit({"devices": device_manager.inventory()}, "devices.list")
 
 
 @devices.command("triage", cls=CompactCommand, help="Select and validate a device.",
@@ -228,7 +242,7 @@ def list_devices():
 def triage_device(device: Optional[str] = typer.Option(None, help="Block device to select, e.g. /dev/sdb."), zone: str = typer.Option("investigation", help="Zone: investigation (read-only) or storage.")):
     """Select and validate a device"""
     with device_command():
-        emit(device_manager.triage(zone, device))
+        emit(device_manager.triage(zone, device), "devices.triage")
 
 
 @devices.command("mount", cls=CompactCommand, help="Mount a device in a Vigil zone.",
@@ -238,7 +252,7 @@ def mount_device(device: Optional[str] = typer.Option(None, help="Block device t
     """Mount a device in a Vigil zone"""
     with device_command():
         result = device_manager.operate("mount", zone, device=device, confirm_write=confirm_write)
-        emit(result)
+        emit(result, "devices.mount")
         if not result["success"]:
             raise typer.Exit(1)
 
@@ -249,7 +263,7 @@ def unmount_device(target: Optional[str] = typer.Option(None, help="Target mount
     """Unmount a Vigil resource"""
     with device_command():
         result = device_manager.operate("unmount", zone, target=target)
-        emit(result)
+        emit(result, "devices.unmount")
         if not result["success"]:
             raise typer.Exit(1)
 
@@ -259,7 +273,7 @@ def unmount_device(target: Optional[str] = typer.Option(None, help="Target mount
 def device_status():
     """Show mounted resources"""
     with device_command():
-        emit({"mounts": device_manager.status()})
+        emit({"mounts": device_manager.status()}, "devices.status")
 
 
 @devices.command("verify", cls=CompactCommand, help="Verify mount identity and protections.",
@@ -269,7 +283,7 @@ def verify_devices(target: Optional[str] = typer.Option(None, help="Target mount
     with device_command():
         resources = [row for row in device_manager.status() if target is None or row["mountpoint"] == target]
         verified = all(row["verified"] for row in resources) and (target is None or bool(resources))
-        emit({"verified": verified, "mounts": resources})
+        emit({"verified": verified, "mounts": resources}, "devices.verify")
         if not verified:
             raise typer.Exit(1)
 
@@ -329,7 +343,7 @@ def list_yara():
     from .yara_manager import bundled_manifest
 
     with command():
-        emit(bundled_manifest())
+        emit(bundled_manifest(), "yara.list")
 
 
 @yara_commands.command("import", cls=CompactCommand, help="Import and validate local YARA rules.",
@@ -343,7 +357,7 @@ def import_yara(path: Annotated[Path, typer.Argument(help="Input file or directo
         except ImportError as error:
             raise ValueError("yara-python unavailable") from error
         try:
-            emit(import_rules(path, profile))
+            emit(import_rules(path, profile), "yara.import")
         except yara.Error as error:
             raise ValueError(str(error)) from error
 
@@ -354,7 +368,7 @@ def purge_yara():
     from .yara_catalogue import purge_legacy
 
     with command():
-        emit({"removed": purge_legacy(log=lambda _: None)})
+        emit({"removed": purge_legacy(log=lambda _: None)}, "yara.purge")
 
 
 @antivirus.command("status", cls=CompactCommand, help="Show the active ClamAV signature status.",
@@ -362,7 +376,7 @@ def purge_yara():
 def antivirus_status(db: DatabaseOption = None):
     """Verify and show the active Vigil signature set."""
     with command():
-        emit(clamav.signature_status(clamav.signatures_path(db or storage.default_database())))
+        emit(clamav.signature_status(clamav.signatures_path(db or storage.default_database())), "antivirus.status")
 
 
 @antivirus.command("update", cls=CompactCommand, help="Update and verify ClamAV signatures.",
@@ -407,7 +421,7 @@ def antivirus_scan(path: Annotated[Path, typer.Argument(help="Input file or dire
 @app.command("doctor", cls=CompactCommand, help="Check system dependencies and configuration.",
                   epilog="Example: vigil doctor")
 def doctor_command():
-    emit(doctor())
+    emit(doctor(), "doctor")
 
 
 @modules.command("list", cls=CompactCommand, help="List available analysis modules.",
@@ -417,7 +431,7 @@ def list_modules(category: Optional[str] = typer.Option(None, help="Filter by mo
     emit({"modules": [
         manifest.model_dump() for manifest in manifests.values()
         if category is None or manifest.category == category
-    ], "errors": errors})
+    ], "errors": errors}, "modules.list")
     if errors:
         raise typer.Exit(1)
 
@@ -428,7 +442,7 @@ def create(name: Annotated[str, typer.Argument(help="Case name.")], operator: st
     with command():
         with storage.database(db or storage.default_database()) as connection:
             case_id = storage.create_case(connection, name, operator)
-        emit({"id": case_id})
+        emit({"id": case_id}, "cases.create")
 
 
 @cases.command("list", cls=CompactCommand, help="List active investigation cases.",
@@ -438,7 +452,7 @@ def list_cases(db: DatabaseOption = None):
         with storage.database(db or storage.default_database()) as connection:
             rows = connection.execute("SELECT * FROM cases WHERE id NOT IN (SELECT case_id FROM deleted_cases) ORDER BY created_at, id")
             result = [dict(row) for row in rows]
-        emit(result)
+        emit(result, "cases.list")
 
 
 @cases.command("import", cls=CompactCommand, help="Import a legacy project directory.",
@@ -449,7 +463,7 @@ def import_case(path: Annotated[Path, typer.Argument(help="Input file or directo
         name, raw = storage.read_legacy_project(path)
         with storage.database(db or storage.default_database()) as connection:
             case_id = storage.create_case(connection, name, operator, str(path), raw)
-        emit({"id": case_id, "legacy_path": str(path)})
+        emit({"id": case_id, "legacy_path": str(path)}, "cases.import")
 
 
 @cases.command("verify-archive", cls=CompactCommand, help="Verify an exported case archive.",
@@ -457,14 +471,14 @@ def import_case(path: Annotated[Path, typer.Argument(help="Input file or directo
 def verify_case_archive(path: Annotated[Path, typer.Argument(help="Input file or directory path.")]):
     with command():
         result = verify_archive(path)
-        emit({**asdict(result), "status": "valid-partial" if result.missing else "valid"})
+        emit({**asdict(result), "status": "valid-partial" if result.missing else "valid"}, "cases.verify-archive")
 
 
 @cases.command("import-archive", cls=CompactCommand, help="Import a verified case archive.",
                   epilog="Example: vigil cases import-archive case.tar.gz --operator Analyst")
 def import_case_archive(path: Annotated[Path, typer.Argument(help="Input file or directory path.")], operator: str = typer.Option(..., help="Operator name."), db: DatabaseOption = None):
     with command():
-        emit(import_archive(db or storage.default_database(), path, operator))
+        emit(import_archive(db or storage.default_database(), path, operator), "cases.import-archive")
 
 
 @cases.command("export", cls=CompactCommand, help="Export a case and its available evidence.",
@@ -475,7 +489,7 @@ def export(case_id: Annotated[str, typer.Argument(help="Case identifier.")], des
         result = export_case(db or storage.default_database(), case_id, operator, destination, name)
         emit({"directory": str(result.path), "archive": str(result.archive),
               "coverage": "partial" if result.missing else "complete",
-              "missing_evidence": result.missing})
+              "missing_evidence": result.missing}, "cases.export")
 
 
 @evidence.command("add", cls=CompactCommand, help="Register a file and preserve its evidence copy.",
@@ -483,7 +497,7 @@ def export(case_id: Annotated[str, typer.Argument(help="Case identifier.")], des
 def add(case_id: Annotated[str, typer.Argument(help="Case identifier.")], path: Annotated[Path, typer.Argument(help="Input file or directory path.")], operator: str = typer.Option(..., help="Operator name."),
         db: DatabaseOption = None):
     with command():
-        emit(storage.register_file(db or storage.default_database(), case_id, path, operator))
+        emit(storage.register_file(db or storage.default_database(), case_id, path, operator), "evidence.add")
 
 
 @evidence.command("migrate", cls=CompactCommand, help="Migrate and verify legacy local evidence copies.",
@@ -491,14 +505,14 @@ def add(case_id: Annotated[str, typer.Argument(help="Case identifier.")], path: 
 def migrate_evidence(case_id: Annotated[str, typer.Argument(help="Case identifier.")], operator: str = typer.Option(..., help="Operator name."), db: DatabaseOption = None):
     """Migrate and verify legacy local evidence copies."""
     with command():
-        emit(storage.migrate_evidence_copies(db or storage.default_database(), case_id, operator))
+        emit(storage.migrate_evidence_copies(db or storage.default_database(), case_id, operator), "evidence.migrate")
 
 
 @evidence.command("list", cls=CompactCommand, help="List evidence registered in a case.",
                   epilog="Example: vigil evidence list CASE_ID")
 def list_evidence(case_id: Annotated[str, typer.Argument(help="Case identifier.")], db: DatabaseOption = None):
     with command():
-        emit(storage.case_evidence_rows(db or storage.default_database(), case_id))
+        emit(storage.case_evidence_rows(db or storage.default_database(), case_id), "evidence.list")
 
 
 @evidence.command("verify", cls=CompactCommand, help="Verify evidence integrity against its registered hash.",
@@ -507,7 +521,7 @@ def verify(evidence_id: Annotated[str, typer.Argument(help="Evidence identifier.
            use_copy: bool = typer.Option(False, "--copy", help="Verify the local evidence copy")):
     with command():
         result = storage.verify_file(db or storage.default_database(), evidence_id, operator, use_copy=use_copy)
-        emit(result)
+        emit(result, "evidence.verify")
         if not result["matches"]:
             raise typer.Exit(2)
 
@@ -516,7 +530,7 @@ def verify(evidence_id: Annotated[str, typer.Argument(help="Evidence identifier.
                   epilog="Example: vigil evidence inspect-raw image.raw")
 def inspect_raw_command(path: Annotated[Path, typer.Argument(help="Input file or directory path.")], sector_size: int = typer.Option(512, help="Logical sector size in bytes.")):
     with command():
-        emit(inspect_raw(path, sector_size))
+        emit(inspect_raw(path, sector_size), "evidence.inspect-raw")
 
 
 def main():

@@ -41,3 +41,12 @@ vigil antivirus -h
 vigil antivirus yara -h
 vigil antivirus yara import -h
 ```
+
+Structured commands display human-readable tables in interactive terminals and preserve JSON when stdout is redirected. Global options precede the command. `--format table` forces human-readable output; `--json` or `--format json` retains the full payload. ClamAV scan and update retain native output.
+
+```bash
+vigil modules list
+vigil --json modules list
+vigil --format table devices status
+vigil cases list | jq .
+```

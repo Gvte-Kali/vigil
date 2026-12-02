@@ -41,3 +41,12 @@ vigil antivirus -h
 vigil antivirus yara -h
 vigil antivirus yara import -h
 ```
+
+Les commandes à résultat structuré affichent des tableaux en terminal interactif et conservent automatiquement le JSON lorsque stdout est redirigé. Les options globales se placent avant la commande. `--format table` force le rendu humain ; `--json` ou `--format json` conserve les données intégrales. Le scan et la mise à jour ClamAV conservent leurs sorties natives.
+
+```bash
+vigil modules list
+vigil --json modules list
+vigil --format table devices status
+vigil cases list | jq .
+```
