@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 from typing import Any
 import zipfile
 import warnings
@@ -360,7 +361,7 @@ def compile_yara():
 
 
 def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
-             language: str = "fr") -> dict[str, Any]:
+             language: str = "fr", progress=None) -> dict[str, Any]:
     if profile not in PROFILE_CONFIG:
         raise ValueError("invalid profile")
     settings = PROFILE_CONFIG[profile]
@@ -398,6 +399,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
     format_signatures = load_format_signatures()
     engines["forensic_signatures"] = "ok" if format_signatures else "unavailable"
     yara_seconds = 0.0
+    if progress:
+        progress("Preparing YARA rules", 0)
     yara_rules, yara_issue, yara_digest = compile_yara_snapshot(profile)
     if yara_rules is not None:
         engines["yara"] = "ok"
@@ -459,6 +462,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             skipped["unreadable_metadata"] += 1
             continue
         counts["files"] += 1
+        if progress:
+            progress("Inspecting files", counts["files"])
         suffix = path.suffix.casefold()
         if path.name.startswith("."):
             counts["hidden"] += 1
@@ -501,6 +506,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             if pdfid_binary and metadata.st_size <= settings["parser_size"] and tasks["pdfid"] < settings["parser_max"]:
                 tasks["pdfid"] += 1
                 try:
+                    if progress:
+                        progress("PDF checks", counts["files"])
                     parsed_pdf = pdfid_scan(path, pdfid_binary, settings["timeout"])
                 except (OSError, ValueError, subprocess.TimeoutExpired) as error:
                     parser_failure("pdfid", path, error)
@@ -530,6 +537,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             else:
                 tasks["office"] += 1
                 try:
+                    if progress:
+                        progress("Office checks", counts["files"])
                     office = isolated_parser("office", path, settings["timeout"])
                     if office.get("macro"):
                         emit("oletools", path, "vba_macro", "suspicious",
@@ -547,6 +556,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             else:
                 tasks["lnk"] += 1
                 try:
+                    if progress:
+                        progress("Shortcut checks", counts["files"])
                     parsed = isolated_parser("lnk", path, settings["timeout"])
                     if re.search(r"(?i)(powershell|mshta|wscript|cmd\.exe)", parsed.get("metadata", "")):
                         emit("lnkparse3", path, "launcher", "suspicious", "Script interpreter referenced by shortcut")
@@ -573,6 +584,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
                 try:
                     with warnings.catch_warnings(record=True) as captured:
                         warnings.simplefilter("always", RuntimeWarning)
+                        if progress:
+                            progress("YARA matching", counts["files"])
                         matches = yara_rules.match(filepath=str(path), timeout=min(60 if profile == "deep" else settings["timeout"], max(1, int(settings["duration"] - (time.monotonic() - begun)))), externals=file_externals(path, header))
                     counts["yara_files"] += 1
                     counts["yara_bytes"] += metadata.st_size
@@ -629,6 +642,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
             if kind == "pe" and engines["signatures"] == "ok" and tasks["signatures"] < 100:
                 tasks["signatures"] += 1
                 try:
+                    if progress:
+                        progress("Signature checks", counts["files"])
                     result = subprocess.run(["osslsigncode", "verify", "-in", str(path)],
                                             capture_output=True, text=True, timeout=12, check=False)
                     if result.returncode:
@@ -740,7 +755,16 @@ def main(argv: list[str] | None = None) -> int:
     roots = [path.absolute() for path in args.root]
     if any(path.is_symlink() or not path.is_dir() for path in roots):
         parser.error("scan roots must be existing real directories")
-    result = run_scan(roots, args.profile, language=os.environ.get("VIGIL_LANG", "fr"))
+    # Keep JSON output and worker protocol unchanged. Only the top-level scan
+    # publishes progress, on a separate stream from the result.
+    from contextlib import nullcontext
+    if __package__:
+        from .progress import LiveActivity
+    else:
+        from progress import LiveActivity
+    with LiveActivity("enrichment") as activity:
+        result = run_scan(roots, args.profile, language=os.environ.get("VIGIL_LANG", "fr"),
+                          progress=activity.update)
     dest = args.output.absolute()
     if dest.is_symlink() or dest.is_relative_to(Path("/investigation")):
         parser.error("result output cannot be on the evidence volume")

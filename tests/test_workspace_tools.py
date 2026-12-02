@@ -226,7 +226,7 @@ printf '%s\n' "${INVESTIGATION_MOUNTS[@]}"
                 subprocess.run(["/bin/bash", "-euc", """
                     . "$1"
                     apparmor_parser() { :; }
-                    sudo() { "$@"; }
+                    sudo() { case "$1" in */apparmor_parser|apparmor_parser) return 0 ;; esac; "$@"; }
                     vigil_prepare_freshclam "$2" "$3" "$4"
                 """, "fixture", str(library), str(signatures), str(profile), str(conf)], check=True)
             self.assertEqual([rule for rule in conf.read_text().splitlines() if rule], [
