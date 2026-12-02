@@ -32,3 +32,12 @@ vigil evidence --help
 ```
 
 `vigil` seul affiche l'aide, `vigil tui` ouvre les menus terminaux. Ne lancer les commandes d'écriture qu'après contrôle de la source, de la destination et des permissions.
+
+L’aide CLI est en anglais par défaut. `-h` et `--help` fonctionnent à chaque niveau. `vigil tree` affiche l’arborescence complète. Le logo reste visible dans les aides interactives, sans effacer le terminal.
+
+```bash
+vigil tree
+vigil antivirus -h
+vigil antivirus yara -h
+vigil antivirus yara import -h
+```

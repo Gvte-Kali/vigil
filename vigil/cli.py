@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
+import click
+from typer.core import TyperGroup, TyperCommand
+from typer.main import get_command
 
 from . import clamav, device_manager, storage
 from .quick_actions import scan_command
@@ -21,33 +24,141 @@ from .images import inspect_raw
 from .terminal import show_logo
 
 
+class CompactHelp:
+    """Use Click's compact formatter instead of Typer's large Rich panels."""
+
+    def format_help(self, ctx, formatter):
+        click.Command.format_help(self, ctx, formatter)
+        if isinstance(self, click.Group):
+            formatter.write_paragraph()
+            formatter.write_text("Use COMMAND -h for details.")
+
+    def format_options(self, ctx, formatter):
+        # Typer arguments carry descriptions; Click's default formatter
+        # otherwise only lists options.
+        arguments = []
+        options = []
+        for parameter in self.get_params(ctx):
+            if isinstance(parameter, click.Argument):
+                label = parameter.human_readable_name
+                description = getattr(parameter, "help", "") or ""
+                if parameter.required:
+                    description += " [required]"
+                arguments.append((label, description.strip()))
+            else:
+                record = parameter.get_help_record(ctx)
+                if record:
+                    options.append(record)
+        if arguments:
+            with formatter.section("Arguments"):
+                formatter.write_dl(arguments)
+        if options:
+            with formatter.section("Options"):
+                formatter.write_dl(options)
+        if isinstance(self, click.Group):
+            self.format_commands(ctx, formatter)
+
+
+class CompactCommand(CompactHelp, TyperCommand):
+    def get_help(self, ctx):
+        return click.Command.get_help(self, ctx)
+
+
+class CompactGroup(CompactHelp, TyperGroup):
+    def get_help(self, ctx):
+        return click.Command.get_help(self, ctx)
+
+    def format_commands(self, ctx, formatter):
+        if ctx.parent is not None:
+            return click.Group.format_commands(self, ctx, formatter)
+        sections = (
+            ("Interfaces", ("gui", "tui")),
+            ("Investigation", ("devices", "cases", "evidence", "antivirus")),
+            ("System", ("doctor", "modules", "tree")),
+        )
+        remaining = set(self.list_commands(ctx))
+        for title, names in sections + (("Other commands", tuple(sorted(remaining - {
+                name for _, group in sections for name in group}))),):
+            rows = []
+            for name in names:
+                command = self.get_command(ctx, name)
+                if command is not None and not command.hidden:
+                    rows.append((name, command.get_short_help_str(limit=100)))
+            if rows:
+                with formatter.section(title):
+                    formatter.write_dl(rows)
+
+
 class VigilCLI(typer.Typer):
     def __call__(self, *args, **kwargs):
-        # Bare invocation displays help, including in non-interactive shells.
-        if (not sys.argv[1:] and not args and kwargs.get("args") is None
-                and "_VIGIL_COMPLETE" not in os.environ):
-            kwargs["args"] = ["--help"]
-        if sys.stderr.isatty() and "_VIGIL_COMPLETE" not in os.environ:
-            if os.environ.get("TERM") not in (None, "dumb"):
-                print("\033[H\033[2J", end="", file=sys.stderr, flush=True)
-            show_logo(stream=sys.stderr)
+        # Preserve the shared logo on interactive help; never clear the screen.
+        # Non-interactive output remains suitable for scripts and completion.
+        arguments = list(kwargs.get("args") if kwargs.get("args") is not None
+                         else (args[0] if args else sys.argv[1:]))
+        if "_VIGIL_COMPLETE" not in os.environ:
+            if not arguments:
+                arguments = ["--help"]
+            # A bare group is an explicit help request, with a successful exit.
+            group = get_command(self)
+            for name in arguments:
+                if not isinstance(group, click.Group) or name not in group.commands:
+                    break
+                group = group.commands[name]
+            else:
+                if isinstance(group, click.Group):
+                    arguments.append("--help")
+            if sys.stderr.isatty() and ("--help" in arguments or "-h" in arguments):
+                show_logo(stream=sys.stderr)
+        if not args:
+            kwargs["args"] = arguments
         return super().__call__(*args, **kwargs)
 
 
-app = VigilCLI(name="vigil", no_args_is_help=True)
-modules = typer.Typer(no_args_is_help=True)
-cases = typer.Typer(no_args_is_help=True)
-evidence = typer.Typer(no_args_is_help=True)
-devices = typer.Typer(no_args_is_help=True, help="Manage devices / Gérer les périphériques.")
-antivirus = typer.Typer(no_args_is_help=True, help="ClamAV avec le profil Vigil / ClamAV using the Vigil profile.")
-yara_commands = typer.Typer(no_args_is_help=True)
+HELP_SETTINGS = {"help_option_names": ["-h", "--help"], "max_content_width": 88}
+
+
+def command_group(help_text):
+    return typer.Typer(cls=CompactGroup, no_args_is_help=True,
+                       context_settings=HELP_SETTINGS, help=help_text,
+                       rich_markup_mode=None)
+
+
+app = VigilCLI(name="vigil", cls=CompactGroup, no_args_is_help=True,
+               context_settings=HELP_SETTINGS, rich_markup_mode=None,
+               add_completion=True)
+modules = command_group("Discover available analysis modules.")
+cases = command_group("Create, list, import and export cases.")
+evidence = command_group("Register, inspect and verify evidence.")
+devices = command_group("Manage devices and protected mounts.")
+antivirus = command_group("Manage ClamAV scans and signature databases.")
+yara_commands = command_group("Manage the local YARA rule catalog.")
 antivirus.add_typer(yara_commands, name="yara")
 app.add_typer(antivirus, name="antivirus")
 app.add_typer(modules, name="modules")
 app.add_typer(cases, name="cases")
 app.add_typer(evidence, name="evidence")
 app.add_typer(devices, name="devices")
-DatabaseOption = Annotated[Optional[Path], typer.Option("--db")]
+DatabaseOption = Annotated[Optional[Path], typer.Option("--db", help="Alternative case database path.")]
+
+
+def tree_lines(group, prefix=""):
+    """Read the actual Click registry built by Typer, including future groups."""
+    ctx = click.Context(group)
+    commands = [(name, group.get_command(ctx, name)) for name in group.list_commands(ctx)]
+    commands = [(name, cmd) for name, cmd in commands if cmd is not None and not cmd.hidden]
+    for index, (name, cmd) in enumerate(commands):
+        last = index == len(commands) - 1
+        yield prefix + ("└── " if last else "├── ") + name
+        if isinstance(cmd, click.Group):
+            yield from tree_lines(cmd, prefix + ("    " if last else "│   "))
+
+
+@app.command("tree", cls=CompactCommand, epilog="Example: vigil tree")
+def show_tree():
+    """Show the complete command hierarchy."""
+    typer.echo("vigil")
+    for line in tree_lines(get_command(app)):
+        typer.echo(line)
 
 
 def show_version(requested: bool):
@@ -91,24 +202,27 @@ def device_command():
         raise typer.Exit(1) from error
 
 
-@devices.command("list")
+@devices.command("list", cls=CompactCommand, help="List block devices.",
+                  epilog="Example: vigil devices list")
 def list_devices():
-    """List block devices / Lister les périphériques bloc."""
+    """List block devices"""
     with device_command():
         emit({"devices": device_manager.inventory()})
 
 
-@devices.command("triage")
-def triage_device(device: Optional[str] = None, zone: str = "investigation"):
-    """Select and validate a device / Sélectionner et valider un périphérique."""
+@devices.command("triage", cls=CompactCommand, help="Select and validate a device.",
+                  epilog="Example: vigil devices triage --device /dev/sdb")
+def triage_device(device: Optional[str] = typer.Option(None, help="Block device to select, e.g. /dev/sdb."), zone: str = typer.Option("investigation", help="Zone: investigation (read-only) or storage.")):
+    """Select and validate a device"""
     with device_command():
         emit(device_manager.triage(zone, device))
 
 
-@devices.command("mount")
-def mount_device(device: Optional[str] = None, zone: str = "investigation",
-                 confirm_write: bool = typer.Option(False, "--confirm-write")):
-    """Mount a device in a Vigil zone / Monter un périphérique dans une zone Vigil."""
+@devices.command("mount", cls=CompactCommand, help="Mount a device in a Vigil zone.",
+                  epilog="Example: vigil devices mount --device /dev/sdb --zone investigation")
+def mount_device(device: Optional[str] = typer.Option(None, help="Block device to select, e.g. /dev/sdb."), zone: str = typer.Option("investigation", help="Zone: investigation (read-only) or storage."),
+                 confirm_write: bool = typer.Option(False, "--confirm-write", help="Explicitly allow a writable storage operation; verify the destination.")):
+    """Mount a device in a Vigil zone"""
     with device_command():
         result = device_manager.operate("mount", zone, device=device, confirm_write=confirm_write)
         emit(result)
@@ -116,9 +230,10 @@ def mount_device(device: Optional[str] = None, zone: str = "investigation",
             raise typer.Exit(1)
 
 
-@devices.command("unmount")
-def unmount_device(target: Optional[str] = None, zone: str = "investigation"):
-    """Unmount a Vigil resource / Démonter une ressource Vigil."""
+@devices.command("unmount", cls=CompactCommand, help="Unmount a Vigil resource.",
+                  epilog="Example: vigil devices unmount --target /investigation/sdb1")
+def unmount_device(target: Optional[str] = typer.Option(None, help="Target mount point."), zone: str = typer.Option("investigation", help="Zone: investigation (read-only) or storage.")):
+    """Unmount a Vigil resource"""
     with device_command():
         result = device_manager.operate("unmount", zone, target=target)
         emit(result)
@@ -126,16 +241,18 @@ def unmount_device(target: Optional[str] = None, zone: str = "investigation"):
             raise typer.Exit(1)
 
 
-@devices.command("status")
+@devices.command("status", cls=CompactCommand, help="Show mounted resources.",
+                  epilog="Example: vigil devices status")
 def device_status():
-    """Show mounted resources / Afficher les ressources montées."""
+    """Show mounted resources"""
     with device_command():
         emit({"mounts": device_manager.status()})
 
 
-@devices.command("verify")
-def verify_devices(target: Optional[str] = None):
-    """Verify mount identity and protections / Vérifier l’identité et les protections."""
+@devices.command("verify", cls=CompactCommand, help="Verify mount identity and protections.",
+                  epilog="Example: vigil devices verify")
+def verify_devices(target: Optional[str] = typer.Option(None, help="Target mount point.")):
+    """Verify mount identity and protections"""
     with device_command():
         resources = [row for row in device_manager.status() if target is None or row["mountpoint"] == target]
         verified = all(row["verified"] for row in resources) and (target is None or bool(resources))
@@ -144,13 +261,14 @@ def verify_devices(target: Optional[str] = None):
             raise typer.Exit(1)
 
 
-@app.command("tui")
+@app.command("tui", cls=CompactCommand, help="Open the terminal workspace.",
+                  epilog="Example: vigil tui --lang en")
 def launch_tui(
     db: DatabaseOption = None,
-    lang: Annotated[Optional[str], typer.Option("--lang", help="Français (fr) / English (en)")] = None,
-    operator: Annotated[Optional[str], typer.Option("--operator")] = None,
+    lang: Annotated[Optional[str], typer.Option("--lang", help="TUI language: fr or en.")] = None,
+    operator: Annotated[Optional[str], typer.Option("--operator", help="Operator name.")] = None,
 ):
-    """Open the terminal workspace / Ouvrir l’espace de travail terminal."""
+    """Open the terminal workspace"""
     if lang is not None and lang not in {"fr", "en"}:
         raise typer.BadParameter("Français (fr) / English (en)", param_hint="--lang")
     if not sys.stdin.isatty() or not sys.stdout.isatty():
@@ -183,15 +301,17 @@ def launch_tui(
     raise typer.Exit(supervise(arguments, interface="tui", state=state))
 
 
-@app.command("gui")
+@app.command("gui", cls=CompactCommand, help="Open the graphical Qt workspace.",
+                  epilog="Example: vigil gui")
 def launch_gui():
-    """Open the Qt workspace / Ouvrir l’espace de travail Qt."""
+    """Open the Qt workspace"""
     from .session import supervise
 
     raise typer.Exit(supervise([]))
 
 
-@yara_commands.command("list")
+@yara_commands.command("list", cls=CompactCommand, help="List the bundled YARA rule manifest.",
+                  epilog="Example: vigil antivirus yara list")
 def list_yara():
     from .yara_manager import bundled_manifest
 
@@ -199,8 +319,9 @@ def list_yara():
         emit(bundled_manifest())
 
 
-@yara_commands.command("import")
-def import_yara(path: Path, profile: str = "standard"):
+@yara_commands.command("import", cls=CompactCommand, help="Import and validate local YARA rules.",
+                  epilog="Example: vigil antivirus yara import rules.yar --profile deep")
+def import_yara(path: Annotated[Path, typer.Argument(help="Input file or directory path.")], profile: str = typer.Option("standard", help="YARA rule profile: standard or deep.")):
     from .yara_manager import import_rules
 
     with command():
@@ -214,7 +335,8 @@ def import_yara(path: Path, profile: str = "standard"):
             raise ValueError(str(error)) from error
 
 
-@yara_commands.command("purge-legacy")
+@yara_commands.command("purge-legacy", cls=CompactCommand, help="Remove obsolete legacy YARA rules.",
+                  epilog="Example: vigil antivirus yara purge-legacy")
 def purge_yara():
     from .yara_catalogue import purge_legacy
 
@@ -222,14 +344,16 @@ def purge_yara():
         emit({"removed": purge_legacy(log=lambda _: None)})
 
 
-@antivirus.command("status")
+@antivirus.command("status", cls=CompactCommand, help="Show the active ClamAV signature status.",
+                  epilog="Example: vigil antivirus status")
 def antivirus_status(db: DatabaseOption = None):
     """Verify and show the active Vigil signature set."""
     with command():
         emit(clamav.signature_status(clamav.signatures_path(db or storage.default_database())))
 
 
-@antivirus.command("update")
+@antivirus.command("update", cls=CompactCommand, help="Update and verify ClamAV signatures.",
+                  epilog="Example: vigil antivirus update")
 def antivirus_update(db: DatabaseOption = None):
     """Update the Vigil signature set and verify it with ClamScan."""
     from . import dev_mode
@@ -241,8 +365,9 @@ def antivirus_update(db: DatabaseOption = None):
         clamav.describe(clamav.refresh_signatures(clamav.signatures_path(state)))
 
 
-@antivirus.command("scan")
-def antivirus_scan(path: Path, db: DatabaseOption = None,
+@antivirus.command("scan", cls=CompactCommand, help="Scan a readable path with ClamAV (not the consolidated USB workflow).",
+                  epilog="Example: vigil antivirus scan /path/to/file")
+def antivirus_scan(path: Annotated[Path, typer.Argument(help="Input file or directory path.")], db: DatabaseOption = None,
                    offline: bool = typer.Option(False, "--offline", help="Explicitly accept stale signatures.")):
     """Scan a readable path with the Vigil signature set."""
     from . import dev_mode
@@ -266,13 +391,15 @@ def antivirus_scan(path: Path, db: DatabaseOption = None,
         raise typer.Exit(status)
 
 
-@app.command("doctor")
+@app.command("doctor", cls=CompactCommand, help="Check system dependencies and configuration.",
+                  epilog="Example: vigil doctor")
 def doctor_command():
     emit(doctor())
 
 
-@modules.command("list")
-def list_modules(category: Optional[str] = None):
+@modules.command("list", cls=CompactCommand, help="List available analysis modules.",
+                  epilog="Example: vigil modules list")
+def list_modules(category: Optional[str] = typer.Option(None, help="Filter by module category.")):
     manifests, errors = discover(BUILTIN_MODULES)
     emit({"modules": [
         manifest.model_dump() for manifest in manifests.values()
@@ -282,15 +409,17 @@ def list_modules(category: Optional[str] = None):
         raise typer.Exit(1)
 
 
-@cases.command("create")
-def create(name: str, operator: str = typer.Option(...), db: DatabaseOption = None):
+@cases.command("create", cls=CompactCommand, help="Create a new investigation case.",
+                  epilog="Example: vigil cases create Example --operator Analyst")
+def create(name: Annotated[str, typer.Argument(help="Case name.")], operator: str = typer.Option(..., help="Operator name."), db: DatabaseOption = None):
     with command():
         with storage.database(db or storage.default_database()) as connection:
             case_id = storage.create_case(connection, name, operator)
         emit({"id": case_id})
 
 
-@cases.command("list")
+@cases.command("list", cls=CompactCommand, help="List active investigation cases.",
+                  epilog="Example: vigil cases list")
 def list_cases(db: DatabaseOption = None):
     with command():
         with storage.database(db or storage.default_database()) as connection:
@@ -299,8 +428,9 @@ def list_cases(db: DatabaseOption = None):
         emit(result)
 
 
-@cases.command("import")
-def import_case(path: Path, operator: str = typer.Option(...), db: DatabaseOption = None):
+@cases.command("import", cls=CompactCommand, help="Import a legacy project directory.",
+                  epilog="Example: vigil cases import /path/to/project --operator Analyst")
+def import_case(path: Annotated[Path, typer.Argument(help="Input file or directory path.")], operator: str = typer.Option(..., help="Operator name."), db: DatabaseOption = None):
     with command():
         path = path.resolve(strict=True)
         name, raw = storage.read_legacy_project(path)
@@ -309,21 +439,24 @@ def import_case(path: Path, operator: str = typer.Option(...), db: DatabaseOptio
         emit({"id": case_id, "legacy_path": str(path)})
 
 
-@cases.command("verify-archive")
-def verify_case_archive(path: Path):
+@cases.command("verify-archive", cls=CompactCommand, help="Verify an exported case archive.",
+                  epilog="Example: vigil cases verify-archive case.tar.gz")
+def verify_case_archive(path: Annotated[Path, typer.Argument(help="Input file or directory path.")]):
     with command():
         result = verify_archive(path)
         emit({**asdict(result), "status": "valid-partial" if result.missing else "valid"})
 
 
-@cases.command("import-archive")
-def import_case_archive(path: Path, operator: str = typer.Option(...), db: DatabaseOption = None):
+@cases.command("import-archive", cls=CompactCommand, help="Import a verified case archive.",
+                  epilog="Example: vigil cases import-archive case.tar.gz --operator Analyst")
+def import_case_archive(path: Annotated[Path, typer.Argument(help="Input file or directory path.")], operator: str = typer.Option(..., help="Operator name."), db: DatabaseOption = None):
     with command():
         emit(import_archive(db or storage.default_database(), path, operator))
 
 
-@cases.command("export")
-def export(case_id: str, destination: Path, operator: str = typer.Option(...),
+@cases.command("export", cls=CompactCommand, help="Export a case and its available evidence.",
+                  epilog="Example: vigil cases export CASE_ID /destination --operator Analyst")
+def export(case_id: Annotated[str, typer.Argument(help="Case identifier.")], destination: Annotated[Path, typer.Argument(help="Export destination directory.")], operator: str = typer.Option(..., help="Operator name."),
            db: DatabaseOption = None, name: str = typer.Option("affaire", help="Archive name before the fixed .tar.gz extension.")):
     with command():
         result = export_case(db or storage.default_database(), case_id, operator, destination, name)
@@ -332,28 +465,32 @@ def export(case_id: str, destination: Path, operator: str = typer.Option(...),
               "missing_evidence": result.missing})
 
 
-@evidence.command("add")
-def add(case_id: str, path: Path, operator: str = typer.Option(...),
+@evidence.command("add", cls=CompactCommand, help="Register a file and preserve its evidence copy.",
+                  epilog="Example: vigil evidence add CASE_ID /path/to/file --operator Analyst")
+def add(case_id: Annotated[str, typer.Argument(help="Case identifier.")], path: Annotated[Path, typer.Argument(help="Input file or directory path.")], operator: str = typer.Option(..., help="Operator name."),
         db: DatabaseOption = None):
     with command():
         emit(storage.register_file(db or storage.default_database(), case_id, path, operator))
 
 
-@evidence.command("migrate")
-def migrate_evidence(case_id: str, operator: str = typer.Option(...), db: DatabaseOption = None):
+@evidence.command("migrate", cls=CompactCommand, help="Migrate and verify legacy local evidence copies.",
+                  epilog="Example: vigil evidence migrate CASE_ID --operator Analyst")
+def migrate_evidence(case_id: Annotated[str, typer.Argument(help="Case identifier.")], operator: str = typer.Option(..., help="Operator name."), db: DatabaseOption = None):
     """Migrate and verify legacy local evidence copies."""
     with command():
         emit(storage.migrate_evidence_copies(db or storage.default_database(), case_id, operator))
 
 
-@evidence.command("list")
-def list_evidence(case_id: str, db: DatabaseOption = None):
+@evidence.command("list", cls=CompactCommand, help="List evidence registered in a case.",
+                  epilog="Example: vigil evidence list CASE_ID")
+def list_evidence(case_id: Annotated[str, typer.Argument(help="Case identifier.")], db: DatabaseOption = None):
     with command():
         emit(storage.case_evidence_rows(db or storage.default_database(), case_id))
 
 
-@evidence.command("verify")
-def verify(evidence_id: str, operator: str = typer.Option(...), db: DatabaseOption = None,
+@evidence.command("verify", cls=CompactCommand, help="Verify evidence integrity against its registered hash.",
+                  epilog="Example: vigil evidence verify EVIDENCE_ID --operator Analyst --copy")
+def verify(evidence_id: Annotated[str, typer.Argument(help="Evidence identifier.")], operator: str = typer.Option(..., help="Operator name."), db: DatabaseOption = None,
            use_copy: bool = typer.Option(False, "--copy", help="Verify the local evidence copy")):
     with command():
         result = storage.verify_file(db or storage.default_database(), evidence_id, operator, use_copy=use_copy)
@@ -362,8 +499,9 @@ def verify(evidence_id: str, operator: str = typer.Option(...), db: DatabaseOpti
             raise typer.Exit(2)
 
 
-@evidence.command("inspect-raw")
-def inspect_raw_command(path: Path, sector_size: int = 512):
+@evidence.command("inspect-raw", cls=CompactCommand, help="Inspect a RAW image without mounting it.",
+                  epilog="Example: vigil evidence inspect-raw image.raw")
+def inspect_raw_command(path: Annotated[Path, typer.Argument(help="Input file or directory path.")], sector_size: int = typer.Option(512, help="Logical sector size in bytes.")):
     with command():
         emit(inspect_raw(path, sector_size))
 

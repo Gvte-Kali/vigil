@@ -136,7 +136,7 @@ class CliLaunchersTest(unittest.TestCase):
 
     def test_existing_cli_entry_point_shows_logo_before_help(self):
         # An editable install keeps the original launcher after a git pull.
-        for arguments, status in (([], 2), (["--help"], 0), (["cases", "--help"], 0)):
+        for arguments, status in (([], 0), (["--help"], 0), (["cases", "--help"], 0), (["antivirus", "yara", "import", "-h"], 0)):
             with self.subTest(arguments=arguments):
                 master, terminal = pty.openpty()
                 try:
@@ -150,5 +150,6 @@ class CliLaunchersTest(unittest.TestCase):
                     os.close(terminal)
                     os.close(master)
                 self.assertEqual(result.returncode, status)
-                self.assertTrue(output.startswith(b"\x1b[H\x1b[2JVigil\r\n"), output)
+                self.assertTrue(output.startswith(b"Vigil\r\n"), output)
+                self.assertNotIn(b"\x1b[2J", output)
                 self.assertIn(b"Usage:", output)

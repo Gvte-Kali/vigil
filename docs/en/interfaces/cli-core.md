@@ -32,3 +32,12 @@ vigil evidence --help
 ```
 
 Bare `vigil` displays help; `vigil tui` opens terminal menus. Never run write commands without confirming source, destination and permissions.
+
+CLI help defaults to English. Both `-h` and `--help` work at every level. `vigil tree` displays the complete command hierarchy. Interactive help retains the Vigil logo without clearing the terminal.
+
+```bash
+vigil tree
+vigil antivirus -h
+vigil antivirus yara -h
+vigil antivirus yara import -h
+```
