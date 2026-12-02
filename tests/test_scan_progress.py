@@ -31,3 +31,14 @@ class ScanProgressTest(unittest.TestCase):
             (root / "file").write_text("data")
             (root / "alias").symlink_to(root / "file")
             self.assertEqual(progress.count_files(root), 1)
+
+    def test_partition_progress_uses_global_offset(self):
+        def source():
+            yield b"one: OK\n"
+            time.sleep(.08)
+        output = io.StringIO()
+        progress.monitor(source(), io.BytesIO(), 10, output, embedded=True, interval=.02,
+                         offset=10, global_total=20, target_index=2, target_count=2)
+        frames = [json.loads(line.split(" ", 1)[1]) for line in output.getvalue().split("\n") if line.startswith("\x1eVIGIL_PROGRESS ")]
+        self.assertTrue(any(f["percent"] == 55 for f in frames))
+        self.assertTrue(all("target 2/2" in f["detail"] for f in frames))

@@ -303,9 +303,7 @@ if [ "${#SCAN_DIRS[@]}" -eq 0 ]; then
 fi
 
 for idx in "${!SCAN_DIRS[@]}"; do
-    size=$(du -sh "${SCAN_DIRS[$idx]}" 2>/dev/null | awk '{print $1}' || echo "?")
-    files=$(find "${SCAN_DIRS[$idx]}" -type f 2>/dev/null | wc -l || echo 0)
-    echo -e "  ${BOLD}${BLUE}[$((idx+1))]${NC}  ${BOLD}${SCAN_DIRS[$idx]}${NC}  ${GREY}•${NC} ${BOLD}$size${NC} ${GREY}•${NC} ${BOLD}$files${NC} ${GREY}fichier(s)${NC}"
+    echo -e "  ${BOLD}${BLUE}[$((idx+1))]${NC}  ${BOLD}${SCAN_DIRS[$idx]}${NC}"
 done
 echo ""
 echo -e "  ${BOLD}${BLUE}[t]${NC}  ${BOLD}Tous les dossiers${NC}"
@@ -453,6 +451,30 @@ cleanup_tmp_logs() {
     done
 }
 trap cleanup_tmp_logs EXIT
+# Enumerate each selected target once, before scanning, for cumulative progress.
+declare -A target_counts=()
+valid_targets=()
+global_total=0
+global_completed=0
+global_started=$SECONDS
+for target in "${TARGETS[@]}"; do
+    # Avoid duplicate selections and do not silently turn a failed count into zero.
+    [ -z "${target_counts[$target]+present}" ] || continue
+    echo "Enumerating $target..."
+    if count=$(python3 "$VIGIL_BASE/scripts/clamav/vigil_scan_progress.py" --count "$target"); then
+        target_counts["$target"]="$count"
+        global_total=$((global_total + count))
+        valid_targets+=("$target")
+    else
+        ERRORS=$((ERRORS + 1))
+        echo "File enumeration incomplete: $target" >&2
+        if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
+            printf '0 2\n' >> "$VIGIL_ANTIVIRUS_REPORT_RUN/scan-coverage.tsv"
+        fi
+    fi
+done
+TARGETS=("${valid_targets[@]}")
+target_index=0
 for target in "${TARGETS[@]}"; do
     target_name=$(basename "$target")
     SCANNED_DIRS+=("$target_name")
@@ -460,16 +482,9 @@ for target in "${TARGETS[@]}"; do
     echo ""
     mkdir -p "$RAPPORTS_DIR" 2>/dev/null || true
 
-    # Nombre de fichiers à scanner (pour la barre de progression). Le
-    # comptage peut prendre du temps sur un gros périphérique.
-    echo -ne "${GREY}Comptage des fichiers à scanner...${NC}"
-    TOTAL_FILES=$(python3 "$VIGIL_BASE/scripts/clamav/vigil_scan_progress.py" --count "$target") || {
-        echo "File enumeration incomplete / Recensement incomplet." >&2
-        ERRORS=$((ERRORS + 1))
-        continue
-    }
-    echo -e "\r${GREY}Fichiers à scanner : ${NC}${BOLD}${TOTAL_FILES}${NC}        "
-    echo ""
+    target_index=$((target_index + 1))
+    TOTAL_FILES=${target_counts[$target]}
+    printf 'Target %s/%s | %s expected files | %s total expected\n' "$target_index" "${#TARGETS[@]}" "$TOTAL_FILES" "$global_total"
 
     # Fichier journal : persistant (--log) ou temporaire (PDF seulement).
     if [ "$GEN_LOG" -eq 1 ]; then
@@ -513,7 +528,7 @@ for target in "${TARGETS[@]}"; do
     printf 'Vigil ClamAV metadata: ' >> "$LOG_FILE"
     cat -- "$signature_log" >> "$LOG_FILE"
     "${SCANNER[@]}" --recursive $CLAM_OPTS "$target" 2>&1 \
-        | progress_monitor "$LOG_FILE" "$TOTAL_FILES" "$USE_TTY"
+        | progress_monitor "$LOG_FILE" "$TOTAL_FILES" "$USE_TTY" --offset "$global_completed" --global-total "$global_total" --elapsed "$((SECONDS-global_started))" --target-index "$target_index" --target-count "${#TARGETS[@]}"
     scan_statuses=("${PIPESTATUS[@]}")
     CLAM_RC=${scan_statuses[0]:-2}
     if [ "${scan_statuses[1]:-2}" -ne 0 ]; then CLAM_RC=2; fi
@@ -542,6 +557,7 @@ for target in "${TARGETS[@]}"; do
     INFECTED_EFFECTIVE=$((INFECTED > ENCRYPTED ? INFECTED - ENCRYPTED : 0))
     ENCRYPTED_TOTAL=$((ENCRYPTED_TOTAL + ENCRYPTED))
     SCANNED=$(grep -i "Scanned files:" "$LOG_FILE" 2>/dev/null | awk -F: '{print $2}' | xargs || echo "0")
+    if [[ "$SCANNED" =~ ^[0-9]+$ ]]; then global_completed=$((global_completed + SCANNED)); fi
     echo ""
     if [ "$CLAM_RC" = "0" ]; then
         echo -e "${GREEN}✅ Aucun fichier infecté dans $target ($SCANNED fichiers scannés).${NC}"

@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vigil.progress import LiveActivity, duration, safe
 
 
-def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0.5):
+def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0.5, offset=0, global_total=None, elapsed_offset=0, target_index=1, target_count=1):
     events = queue.Queue(maxsize=256)
     def reader():
         try:
@@ -27,15 +27,18 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
     last = time.monotonic()
     done = infected = encrypted = 0
     failed = False
+    expected = total if global_total is None else global_total
 
     def format_frame(state, elapsed, dots):
         completed, alerts, locked, last_output = state
         quiet = time.monotonic() - last_output
-        pct = min(99, completed * 100 // total) if total else None
-        eta = duration(elapsed * (total - completed) / completed) if 0 < completed < total and quiet < 15 else "unknown"
+        cumulative = offset + completed
+        pct = min(99, cumulative * 100 // expected) if expected else None
+        global_elapsed = elapsed + elapsed_offset
+        eta = duration(global_elapsed * (expected - cumulative) / cumulative) if 0 < cumulative < expected and quiet < 15 else "unknown"
         label = "Scanning" if quiet < 15 else "Waiting for engine output" if quiet < 60 else "Long-running analysis"
-        return pct, (f"{label}{dots} | {completed}/{total or '?'} results | alerts {alerts} | "
-                     f"encrypted {locked} | elapsed {duration(elapsed)} | ETA {eta} | silence {int(quiet)}s")
+        return pct, (f"{label}{dots} | target {target_index}/{target_count} | {cumulative}/{expected or '?'} global results | "
+                     f"local {completed}/{total or '?'} | elapsed {duration(global_elapsed)} | ETA {eta} | alerts {alerts} | encrypted {locked} | silence {int(quiet)}s")
 
     activity = LiveActivity("clamav", stream=output, tty=tty, embedded=embedded,
                             interval=interval, formatter=format_frame)
@@ -89,6 +92,11 @@ def main():
     parser.add_argument("log", nargs="?")
     parser.add_argument("total", nargs="?", type=int, default=0)
     parser.add_argument("tty", nargs="?", type=int, default=0)
+    parser.add_argument("--offset", type=int, default=0)
+    parser.add_argument("--global-total", type=int)
+    parser.add_argument("--elapsed", type=int, default=0)
+    parser.add_argument("--target-index", type=int, default=1)
+    parser.add_argument("--target-count", type=int, default=1)
     args = parser.parse_args()
     if args.count:
         try:
@@ -101,7 +109,9 @@ def main():
             return 2
     with open(args.log, "ab") as log:
         return monitor(sys.stdin.buffer, log, args.total, sys.stdout, tty=bool(args.tty),
-                       embedded=os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1")
+                       embedded=os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1",
+                       offset=args.offset, global_total=args.global_total, elapsed_offset=args.elapsed,
+                       target_index=args.target_index, target_count=args.target_count)
 
 
 if __name__ == "__main__":
