@@ -60,3 +60,7 @@ ReportLab et Pillow disponibles :
 ```bash
 python -m scripts.pdf.demo_reports --output /tmp/vigil-pdf-demo --files 84
 ```
+
+
+### Présentation des opérations
+Les terminaux interactifs compatibles affichent des panneaux Rich et des compteurs actualisés. Les sorties intégrées conservent les événements de progression ; les journaux techniques restent disponibles. Le mode `--verbose` du scan antivirus affiche les résultats détaillés. Le rapport consolidé regroupe les découvertes par fichier, conserve les qualifications et distingue la couverture du verdict. Le logo de l’entité apparaît en grand sur la couverture lorsqu’il est configuré.

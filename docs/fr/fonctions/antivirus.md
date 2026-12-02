@@ -40,3 +40,7 @@ Lire le verdict et la couverture séparément. `yara-python`, `oletools`, `LnkPa
 ## Antivirus dans une affaire déjà montée
 
 Dans **Investigation → Affaire en cours → Analyses**, sélectionner **Scan antivirus** puis choisir **Standard** ou **Approfondi**. Vigil vérifie les montages en lecture seule et lance ClamAV, YARA et les contrôles complémentaires sur les supports déjà montés. **Aucun montage ni démontage n'est effectué** dans ce parcours. Les résultats et le rapport consolidé sont associés à l'affaire courante ; le support reste monté à la fin et doit être démonté séparément. Le menu **Actions rapides → Antivirus** conserve son parcours autonome de montage, scan et démontage.
+
+
+### Présentation des opérations
+Les terminaux interactifs compatibles affichent des panneaux Rich et des compteurs actualisés. Les sorties intégrées conservent les événements de progression ; les journaux techniques restent disponibles. Le mode `--verbose` du scan antivirus affiche les résultats détaillés. Le rapport consolidé regroupe les découvertes par fichier, conserve les qualifications et distingue la couverture du verdict. Le logo de l’entité apparaît en grand sur la couverture lorsqu’il est configuré.

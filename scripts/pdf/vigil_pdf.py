@@ -2869,27 +2869,40 @@ def append_file_findings(story, styles, summary, parsed_logs, tr):
     missing = tr("Non renseigné", "Not available")
     heading = ParagraphStyle("FindingFile", parent=styles["TableValueBold"],
                              keepWithNext=True, spaceBefore=9, spaceAfter=2)
-    # One continuous table avoids repeated per-file table headers and duplicated
-    # per-engine appendices. The path remains present on every evidence row.
-    rows = []
-    qualifications = []
+    # Full-width file paths retain literal separators and avoid narrow-column
+    # wrapping. Repeat the path every four indicators for page navigation.
+    cell = ParagraphStyle("CompactFinding", fontName=BODY_FONT, fontSize=9,
+                          leading=11, splitLongWords=1)
+    path_style = ParagraphStyle("CompactFindingPath", parent=cell, fontName=BOLD_FONT)
+    rows = [[Paragraph(tr("Qualification / moteur", "Classification / engine"), styles["TableLabel"]),
+             Paragraph(tr("Résultat et contexte", "Result and context"), styles["TableLabel"])]]
+    commands = [("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5)]
     for path, records in sorted(files.items()):
         records = list(dict.fromkeys(records))
         concordant = {engine for engine, severity, _, _ in records
                       if severity in {"threat", "suspicious"}}
-        correlated = len(concordant) > 1
         for index, (tool, severity, code, detail) in enumerate(records):
+            if index % 4 == 0:
+                row = len(rows)
+                rows.append([_ReportParagraph(esc(path or missing), path_style), ""])
+                commands.extend([("SPAN", (0, row), (1, row)),
+                                 ("BACKGROUND", (0, row), (-1, row), COLOR_LIGHT)])
             marker, label = badges.get(severity, ("i", missing))
-            engine = "YARA" if tool == "yara" else tool
-            if correlated and index == 0:
+            if len(concordant) > 1 and index == 0:
                 label += tr(" · concordance", " · correlation")
-            rows.append((path or missing, f"[{marker}] {label} · {engine}",
-                         code + (" — " + detail if detail else "")))
-            qualifications.append(severity)
-    story.append(av_detail_table(
-        [tr("Fichier", "File"), tr("Qualification / moteur", "Classification / engine"),
-         tr("Résultat et contexte", "Result and context")],
-        rows, [59, 38, 68], styles, qualifications=qualifications))
+            engine = "YARA" if tool == "yara" else tool
+            row = len(rows)
+            rows.append([_ReportParagraph(esc(f"[{marker}] {label} · {engine}"), cell),
+                         _ReportParagraph(esc(code + (" — " + detail if detail else "")), cell)])
+            commands.append(("LINEBELOW", (0, row), (-1, row), 0.3, COLOR_BORDER))
+    table = Table(rows, colWidths=[43 * mm, 122 * mm], repeatRows=1, splitByRow=1, splitInRow=1)
+    table.setStyle(TableStyle(commands))
+    story.append(table)
     if any(severity == "uninspected" and tool == "ClamAV"
            for records in files.values() for tool, severity, _, _ in records):
         story.append(Paragraph(tr("Archives chiffrées non inspectées : voir les lignes ClamAV non inspectées ci-dessus.",

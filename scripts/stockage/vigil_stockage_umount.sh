@@ -1,4 +1,5 @@
 #!/bin/bash
+export VIGIL_VISUAL_PANELS=1
 set -uo pipefail
 
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"

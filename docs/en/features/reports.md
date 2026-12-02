@@ -58,3 +58,7 @@ fictional reports in each language:
 ```bash
 python -m scripts.pdf.demo_reports --output /tmp/vigil-pdf-demo --files 84
 ```
+
+
+### Operation presentation
+Compatible interactive terminals display Rich panels and live counters. Embedded outputs retain progress events and technical logs remain available. Antivirus `--verbose` displays detailed results. The consolidated report groups findings by file, preserves classifications and separates coverage from verdict. A configured entity logo is displayed prominently on the cover.

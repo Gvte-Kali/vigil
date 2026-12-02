@@ -124,6 +124,7 @@ case "$SCAN_PROFILE" in
 esac
 
 export VIGIL_SCAN_PROFILE="$SCAN_PROFILE"
+export VIGIL_VISUAL_PANELS=1
 
 # --- Options transmises au scan ClamAV ---
 # Archives (contenu scanné, --scan-archive=yes explicite), alerte sur les
