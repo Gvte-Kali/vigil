@@ -51,8 +51,9 @@ class OperationStage(Horizontal):
     def update(self, label, percent, detail, done):
         self.query_one(Static).update(Text(label + (f" · {detail}" if detail else ""),
                                            no_wrap=True, overflow="ellipsis"))
-        self.query_one(ProgressBar).update(total=100 if percent is not None or done else None,
-                                           progress=100 if done else percent or 0)
+        bar = self.query_one(ProgressBar)
+        bar.display = not done or percent is not None
+        bar.update(total=100 if percent is not None else None, progress=percent or 0)
 
 
 class Form(ModalScreen):

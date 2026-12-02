@@ -194,6 +194,9 @@ print('Copied', flush=True)
 import json
 for stage, percent in [('Copie', 50), ('Copie', 100), ('Vérification SHA-256', 40)]:
     print(chr(30) + 'VIGIL_PROGRESS ' + json.dumps({'stage': stage, 'percent': percent}), flush=True)
+print(chr(30) + 'VIGIL_PROGRESS ' + json.dumps(
+    {'stage': 'Interrupted', 'done': True, 'status': 'Cancelled', 'percent': None,
+     'detail': 'Cancelled'}), flush=True)
 print('résultat conservé')
 """
         with tempfile.TemporaryDirectory() as tmp:
@@ -204,6 +207,7 @@ print('résultat conservé')
                 await pilot.pause()
                 await workspace.workers.wait_for_complete()
                 self.assertEqual(operation.status, 0)
-                self.assertEqual(list(operation.stages), ["Copie", "Vérification SHA-256"])
+                self.assertEqual(list(operation.stages), ["Copie", "Vérification SHA-256", "Interrupted"])
                 self.assertEqual([stage.query_one(ProgressBar).progress for stage in operation.stages.values()],
-                                 [100, 40])
+                                 [100, 40, 0])
+                self.assertFalse(operation.stages["Interrupted"].query_one(ProgressBar).display)

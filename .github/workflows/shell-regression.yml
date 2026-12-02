@@ -18,3 +18,4 @@ jobs:
       - run: python -m unittest discover -s tests -p test_interactive_shell.py -v
       - run: python -m unittest discover -s tests -p test_cli_launchers.py -v
       - run: python -m unittest discover -s tests -p test_cli_help.py -v
+      - run: PYTHONPATH=tests python -m unittest test_tui.TerminalWorkspaceTest.test_action_cards_reflow_and_header_remains_compact test_tui.TerminalWorkspaceTest.test_operation_progress_is_separated_by_stage -v

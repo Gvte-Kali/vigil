@@ -240,8 +240,8 @@ class Workspace(App):
                                     yield b("export-audit", "Exporter l’audit", "Export audit")
                 with VerticalScroll(id="quick"):
                     yield Static(t("Actions rapides", "Quick actions"), classes="heading")
-                    with Horizontal(id="quick-columns"):
-                        yield SectionPanel(t("Antivirus", "Antivirus"), Vertical(
+                    with Vertical(id="quick-columns"):
+                        yield SectionPanel(t("Antivirus", "Antivirus"), CardGrid(
                             ActionCard(t("Scan antivirus", "Antivirus scan"),
                                        t("Analyser un support et produire un rapport.", "Scan media and produce a report."),
                                        "scan", id="quick-scan"),
@@ -256,7 +256,7 @@ class Workspace(App):
                                        "report", id="quick-reports", classes="reports-card"),
                         ), id="antivirus-group", classes="quick-group", glyph="scan",
                            description=t("Analyse et mise à jour des signatures.", "Scan media and update signatures."))
-                        yield SectionPanel(t("Stockage", "Storage"), Vertical(
+                        yield SectionPanel(t("Stockage", "Storage"), CardGrid(
                             ActionCard(t("Monter un stockage", "Mount storage"),
                                        t("Connecter un support de travail en RW.", "Connect a work drive read-write."),
                                        "mount", id="storage-mount"),
@@ -265,7 +265,7 @@ class Workspace(App):
                                        "unmount", id="storage-unmount", classes="amber-card"),
                         ), id="storage-group", classes="quick-group", glyph="cases",
                            description=t("Supports de travail en lecture-écriture.", "Read-write work drives."))
-                        yield SectionPanel("Acquisition", Vertical(
+                        yield SectionPanel("Acquisition", CardGrid(
                             ActionCard(t("Cloner un disque", "Clone a disk"),
                                        t("Copier bit à bit vers un disque cible.", "Copy bit for bit to a target disk."),
                                        "clone", id="clone", classes="amber-card"),
@@ -846,9 +846,8 @@ class Workspace(App):
 
     def adjust_sidebar(self):
         sidebars = self.query("#sidebar")
-        for selector in ("#dashboard-columns", "#quick-columns"):
-            for panel in self.query(selector):
-                panel.set_class(self.size.width < 110, "stacked")
+        for panel in self.query("#dashboard-columns"):
+            panel.set_class(self.size.width < 110, "stacked")
         if sidebars and not self.sidebar_manual:
             sidebars.first().set_class(self.size.width < 72, "compact")
 
