@@ -2256,7 +2256,22 @@ class Workspace(QMainWindow):
                 self.notify("Montez les supports d’investigation en lecture seule.",
                             "Mount the investigation volumes read-only.")
                 return
-            self.launch_external(analysis_command(self.database_path, self.active_case_id, operator, module_id),
+            profile = "standard"
+            if module_id == "vigil.clamav":
+                labels = [
+                    self.tr_pair("Standard (ClamAV, macros, PDF, LNK, YARA ciblé)",
+                                 "Standard (ClamAV, macros, PDF, LNK, targeted YARA)"),
+                    self.tr_pair("Approfondi (YARA élargi et contrôles supplémentaires)",
+                                 "Deep (extended YARA and additional checks)"),
+                ]
+                selected, accepted = QInputDialog.getItem(
+                    self, "Vigil", self.tr_pair("Profil antivirus de l’affaire :",
+                                               "Case antivirus profile:"), labels, 0, False)
+                if not accepted:
+                    return
+                profile = "deep" if selected == labels[1] else "standard"
+            self.launch_external(analysis_command(self.database_path, self.active_case_id,
+                                                  operator, module_id, profile=profile),
                                  module_id, case_id=self.active_case_id, device_mode="analysis")
         except (OSError, sqlite3.Error, ValueError) as error:
             self.fail(error)
@@ -2480,7 +2495,22 @@ class Workspace(QMainWindow):
         )
         if response != QMessageBox.StandardButton.Yes:
             return
-        details = {"run_id": uuid4().hex, "operation": operation, "target": "/investigation"}
+        integrity = "fast"
+        if operation == "mount":
+            choices = [
+                self.tr_pair("Rapide — SHA-256 global différé",
+                             "Fast — defer whole-volume SHA-256"),
+                self.tr_pair("SHA-256 complet — progression affichée",
+                             "Full SHA-256 — show progress"),
+            ]
+            selection, accepted = QInputDialog.getItem(
+                self, "Vigil", self.tr_pair("Contrôle d’intégrité au montage :",
+                                           "Mount integrity mode:"), choices, 0, False)
+            if not accepted:
+                return
+            integrity = "full" if selection == choices[1] else "fast"
+        details = {"run_id": uuid4().hex, "operation": operation, "target": "/investigation",
+                   "integrity": integrity if operation == "mount" else "auto"}
         try:
             with storage.database(self.database_path) as connection:
                 storage.audit(connection, operator, case_id, "mount.request", details)
@@ -2490,7 +2520,7 @@ class Workspace(QMainWindow):
         try:
             case = self.active_case_item()
             self.launch_external(legacy_mount_command(
-                operation, self.database_path, case_id, case.text(), operator,
+                operation, self.database_path, case_id, case.text(), operator, integrity=integrity,
             ), operation, case_id=case_id, device_mode="operation")
         except (OSError, ValueError) as error:
             self.fail(error)

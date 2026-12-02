@@ -1374,7 +1374,21 @@ class Workspace(App):
                                      "Standard: macros, PDF, LNK and targeted YARA"), "standard"),
                                   (t("Approfondi : analyse élargie",
                                      "Deep: extended analysis"), "deep")))
-            case "storage-mount" | "storage-unmount" | "mount-case" | "unmount-case" | "run-analysis" | "export-audit":
+            case "mount-case":
+                self.ask(action, str(self.query_one("#mount-case", Button).label),
+                         choices=((t("Rapide — SHA-256 global différé", "Fast — defer whole-volume SHA-256"), "fast"),
+                                  (t("SHA-256 complet avec progression", "Full SHA-256 with progress"), "full")))
+            case "run-analysis":
+                key = self.selected_key("analysis-table")
+                if key and key.value == "vigil.clamav":
+                    self.ask(action, t("Profil antivirus de l’affaire", "Case antivirus profile"),
+                             choices=((t("Standard : ClamAV, macros, PDF, LNK, YARA ciblé",
+                                         "Standard: ClamAV, macros, PDF, LNK, targeted YARA"), "standard"),
+                                      (t("Approfondi : YARA élargi et contrôles supplémentaires",
+                                         "Deep: extended YARA and additional checks"), "deep")))
+                else:
+                    self.ask(action, str(self.query_one("#run-analysis", Button).label))
+            case "storage-mount" | "storage-unmount" | "unmount-case" | "export-audit":
                 self.ask(action, str(self.query_one(f"#{action}", Button).label))
             case "save-terminal":
                 preference = self.query_one("#terminal-preference", Select).value
@@ -1432,7 +1446,8 @@ class Workspace(App):
                 argv = acquisition_command("clone", language=self.language, interface="tui")
             case "mount-case" | "unmount-case":
                 mode = "operation"
-                argv = await asyncio.to_thread(legacy_mount_command, action.split("-")[0], self.state, case, name, operator)
+                argv = await asyncio.to_thread(legacy_mount_command, action.split("-")[0], self.state, case, name,
+                                               operator, integrity=fields.get("choice", "fast"))
             case "storage-mount" | "storage-unmount":
                 mode = "operation"
                 argv = await asyncio.to_thread(storage_command, action.split("-")[1], self.state, case, name, operator)
@@ -1441,7 +1456,8 @@ class Workspace(App):
                 if not key:
                     raise ValueError(t("Sélectionnez un module.", "Select a module."))
                 mode = "analysis"
-                argv = await asyncio.to_thread(analysis_command, self.state, case, operator, key.value)
+                argv = await asyncio.to_thread(analysis_command, self.state, case, operator, key.value,
+                                               profile=fields.get("choice", "standard"))
             case "quick-update":
                 argv = await asyncio.to_thread(update_workflow_command, self.state)
             case "quick-update-usb":

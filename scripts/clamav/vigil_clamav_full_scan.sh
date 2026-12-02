@@ -67,6 +67,7 @@ phase() {
 # --user NOM     : utilisateur passe directement (pas de sélection interactive)
 SCAN_ARGS=()
 SCAN_PROFILE=standard
+MOUNTED_ONLY=0
 GEN_PDF=1
 CUSTOM_REPORT_NAME=
 REPORT_NAME_SET=0
@@ -76,6 +77,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --profile) if [ "$#" -lt 2 ]; then echo "Missing scan profile / Profil manquant" >&2; exit 2; fi; shift; SCAN_PROFILE="$1" ;;
         --profile=*) SCAN_PROFILE="${1#--profile=}" ;;
+        --mounted-only) MOUNTED_ONLY=1 ;;
         --help) printf 'Usage: %s [--profile standard|deep] [--user OPERATOR] [--report-name NAME] [--offline]\n' "$0"; exit 0 ;;
         --pdf)    GEN_PDF=1 ;;
         --no-pdf) GEN_PDF=0 ;;
@@ -244,7 +246,7 @@ phase "$(vigil_text "[1/5] Configuration et montage du support" "[1/5] Configura
 echo ""
 print_options_table
 
-if [ ! -f "$MOUNT_SCRIPT" ]; then
+if [ "$MOUNTED_ONLY" -eq 0 ] && [ ! -f "$MOUNT_SCRIPT" ]; then
     echo -e "${RED}❌ Script de montage introuvable : $MOUNT_SCRIPT${NC}"
     ERRORS=$((ERRORS + 1))
     echo ""
@@ -255,19 +257,27 @@ if [ ! -f "$MOUNT_SCRIPT" ]; then
 fi
 
 source "$SCRIPT_DIR/clamav/vigil_scan_mounts.sh" || exit 1
-if [ -n "${VIGIL_LEGACY_CASE_DIR:-}" ]; then
-    if ! read_investigation_mounts /investigation; then
-        echo "Impossible de vérifier les montages sous /investigation." >&2
+if [ "$MOUNTED_ONLY" -eq 1 ]; then
+    phase "$(vigil_text "[1/5] Analyse des montages RO existants (aucun montage/démontage)" "[1/5] Scan existing read-only mounts (no mount/unmount)")"
+    if ! python3 -I "$VIGIL_BASE/scripts/analyse/vigil_census_mount_guard.py" >/dev/null; then
+        echo "$(vigil_text "Scan refusé : montages d’investigation non vérifiables en lecture seule." "Scan refused: investigation mounts are not verified read-only.")" >&2
         exit 1
     fi
-    if [ "${#INVESTIGATION_MOUNTS[@]}" -ne 0 ]; then
-        echo "Scan annulé : /investigation contient déjà un montage." >&2
-        exit 1
+    _mount_rc=0
+else
+    if [ -n "${VIGIL_LEGACY_CASE_DIR:-}" ]; then
+        if ! read_investigation_mounts /investigation; then
+            echo "Impossible de vérifier les montages sous /investigation." >&2
+            exit 1
+        fi
+        if [ "${#INVESTIGATION_MOUNTS[@]}" -ne 0 ]; then
+            echo "Scan annulé : /investigation contient déjà un montage." >&2
+            exit 1
+        fi
     fi
+    bash "$MOUNT_SCRIPT"
+    _mount_rc=$?
 fi
-
-bash "$MOUNT_SCRIPT"
-_mount_rc=$?
 if [ "$_mount_rc" -eq 3 ]; then
     printf '%s\n' "$(vigil_text 'Montage partiel. Analyse des volumes montés et démontage en fin de parcours.' 'Partial mounting. Scanning mounted volumes and unmounting at the end.')"
     ERRORS=$((ERRORS + 1))
@@ -349,7 +359,9 @@ fi
 # --- Etape 3 : Demontage ---
 phase "$(vigil_text "[4/5] Finalisation et démontage" "[4/5] Finalization and unmounting")"
 
-if [ ! -f "$UMOUNT_SCRIPT" ]; then
+if [ "$MOUNTED_ONLY" -eq 1 ]; then
+    echo "$(vigil_text "Supports conservés montés : démontage laissé à l’opérateur." "Devices remain mounted: unmounting is left to the operator.")"
+elif [ ! -f "$UMOUNT_SCRIPT" ]; then
     echo -e "${RED}❌ Script de démontage introuvable : $UMOUNT_SCRIPT${NC}"
     ERRORS=$((ERRORS + 1))
 else

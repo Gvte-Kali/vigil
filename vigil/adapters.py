@@ -44,7 +44,7 @@ def query_census(state, case_id, operator, index):
     return completed.stdout
 
 
-def analysis_command(state, case_id, operator, module_id):
+def analysis_command(state, case_id, operator, module_id, *, profile="standard"):
     """Build a non-privileged command for a trusted built-in case adapter."""
     from .core import BUILTIN_MODULES, discover
     from .entity import data_directory, legacy_base
@@ -61,6 +61,13 @@ def analysis_command(state, case_id, operator, module_id):
     expected_directory = base / "scripts" / ("clamav" if is_antivirus else "analyse")
     if script.parent != expected_directory:
         raise ValueError("invalid built-in analysis entrypoint")
+    if is_antivirus:
+        if profile not in {"standard", "deep"}:
+            raise ValueError("invalid antivirus scan profile")
+        # Case scanning reuses verified mounted sources; no mount/unmount.
+        script = (expected_directory / "vigil_clamav_full_scan.sh").resolve(strict=True)
+    elif profile != "standard":
+        raise ValueError("profiles apply only to antivirus")
     run_id = uuid4().hex
     custody = storage.case_storage_directory(state, case_id)
     root = custody / "analyses"
@@ -70,13 +77,16 @@ def analysis_command(state, case_id, operator, module_id):
     with storage.database(state) as connection:
         case = storage.require_active_case(connection, case_id)
         storage.audit(connection, operator, case_id, "analysis.request",
-                      {"module": module_id, "run_id": run_id, "results": str(output)})
+                      {"module": module_id, "run_id": run_id, "results": str(output),
+                       **({"profile": profile, "mounted_only": True} if is_antivirus else {})})
     output.mkdir(mode=0o700, parents=True)
-    args = ["--json-out", str(output)]
-    if module_id == "vigil.census" or is_antivirus:
-        args.extend(("--user", operator))
     if is_antivirus:
-        args.extend(("--all", "--yes", "--pdf", "--log", "--comment="))
+        args = ["--mounted-only", "--profile", profile, "--user", operator,
+                "--pdf", "--log", "--report-name", "Rapport-Vigil-consolide"]
+    else:
+        args = ["--json-out", str(output)]
+        if module_id == "vigil.census":
+            args.extend(("--user", operator))
     # Preserve the script exit code through tee. The terminal launcher keeps diagnostics visible.
     wrapper = (
         'umask 077; set -o pipefail; /usr/bin/bash "$@" 2>&1 | tee "$VIGIL_ANALYSIS_RESULTS/terminal.log"; '
