@@ -218,8 +218,13 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
     fi
 
     # --- 2.2. Calcul du hash actuel (vérification d'intégrité) ---
-    if [ "${VIGIL_CASE_INTEGRITY:-}" = "1" ]; then
-        echo "$(vigil_text "=== Vérification de l’intégrité de $MOUNT_POINT ===" "=== Checking integrity of $MOUNT_POINT ===")"
+    integrity_reference=""
+    if [ "${VIGIL_CASE_INTEGRITY:-}" = "auto" ]; then
+        reference_key=$(printf '%s' "$MOUNT_POINT" | sha256sum | awk '{print $1}')
+        integrity_reference="$PROJECT_LOG_DIR/integrity-${reference_key}.json"
+    fi
+    if [ "${VIGIL_CASE_INTEGRITY:-}" = "1" ] || { [ "${VIGIL_CASE_INTEGRITY:-}" = "auto" ] && [ -f "$integrity_reference" ]; }; then
+        echo "$(vigil_text "=== Vérification SHA-256 complète : $MOUNT_POINT ===" "=== Full SHA-256 verification: $MOUNT_POINT ===")"
         status=0
         result=$(python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" verify "$MOUNT_POINT" "$PROJECT_LOG_DIR" 2>&1) || status=$?
         echo "$result"
@@ -231,6 +236,9 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
                 ;;
             *) log_action "integrity_check" "$DEVICE" "$MOUNT_POINT" "warning" "$result" ;;
         esac
+    elif [ "${VIGIL_CASE_INTEGRITY:-}" = "auto" ]; then
+        echo "$(vigil_text "Aucune référence complète : vérification globale non effectuée (mode rapide)." "No full baseline: whole-volume verification not performed (fast mode).")"
+        log_action "integrity_check" "$DEVICE" "$MOUNT_POINT" "skipped" "Pas de référence complète"
     elif [ -n "$DEVICE" ]; then
         echo -e "$(vigil_text "${BLUE}=== Vérification de l'intégrité pour $DEVICE ($MOUNT_POINT) ===${NC}" "${BLUE}=== Verifying integrity for $DEVICE ($MOUNT_POINT) ===${NC}")"
         CURRENT_HASH=$(find "$MOUNT_POINT" -type f -exec sha256sum {} + 2>/dev/null | sort | sha256sum | awk '{print $1}' 2>/dev/null || true)

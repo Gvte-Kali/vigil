@@ -114,7 +114,7 @@ def mount_command(operation):
     return ["/usr/bin/sudo", "-k", "--", str(helper), operation]
 
 
-def legacy_mount_command(operation, state, case_id, name, operator, *, run_id=None, profile="standard"):
+def legacy_mount_command(operation, state, case_id, name, operator, *, run_id=None, profile="standard", integrity="fast"):
     names = {
         "mount": "analyse/vigil_usb_mount.sh",
         "unmount": "analyse/vigil_usb_umount.sh",
@@ -137,7 +137,11 @@ def legacy_mount_command(operation, state, case_id, name, operator, *, run_id=No
                f"VIGIL_ACTIVE_USER={label(operator)}", f"VIGIL_LEGACY_CASE_DIR={directory}"]
     arguments = []
     if operation in {"mount", "unmount"}:
-        context.append("VIGIL_CASE_INTEGRITY=1")
+        if integrity not in {"fast", "full"}:
+            raise ValueError("invalid integrity mode")
+        context.append("VIGIL_CASE_INTEGRITY=" + (
+            ("1" if integrity == "full" else "deferred") if operation == "mount" else "auto"
+        ))
     if operation == "scan":
         if profile not in {"standard", "deep"}:
             raise ValueError("invalid antivirus scan profile")
