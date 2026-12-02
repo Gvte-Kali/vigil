@@ -1263,7 +1263,15 @@ def build_front_page(story, styles, config, user, project, date_scan, *,
     """Shared cover. Keep the verdict above identification and handwritten notes."""
     missing = "Not available" if _english() else "Non renseigné"
     project_display = project if project and project != "(no-project)" else _display("(sans projet)")
-    story.append(Spacer(1, 7 * mm))
+    cover_logo = _resolve_logo(config)
+    if cover_logo is not None:
+        ratio = min(75 * mm / cover_logo.drawWidth, 32 * mm / cover_logo.drawHeight)
+        cover_logo.drawWidth *= ratio
+        cover_logo.drawHeight *= ratio
+        cover_logo.hAlign = "CENTER"
+        story.extend([cover_logo, Spacer(1, 3 * mm)])
+    else:
+        story.append(Spacer(1, 7 * mm))
     story.append(Paragraph(title, styles["ReportTitle"]))
     if report_name:
         story.append(_ReportParagraph(esc(report_name), styles["ReportSubtitle"]))
@@ -1294,7 +1302,8 @@ def build_front_page(story, styles, config, user, project, date_scan, *,
     story.append(Paragraph("Commentaire", styles["SectionTitle"]))
     if comment:
         story.append(_ReportParagraph(esc(comment), styles["Normal"]))
-    lines = Table([[""]] * 6, colWidths=[CONTENT], rowHeights=[8 * mm] * 6, hAlign="LEFT")
+    note_rows = 4 if cover_logo is not None else 6
+    lines = Table([[""]] * note_rows, colWidths=[CONTENT], rowHeights=[8 * mm] * note_rows, hAlign="LEFT")
     lines.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, COLOR_BORDER)]))
     story.extend([lines, PageBreak()])
 
@@ -2351,7 +2360,7 @@ def _standalone_scan_status(summaries):
             "success")
 
 
-def _section_clamav(story, styles, log_paths, action, options, *, status=None, show_engine=True, assessment=None):
+def _section_clamav(story, styles, log_paths, action, options, *, status=None, show_engine=True, assessment=None, show_findings=True):
     """Section résultats : scan antivirus ClamAV (un ou plusieurs dossiers).
 
     ``log_paths`` est une liste de chemins de journaux clamscan. Quand elle
@@ -2452,10 +2461,10 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
                                styles["SectionTitle"]))
         story.append(scan_directory_tree_table(summaries, styles))
 
-    if all_infected and assessment is not None:
+    if show_findings and all_infected and assessment is not None:
         story.append(Paragraph("Alertes ClamAV enregistrées", styles["SectionTitle"]))
         story.append(threats_table(all_infected, styles))
-    elif all_infected:
+    elif show_findings and all_infected:
         story.append(Spacer(1, 12))
         story.append(Paragraph("Détail des menaces détectées",
                                styles["SectionTitle"]))
@@ -2466,7 +2475,7 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
             styles["StatusDesc"]))
         story.append(Spacer(1, 12))
         story.append(threats_table(all_infected, styles))
-    if encrypted:
+    if show_findings and encrypted:
         story.append(Paragraph("Archives chiffrées non inspectées", styles["SectionTitle"]))
         story.append(threats_table(encrypted, styles))
     return {"summaries": summaries, "scanned_count": total_scanned,
@@ -2791,8 +2800,8 @@ def av_detail_table(headers, rows, widths, styles, *, qualifications=()):
         ("LINEBELOW", (0, 0), (-1, -1), 0.4, COLOR_BORDER),
         ("LEFTPADDING", (0, 0), (-1, -1), 6),
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]
     if qualifications:
         commands[0] = ("BACKGROUND", (0, 0), (-1, 0), COLOR_LIGHT)
@@ -2818,7 +2827,9 @@ def append_file_findings(story, styles, summary, parsed_logs, tr):
             files.setdefault(record["path"], []).append(
                 ("ClamAV", "uninspected" if encrypted else "threat", signature,
                  _display(clamav_signature_category(signature))))
-    for record in summary.get("findings") or []:
+    for record in (enrichment.get("findings") or summary.get("findings") or []):
+        if not isinstance(record, dict):
+            continue
         tool = record.get("tool", "")
         code = str(record.get("code", ""))
         path = str(record.get("path", ""))
@@ -2830,8 +2841,9 @@ def append_file_findings(story, styles, summary, parsed_logs, tr):
                           ("source_sha256", tr("SHA-256 de la source", "Source SHA-256")),
                           ("qualification_reason", tr("Explication", "Explanation")),
                           ("format", tr("Format détecté", "Detected format")))
-                detail = " | ".join(" · ".join(f"{label}: {match[key]}" for key, label in labels
+                provenance = " | ".join(" · ".join(f"{label}: {match[key]}" for key, label in labels
                                               if match.get(key)) for match in matches)
+                detail = " | ".join(filter(None, (re.sub(r" \[[a-zA-Z0-9_]+_[0-9a-f]{64}\]$", "", detail), provenance)))
             else:
                 detail = re.sub(r" \[[a-zA-Z0-9_]+_[0-9a-f]{64}\]$", "", detail)
         elif tool == "format":
@@ -2841,7 +2853,7 @@ def append_file_findings(story, styles, summary, parsed_logs, tr):
             if code == "magic_mismatch" and detail.startswith(prefix):
                 detected = detail.removeprefix(prefix)
             if detected:
-                detail = f"{apparent} → {detected}"
+                detail = f"{apparent} → {detected} | {detail}"
         files.setdefault(path, []).append((tool, record.get("severity"), code, detail))
     story.append(Paragraph(tr("Détections par fichier", "Findings by file"), styles["SectionTitle"]))
     if not files:
@@ -2857,19 +2869,32 @@ def append_file_findings(story, styles, summary, parsed_logs, tr):
     missing = tr("Non renseigné", "Not available")
     heading = ParagraphStyle("FindingFile", parent=styles["TableValueBold"],
                              keepWithNext=True, spaceBefore=9, spaceAfter=2)
+    # One continuous table avoids repeated per-file table headers and duplicated
+    # per-engine appendices. The path remains present on every evidence row.
+    rows = []
+    qualifications = []
     for path, records in sorted(files.items()):
         records = list(dict.fromkeys(records))
-        engines = ", ".join(sorted({engine.upper() if engine == "yara" else engine for engine, *_ in records if engine})) or missing
-        story.append(_ReportParagraph(esc(path.rsplit("/", 1)[-1] or missing), heading))
-        story.append(_ReportParagraph(esc(path or missing),
-                                      ParagraphStyle("FindingPath", parent=styles["ThreatPath"],
-                                                     keepWithNext=True, spaceAfter=2)))
-        story.append(av_detail_table([tr("Qualification", "Classification"), engines,
-                                      tr("Résultat et contexte", "Result and context")],
-            [(f"[{badges.get(severity, ('i', missing))[0]}] {badges.get(severity, ('i', missing))[1]}",
-              "YARA" if tool == "yara" else tool, code + (" — " + detail if detail else ""))
-             for tool, severity, code, detail in records], [37, 31, 97], styles,
-            qualifications=[severity for _, severity, _, _ in records]))
+        concordant = {engine for engine, severity, _, _ in records
+                      if severity in {"threat", "suspicious"}}
+        correlated = len(concordant) > 1
+        for index, (tool, severity, code, detail) in enumerate(records):
+            marker, label = badges.get(severity, ("i", missing))
+            engine = "YARA" if tool == "yara" else tool
+            if correlated and index == 0:
+                label += tr(" · concordance", " · correlation")
+            rows.append((path or missing, f"[{marker}] {label} · {engine}",
+                         code + (" — " + detail if detail else "")))
+            qualifications.append(severity)
+    story.append(av_detail_table(
+        [tr("Fichier", "File"), tr("Qualification / moteur", "Classification / engine"),
+         tr("Résultat et contexte", "Result and context")],
+        rows, [59, 38, 68], styles, qualifications=qualifications))
+    if any(severity == "uninspected" and tool == "ClamAV"
+           for records in files.values() for tool, severity, _, _ in records):
+        story.append(Paragraph(tr("Archives chiffrées non inspectées : voir les lignes ClamAV non inspectées ci-dessus.",
+                                   "Encrypted archives not inspected: see uninspected ClamAV rows above."),
+                               styles["StatusDesc"]))
 
 
 def build_antivirus_report(path, run, summary, started, user, project, *, sys_config=None):
@@ -2883,6 +2908,8 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
     meta = _report_meta("clamav")
     styles = build_styles()
     styles["SectionTitle"].keepWithNext = 1
+    styles["SectionTitle"].spaceBefore = 9
+    styles["SectionTitle"].spaceAfter = 4
     story = []
     verdict = summary.get("verdict")
     try:
@@ -3085,7 +3112,7 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
         _section_clamav(story, styles, [str(log) for log in summary["logs"]], "Antivirus",
                         options.read_text(errors="replace").strip() if options.exists() else "",
                         status=("complete" if clamav.get("execution") in {"success", "warnings"} else "failed")
-                        if clamav else summary["status"], show_engine=False, assessment=clamav or None)
+                        if clamav else summary["status"], show_engine=False, assessment=clamav or None, show_findings=False)
     else:
         story.append(Paragraph(tr("Aucun journal ClamAV exploitable.", "No usable ClamAV log."), styles["StatusDesc"]))
     append_file_findings(story, styles, summary, parsed_logs, tr)
@@ -3154,136 +3181,11 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
                                          [(key, str(value)) for key, value in sorted(informational.items(), key=lambda item: (-item[1], item[0]))[:10]] + ([(tr("Autres indicateurs (détail JSON)", "Other indicators (JSON detail)"), str(sum(value for _, value in sorted(informational.items(), key=lambda item: (-item[1], item[0]))[10:])))] if len(informational) > 10 else []),
                                          [135, 30], styles))
         findings = [r for r in summary.get("findings", []) if isinstance(r, dict)]
-        omitted = max(0, len(enrichment.get("findings") or []) - len(findings))
+        omitted = int((enrichment.get("skipped") or {}).get("findings_truncated", 0) or 0)
         if omitted:
-            story.append(Paragraph(tr(f"Résultats absents du PDF : {omitted}. Voir le JSON technique.",
-                                      f"Results omitted from the PDF: {omitted}. See the technical JSON."),
+            story.append(Paragraph(tr(f"Résultats non conservés par le moteur : {omitted}. Consulter les limites et diagnostics JSON.",
+                                      f"Results not retained by the engine: {omitted}. See JSON limits and diagnostics."),
                                    styles["StatusDesc"]))
-        groups = [
-            (tr("Détections YARA", "YARA detections"), {"yara"}),
-            (tr("Analyse des macros Office", "Office macro analysis"), {"oletools"}),
-            (tr("Analyse des documents PDF", "PDF analysis"), {"pdf", "pdfid"}),
-            (tr("Analyse des scripts et raccourcis", "Scripts and shortcuts"),
-             {"scripts", "lnk", "lnkparse3", "autorun"}),
-            (tr("Anomalies de formats et extensions", "Format and extension anomalies"), {"format"}),
-            (tr("Archives et fichiers non inspectés", "Archives and uninspected files"), {"archive"}),
-            (tr("Autres indicateurs", "Other indicators"), set()),
-        ]
-        known = set().union(*(tools for _, tools in groups))
-        severities = {"threat": tr("Menace", "Threat"),
-                      "suspicious": tr("Suspect", "Suspicious"),
-                      "uninspected": tr("Non inspecté", "Uninspected"),
-                      "informational": tr("Information", "Information")}
-        story.append(Spacer(1, 12))
-        story.append(Paragraph(tr("Indicateurs relevés", "Recorded indicators"), styles["SectionTitle"]))
-        if not findings:
-            story.append(Paragraph(tr("Aucun indicateur suspect relevé par les contrôles complémentaires.",
-                                      "No suspicious indicator detected by the additional checks."),
-                                   styles["StatusDesc"]))
-        palette = {"threat": ("#F3D0D0", "#922B35", "!"),
-                   "suspicious": ("#FFF0B3", "#785600", "A"),
-                   "uninspected": ("#DCEBFA", "#24558A", "–"),
-                   "informational": ("#EFF5F6", "#374151", "i")}
-        legend_style = ParagraphStyle("IndicatorLegend", fontName=BOLD_FONT,
-                                      fontSize=9, leading=10)
-        legend_cells = []
-        legend_commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
-        for col, (severity, (bg, ink, symbol)) in enumerate(palette.items()):
-            legend_cells.append(_ReportParagraph(
-                '<font color="' + ink + '">[' + symbol + '] ' +
-                esc(severities[severity]) + '</font>', legend_style))
-            legend_commands.append(("BACKGROUND", (col, 0), (col, 0), HexColor(bg)))
-        legend = Table([legend_cells], colWidths=[25 * mm, 29 * mm, 34 * mm, 30 * mm], hAlign="LEFT")
-        legend.setStyle(TableStyle(legend_commands + [("LEFTPADDING", (0, 0), (-1, -1), 5),
-                                                       ("RIGHTPADDING", (0, 0), (-1, -1), 5)]))
-        if findings:
-            legend.keepWithNext = True
-            annex.append(legend)
-            annex.append(Spacer(1, 5))
-        for title, tools in groups:
-            records = [r for r in findings if (r.get("tool") in tools if tools
-                                               else r.get("tool") not in known)]
-            if not records:
-                continue
-            from reportlab.graphics.shapes import Drawing, Line, Polygon
-            path_style = ParagraphStyle("IndicatorPath", fontName=BOLD_FONT,
-                                        fontSize=9, leading=11, splitLongWords=1)
-            detail_style = ParagraphStyle("IndicatorDetail", fontName=BODY_FONT,
-                                          fontSize=9, leading=11, splitLongWords=1)
-            category = _ReportParagraph(esc(tr("Indicateurs relevés", "Recorded indicators") +
-                                              " — " + title), legend_style)
-            rows = [[category, ""]]
-            commands = [("SPAN", (0, 0), (1, 0)),
-                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                        ("TOPPADDING", (0, 0), (-1, -1), 4),
-                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]
-            by_file = {}
-            for record in records:
-                by_file.setdefault(str(record.get("path", "")), []).append(record)
-            for filename, indicators in by_file.items():
-                # Bound each group so a page break never loses its file path.
-                for index, record in enumerate(indicators):
-                    severity = record.get("severity")
-                    bg, ink, symbol = palette.get(severity, ("#E5E7EB", "#374151", "?"))
-                    code = str(record.get("code", ""))
-                    detail = str(record.get("detail", ""))
-                    if record.get("tool") == "yara":
-                        if detail == "Trusted YARA rule matched: " + code:
-                            detail = ""
-                        elif detail.startswith("YARA match: "):
-                            detail = re.sub(r" \[[a-zA-Z0-9_]+_[0-9a-f]{64}\]$", "", detail)
-                            prefix = "YARA match: "
-                            origin = detail[len(prefix):]
-                            if origin.endswith(":" + code):
-                                detail = origin.rsplit(":", 1)[0]
-                            detail = re.sub(r" \[(?:vigil|custom)\]$", "", detail)
-                            if origin.endswith(" [" + origin.split(":", 1)[0] + "]"):
-                                detail = origin.split(":", 1)[0]
-                    translations = {
-                        "Encrypted ZIP member; contents not inspected": "Archive ZIP chiffrée ; contenu non inspecté",
-                        "Potential automatic execution configuration": "Configuration d’exécution automatique potentielle",
-                        "Script interpreter referenced by shortcut": "Interpréteur de scripts référencé par le raccourci",
-                        "YARA reported a scan warning; some matches may be incomplete": "Avertissement YARA ; certaines correspondances peuvent être incomplètes",
-                    }
-                    if detail in translations:
-                        detail = tr(translations[detail], detail)
-                    elif detail.startswith("Static script indicator: "):
-                        detail = tr("Indicateur statique de script : ", "Static script indicator: ") + detail.split(": ", 1)[1]
-                    elif detail.startswith("Forensic magic signature: "):
-                        detail = tr("Signature de format forensique : ", "Forensic magic signature: ") + detail.split(": ", 1)[1]
-                    if record.get("tool") == "yara":
-                        # Give the rule its own title, and its origin a separate line.
-                        label = ("[" + symbol + "] " + severities.get(severity, str(severity or "")) +
-                                 " · " + tr("Règle YARA : ", "YARA rule: ") + code)
-                        if detail:
-                            label += "\\n" + tr("Origine / contexte : ", "Origin / context: ") + detail
-                    elif record.get("tool") == "format":
-                        label = ("[" + symbol + "] " + severities.get(severity, str(severity or "")) +
-                                 " · " + tr("Extension / format : ", "Extension / format: ") +
-                                 code + ("\\n" + detail if detail else ""))
-                    else:
-                        label = ("[" + symbol + "] " + severities.get(severity, str(severity or "")) + " · " +
-                                 (str(record.get("tool", "")) + " · " if len(tools) != 1 else "") +
-                                 code + (" — " + detail if detail else ""))
-                    arrow = Drawing(12, 10)
-                    arrow.add(Line(2, 9, 2, 4, strokeColor=HexColor(ink)))
-                    arrow.add(Line(2, 4, 10, 4, strokeColor=HexColor(ink)))
-                    arrow.add(Polygon([7, 7, 11, 4, 7, 1], fillColor=HexColor(ink), strokeColor=HexColor(ink)))
-                    row = len(rows)
-                    if index % 4 == 0:
-                        rows.append([_ReportParagraph(esc(filename + (tr(" (suite)", " (continued)") if index else "")), path_style), ""])
-                        commands.append(("SPAN", (0, row), (1, row)))
-                        row += 1
-                    rows.append([arrow, _ReportParagraph(esc(label).replace("\\n", "<br/>"), detail_style)])
-                    commands.extend([("BACKGROUND", (0, row), (-1, row), HexColor(bg)),
-                                     ("LINEBELOW", (0, row), (-1, row), 0.4, COLOR_BORDER)])
-            block = Table(rows, colWidths=[8 * mm, 157 * mm], repeatRows=1,
-                          splitByRow=1, splitInRow=1)
-            block.setStyle(TableStyle(commands))
-            annex.append(block)
-            annex.append(Spacer(1, 5))
         if summary.get("coverage") != "complete":
             story.append(Paragraph(
                 tr("Couverture incomplète : certaines analyses sont indisponibles ou limitées. "
