@@ -79,6 +79,15 @@ class LiveActivity:
         self.tty = interactive(self.stream) if tty is None else tty
         self.formatter = formatter
         self.dashboard = dashboard
+        if dashboard is None and os.environ.get("VIGIL_VISUAL_PANELS") == "1" and os.environ.get("VIGIL_SCAN_VERBOSE") != "1" and self.tty and not self.embedded:
+            try:
+                if __package__:
+                    from .terminal_panels import activity_dashboard
+                else:
+                    from terminal_panels import activity_dashboard
+                self.dashboard = activity_dashboard("VIGIL / " + str(stage).upper())
+            except ImportError:
+                pass
         self.live = None
         self.clock = clock
         self.plain = plain

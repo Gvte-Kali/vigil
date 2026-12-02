@@ -393,10 +393,12 @@ def main():
     spec.loader.exec_module(module)
     if __package__:
         from .progress import LiveActivity, duration
+        from .terminal_panels import activity_dashboard, result_panel
     else:
         from progress import LiveActivity, duration
+        from terminal_panels import activity_dashboard, result_panel
 
-    with LiveActivity("report", formatter=lambda state, elapsed, dots: (
+    with LiveActivity("report", dashboard=activity_dashboard("VIGIL / PDF"), formatter=lambda state, elapsed, dots: (
             None, f"PDF report{dots} | elapsed {duration(elapsed)}")) as progress:
         target, status = publish_report(args.run, args.name, args.started, args.operator, args.project,
                                         module.build_antivirus_report, args.scan_status, args.operation_status,
@@ -405,13 +407,17 @@ def main():
     language = os.environ.get("VIGIL_LANG")
     summary = read_json(args.run / METADATA)
     en = language == "en"
-    for label, key in (("ClamAV", "clamav"), ("YARA", "yara"),
-                       ("Additional checks" if en else "Contrôles complémentaires", "additional")):
-        print(f"{label} · {EXECUTION_LABELS[summary[key]['execution']][en]}")
-    print(f"{'Threats' if en else 'Menaces'} · {summary['threats'] if summary['threats'] is not None else '—'}")
-    print(f"{'Suspicious findings' if en else 'Indicateurs suspects'} · {summary['suspicions']}")
-    print(f"{'Coverage' if en else 'Couverture'} · {COVERAGE_LABELS[summary['coverage']][en]}")
-    print(f"{VERDICT_LABELS[summary['verdict']][en]} · {target}")
+    rows = [(label, EXECUTION_LABELS[summary[key]["execution"]][en]) for label, key in (
+        ("ClamAV", "clamav"), ("YARA", "yara"),
+        ("Additional checks" if en else "Contrôles complémentaires", "additional"))]
+    rows.extend([
+        ("Threats" if en else "Menaces", summary["threats"] if summary["threats"] is not None else "—"),
+        ("Suspicious indicators" if en else "Indicateurs suspects", summary["suspicions"]),
+        ("Coverage" if en else "Couverture", COVERAGE_LABELS[summary["coverage"]][en]),
+        ("Verdict", VERDICT_LABELS[summary["verdict"]][en]),
+        ("Report" if en else "Rapport", str(target)),
+    ])
+    result_panel("VIGIL / RESULT", rows)
     return 0 if status == "complete" else 2
 
 

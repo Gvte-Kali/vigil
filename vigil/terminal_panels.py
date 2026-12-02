@@ -2,8 +2,10 @@
 
 All supplied values are literal text; no evidence path is interpreted as markup.
 """
-from collections import deque
-from .progress import duration, safe
+try:
+    from .progress import duration, safe
+except ImportError:
+    from progress import duration, safe
 
 
 def key_values(rows):
@@ -66,3 +68,35 @@ def scan_dashboard(state, elapsed, dots, percent, detail, *, total, offset, expe
           ("Engine silence", f"{int(quiet)} s"), ("Last result", latest or "—")]),
         events,
     )
+
+def activity_dashboard(title):
+    """Generic indeterminate/determinate operation view using the existing heartbeat."""
+    def render(state, elapsed, dots, percent, detail):
+        return panel(title, key_values([("Activity", detail),
+                                        ("Elapsed", duration(elapsed)),
+                                        ("Progress", f"{percent:.1f}%" if percent is not None else "Unknown")]))
+    return render
+
+
+def enrichment_dashboard(state, elapsed, dots, percent, detail):
+    label, count, metrics, events = state
+    return operation_dashboard("VIGIL / ADDITIONAL CHECKS",
+        [("Phase", label)], [("Files visited", count), *metrics],
+        (None, label + dots, [("Elapsed", duration(elapsed)), ("ETA", "Unknown")]), events)
+
+
+def result_panel(title, rows, *, stream=None):
+    """Printable final result, with a plain fallback for logs and missing Rich."""
+    import os
+    import sys
+    stream = sys.stdout if stream is None else stream
+    if not stream.isatty() or os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1" or os.environ.get("TERM") == "dumb":
+        for key, value in rows:
+            print(f"{safe(key)}: {safe(value)}", file=stream)
+        return
+    try:
+        from rich.console import Console
+        Console(file=stream, no_color="NO_COLOR" in os.environ).print(panel(title, key_values(rows)))
+    except ImportError:
+        for key, value in rows:
+            print(f"{safe(key)}: {safe(value)}", file=stream)

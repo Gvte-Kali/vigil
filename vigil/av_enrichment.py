@@ -361,7 +361,7 @@ def compile_yara():
 
 
 def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
-             language: str = "fr", progress=None) -> dict[str, Any]:
+             language: str = "fr", progress=None, finding_progress=None) -> dict[str, Any]:
     if profile not in PROFILE_CONFIG:
         raise ValueError("invalid profile")
     settings = PROFILE_CONFIG[profile]
@@ -437,6 +437,8 @@ def run_scan(roots: list[Path], profile: str, *, rules: Path | None = None,
         emit(engine, path, "parser_error", "uninspected", message)
     def emit(tool, path, code, severity, detail):
         counts[severity] += 1
+        if finding_progress:
+            finding_progress(tool, str(path), code, severity, dict(counts))
         if severity == "informational":
             information[f"{tool}:{code}"] += 1
             return
@@ -758,12 +760,35 @@ def main(argv: list[str] | None = None) -> int:
     # Keep JSON output and worker protocol unchanged. Only the top-level scan
     # publishes progress, on a separate stream from the result.
     if __package__:
-        from .progress import LiveActivity
+        from .progress import LiveActivity, duration
+        from .terminal_panels import enrichment_dashboard
     else:
-        from progress import LiveActivity
-    with LiveActivity("enrichment") as activity:
+        from progress import LiveActivity, duration
+        from terminal_panels import enrichment_dashboard
+    from collections import deque
+    recent = deque(maxlen=4)
+    latest = ["Preparing rules", 0]
+    metrics = {}
+    def publish():
+        activity.set_state(*latest, tuple(metrics.items()), tuple(recent))
+    def update(label, count):
+        latest[:] = label, count
+        publish()
+    def observed(tool, path, code, severity, counts):
+        metrics.update({label: counts.get(key, 0) for key, label in (
+            ("threat", "Threat indicators"), ("suspicious", "Suspicious indicators"),
+            ("uninspected", "Uninspected indicators"), ("informational", "Informational indicators"))})
+        if severity != "informational":
+            recent.append(f"[{severity}] {tool}: {code} | {path}")
+        publish()
+    activity = LiveActivity("enrichment", dashboard=enrichment_dashboard,
+                      formatter=lambda state, elapsed, dots: (
+                          None, f"{state[0]}{dots} | files {state[1]} | elapsed {duration(elapsed)} | " +
+                          " | ".join(f"{key}: {value}" for key, value in state[2])))
+    update(*latest)
+    with activity:
         result = run_scan(roots, args.profile, language=os.environ.get("VIGIL_LANG", "fr"),
-                          progress=activity.update)
+                          progress=update, finding_progress=observed)
         activity.outcome("Completed" if result["coverage"] == "complete" else "Partial",
                          "Additional checks")
     dest = args.output.absolute()
