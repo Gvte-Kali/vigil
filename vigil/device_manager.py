@@ -146,8 +146,8 @@ def run_job(arguments, *, analysis=False):
         return code
 
 
-def inventory():
-    return devices()
+def inventory(*, timeout=None):
+    return devices(timeout=timeout)
 
 
 def triage(zone, path=None):

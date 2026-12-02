@@ -10,7 +10,7 @@
 
 - La TUI Textual, la CLI Typer et la GUI consomment les mêmes services Core. Préserver les fonctions existantes et valider leur remplaçant avant retrait.
 - Faire de Textual l’interface principale, au clavier et à la souris. Conserver le logo, Graphite/Cyan, les couleurs sémantiques et FR/EN. Intégrer le suivi des opérations en TUI, y compris en SSH et headless.
-- Après validation de la TUI, `vigil` et `vigil tui` la lancent, `vigil gui` ouvre la GUI. Préserver `vigil --help`, `vigil --version` et les sorties JSON automatisables.
+- `vigil` sans argument en terminal interactif et `vigil shell` ouvrent le shell interactif. `vigil tui` ouvre la TUI et `vigil gui` la GUI. Préserver `vigil --help`, `vigil --version` et les sorties JSON automatisables.
 - Utiliser le triage d’« Affaire en cours » comme référence. Transmettre un contexte structuré aux opérations et revérifier identité et protections avant les opérations sensibles. Préserver `/investigation` RO, `/stockage` RW, l’accès bloc direct lorsque nécessaire, la chaîne de custody et la restauration système. Conserver les mécanismes de copie, de synchronisation et de vérification SHA-256.
 - Privilégier XDG, la détection des dépendances et les adaptateurs système. Cibler Debian, Ubuntu, Kali, Parrot, Fedora, Arch et openSUSE. Limiter les privilèges aux opérations qui en ont besoin et éviter tout daemon permanent.
 

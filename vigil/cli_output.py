@@ -120,6 +120,13 @@ def render_result(kind, data, console=None):
         if scripts["issues"]:
             fields(console, "Script issues", scripts["issues"])
         console.print("Tool presence alone does not establish operational readiness.", style="dim")
+    elif kind == "reports.antivirus":
+        table(console, "Antivirus reports", ("Scan date", "Verdict", "Coverage status", "PDF"),
+              ((row["started"], row["verdict"], row["status"], row["path"]) for row in data),
+              empty="No antivirus reports.")
+    elif kind == "reports.list":
+        table(console, "Case reports", ("Type", "PDF"),
+              ((row["kind"] or None, row["path"]) for row in data), empty="No case PDFs.")
     elif kind == "cases.list":
         table(console, f"Cases — {len(data)}", ("Name", "Case ID", "Created"),
               ((r.get("name"), r.get("id"), r.get("created_at")) for r in data), empty="No cases.")

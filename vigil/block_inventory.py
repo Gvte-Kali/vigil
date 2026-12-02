@@ -8,21 +8,21 @@ from pathlib import Path
 DEVICE_COLUMNS = "NAME,TYPE,SIZE,TRAN,RM,MODEL,SERIAL,FSTYPE,MAJ:MIN,MOUNTPOINTS,RO,LABEL,PTTYPE,PARTTYPE"
 
 
-def command(program, *args):
-    return subprocess.run((program, *args), capture_output=True, text=True, check=True).stdout
+def command(program, *args, timeout=None):
+    return subprocess.run((program, *args), capture_output=True, text=True, check=True, timeout=timeout).stdout
 
 
-def devices(*args, human=False):
+def devices(*args, human=False, timeout=None):
     options = ("/usr/bin/lsblk", "--json", "--paths")
     if not human:
         options += ("--bytes",)
     options += ("--output",)
     try:
-        output = command(*options, DEVICE_COLUMNS + ",PARTTYPENAME", *args)
+        output = command(*options, DEVICE_COLUMNS + ",PARTTYPENAME", *args, timeout=timeout)
     except subprocess.CalledProcessError as error:
         if "PARTTYPENAME" not in (error.stderr or ""):
             raise
-        output = command(*options, DEVICE_COLUMNS, *args)
+        output = command(*options, DEVICE_COLUMNS, *args, timeout=timeout)
     return json.loads(output)["blockdevices"]
 
 

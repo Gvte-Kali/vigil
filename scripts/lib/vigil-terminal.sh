@@ -8,7 +8,7 @@ vigil_style() {
 }
 
 vigil_logo() {
-    if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR+x}" ]; then
+    if { [ -t 1 ] || [ "${VIGIL_LOGO_CAPTURE:-}" = 1 ]; } && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR+x}" ]; then
         set -- --format symbols --colors 256 --size 32x12 "${1:-/opt/vigil/data/icons/vigil.svg}"
         if [ "$(id -u)" = 0 ]; then
             # Parse the SVG without administrator privileges.

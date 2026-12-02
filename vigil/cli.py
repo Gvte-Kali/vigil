@@ -31,6 +31,7 @@ from .images import inspect_raw
 from .terminal import show_logo
 from .cli_output import render_result
 
+RESULT_CONSOLE = ContextVar("vigil_result_console", default=None)
 OUTPUT_MODE = ContextVar('vigil_output_mode', default='auto')
 
 
@@ -62,7 +63,7 @@ class CompactHelp:
         console = Console(file=buffer, width=ctx.terminal_width or min(
             100, shutil.get_terminal_size((80, 24)).columns),
             force_terminal=interactive and ctx.color is not False,
-            no_color=bool(os.environ.get("NO_COLOR")) or ctx.color is False,
+            no_color="NO_COLOR" in os.environ or ctx.color is False,
             color_system="auto", highlight=False, legacy_windows=False)
         usage = ctx.make_formatter()
         self.format_usage(ctx, usage)
@@ -92,9 +93,9 @@ class CompactCommand(CompactHelp, TyperCommand):
 class CompactGroup(CompactHelp, TyperGroup):
     def command_sections(self, ctx):
         sections = (
-            ("Interfaces", ("gui", "tui"), "cyan"),
-            ("Investigation", ("devices", "cases", "evidence", "antivirus"), "bright_cyan"),
-            ("System", ("doctor", "modules", "tree"), "blue"),
+            ("Interfaces", ("gui", "tui", "shell"), "cyan"),
+            ("Investigation", ("devices", "cases", "evidence", "analysis", "antivirus", "acquisition", "reports"), "bright_cyan"),
+            ("System", ("doctor", "system", "modules", "tree"), "blue"),
         ) if ctx.parent is None else (
             ("Commands", tuple(self.commands), "cyan"),
         )
@@ -150,6 +151,12 @@ evidence = command_group("Register, inspect and verify evidence.")
 devices = command_group("Manage devices and protected mounts.")
 antivirus = command_group("Manage ClamAV scans and signature databases.")
 yara_commands = command_group("Manage the local YARA rule catalog.")
+analysis = command_group("Run built-in analyses on protected case sources.")
+acquisition = command_group("Acquire, clone and inspect images using the Vigil workflows.")
+reports = command_group("List reports and export case audit snapshots.")
+system = command_group("Inspect system readiness and verified mounts.")
+for name, group in (("analysis", analysis), ("acquisition", acquisition), ("reports", reports), ("system", system)):
+    app.add_typer(group, name=name)
 antivirus.add_typer(yara_commands, name="yara")
 app.add_typer(antivirus, name="antivirus")
 app.add_typer(modules, name="modules")
@@ -218,7 +225,7 @@ def emit(result, kind):
     if mode == "json" or (mode == "auto" and not sys.stdout.isatty()):
         typer.echo(json.dumps(result, ensure_ascii=False))
     else:
-        render_result(kind, result)
+        render_result(kind, result, console=RESULT_CONSOLE.get())
 
 
 
@@ -565,8 +572,161 @@ def inspect_raw_command(path: Annotated[Path, typer.Argument(help="Input file or
         emit(inspect_raw(path, sector_size), "evidence.inspect-raw")
 
 
+@system.command("doctor", cls=CompactCommand, help="Check system dependencies and configuration.",
+                epilog="Example: vigil system doctor")
+def system_doctor():
+    doctor_command()
+
+
+@system.command("status", cls=CompactCommand, help="Check the current Vigil mount identities and protections.",
+                epilog="Example: vigil --json system status")
+def system_status():
+    device_status()
+
+
+@analysis.command("list", cls=CompactCommand, help="List built-in analysis modules.",
+                  epilog="Example: vigil analysis list")
+def list_analyses():
+    list_modules("analysis")
+
+
+@analysis.command("run", cls=CompactCommand, help="Run a built-in module on verified RO mounts for a case.",
+                  epilog="Example: vigil analysis run CASE_ID vigil.census --operator Analyst")
+def run_analysis(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
+                 module_id: Annotated[str, typer.Argument(help="Built-in analysis module ID.")],
+                 operator: str = typer.Option(..., help="Operator name."),
+                 profile: str = typer.Option("standard", help="Antivirus profile: standard or deep."),
+                 db: DatabaseOption = None):
+    from . import adapters, dev_mode
+
+    with command():
+        if dev_mode.active():
+            raise ValueError(dev_mode.BLOCKED)
+        argv = adapters.analysis_command(db or storage.default_database(), case_id, operator, module_id, profile=profile)
+        raise typer.Exit(device_manager.run_job(argv, analysis=True))
+
+
+@antivirus.command("case-scan", cls=CompactCommand, help="Run the consolidated antivirus scan on mounted case sources.",
+                   epilog="Example: vigil antivirus case-scan CASE_ID --operator Analyst --profile deep")
+def antivirus_case_scan(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
+                        operator: str = typer.Option(..., help="Operator name."),
+                        profile: str = typer.Option("standard", help="Antivirus profile: standard or deep."),
+                        db: DatabaseOption = None):
+    run_analysis(case_id, "vigil.clamav", operator, profile, db)
+
+
+@acquisition.command("inspect", cls=CompactCommand, help="Inspect a RAW image without mounting it.",
+                     epilog="Example: vigil acquisition inspect image.raw")
+def acquisition_inspect(path: Annotated[Path, typer.Argument(help="RAW image path.")],
+                        sector_size: int = typer.Option(512, help="Logical sector size in bytes.")):
+    inspect_raw_command(path, sector_size)
+
+
+def _acquire(operation, **options):
+    from . import dev_mode
+    from .quick_actions import acquisition_command
+
+    with command():
+        if dev_mode.active():
+            raise ValueError(dev_mode.BLOCKED)
+        if not sys.stdin.isatty() or not sys.stdout.isatty():
+            raise ValueError("An interactive terminal is required for acquisition confirmations.")
+        argv = acquisition_command(operation, language="en", **options)
+        raise typer.Exit(device_manager.run_job(argv))
+
+
+@acquisition.command("image", cls=CompactCommand, help="Acquire a RAW image with the interactive source and destination checks.",
+                     epilog="Example: vigil acquisition image --directory /path/to/output")
+def acquisition_image(directory: Optional[Path] = typer.Option(None, help="Local output directory."),
+                      external: bool = typer.Option(False, help="Use a removable storage destination.")):
+    _acquire("image", local_directory=directory, external=external)
+
+
+@acquisition.command("clone", cls=CompactCommand, help="Clone to a disk using the interactive overwrite confirmation.",
+                     epilog="Example: vigil acquisition clone")
+def acquisition_clone():
+    _acquire("clone")
+
+
+@reports.command("antivirus", cls=CompactCommand, help="List the local antivirus PDF catalogue.",
+                 epilog="Example: vigil reports antivirus")
+def antivirus_catalogue(db: DatabaseOption = None):
+    from .antivirus_reports import antivirus_reports
+
+    with command():
+        rows = [asdict(report) | {"path": str(report.path),
+                                  "started": report.started.isoformat() if report.started else None}
+                for report in antivirus_reports(db or storage.default_database())]
+        emit(rows, "reports.antivirus")
+
+
+@reports.command("list", cls=CompactCommand, help="List PDF reports for a case.",
+                 epilog="Example: vigil reports list CASE_ID")
+def list_case_reports(case_id: Annotated[str, typer.Argument(help="Case identifier.")], db: DatabaseOption = None):
+    from .reporting import case_pdf_reports, pdf_analysis_kind
+
+    with command():
+        state = db or storage.default_database()
+        with storage.database(state) as connection:
+            case = storage.require_active_case(connection, case_id)
+        emit([{"path": str(path), "kind": pdf_analysis_kind(path)}
+              for path in case_pdf_reports(state, case_id, case["legacy_path"])], "reports.list")
+
+
+@reports.command("export-audit", cls=CompactCommand, help="Export a case audit snapshot with a SHA-256 manifest.",
+                 epilog="Example: vigil reports export-audit CASE_ID")
+def export_audit(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
+                 destination: Optional[Path] = typer.Option(None, help="Existing writable directory."),
+                 db: DatabaseOption = None):
+    from .reporting import case_report
+
+    with command():
+        emit({"directory": str(case_report(db or storage.default_database(), case_id, destination))}, "reports.export-audit")
+
+
+@reports.command("delete-antivirus", cls=CompactCommand, help="Remove a selected PDF from the antivirus catalogue.",
+                 epilog="Example: vigil reports delete-antivirus /path/to/report.pdf --confirm")
+def delete_report(path: Annotated[Path, typer.Argument(help="Exact path from reports antivirus.")],
+                  confirm: bool = typer.Option(False, "--confirm", help="Explicitly confirm PDF deletion."),
+                  db: DatabaseOption = None):
+    from .antivirus_reports import antivirus_reports, delete_antivirus_report
+
+    with command():
+        if not confirm:
+            raise ValueError("Confirm deletion with --confirm.")
+        state = db or storage.default_database()
+        selected = next((row for row in antivirus_reports(state) if row.path == path.absolute()), None)
+        if selected is None:
+            raise ValueError("PDF is not in the antivirus catalogue.")
+        delete_antivirus_report(state, selected)
+        emit({"removed": str(selected.path)}, "reports.delete-antivirus")
+
+
+@app.command("shell", cls=CompactCommand, help="Open the interactive DFIR shell.",
+             epilog="Example: vigil shell --operator \"Case Analyst\"")
+def launch_shell(db: DatabaseOption = None,
+                 operator: Optional[str] = typer.Option(None, help="Initial operator name."),
+                 case_id: Optional[str] = typer.Option(None, "--case", help="Initial active case ID.")):
+    if os.getuid() == 0 or os.geteuid() == 0:
+        typer.echo("Run Vigil Shell as an unprivileged operator.", err=True)
+        raise typer.Exit(1)
+    if not sys.stdin.isatty() or not sys.stdout.isatty() or os.environ.get("TERM") in {None, "", "dumb"}:
+        typer.echo("Vigil Shell requires an interactive terminal.", err=True)
+        raise typer.Exit(1)
+    from .interactive_shell import Shell
+
+    with command():
+        Shell(get_command(app), db or storage.default_database(), operator=operator, case_id=case_id).run()
+
+
+
 def main():
-    app(prog_name="vigil")
+    if (len(sys.argv) == 1 and "_VIGIL_COMPLETE" not in os.environ
+            and sys.stdin.isatty() and sys.stdout.isatty()
+            and os.environ.get("TERM") not in {None, "", "dumb"}):
+        app(args=["shell"], prog_name="vigil")
+    else:
+        app(prog_name="vigil")
 
 
 def tui_main():
