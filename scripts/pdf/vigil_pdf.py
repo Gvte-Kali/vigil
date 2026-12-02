@@ -953,6 +953,51 @@ def directory_tree_table(entries, styles):
     return table
 
 
+def scan_directory_tree_table(summaries, styles):
+    """Hierarchical ClamAV scan targets with wrapping names and separate counts."""
+    values = {}
+    for item in summaries:
+        source = str(item.get("target") or "?")
+        # Strip only the known investigation prefix, preserving original labels.
+        name = source[len("/investigation/"):] if source.startswith("/investigation/") else source.lstrip("/")
+        name = name or "."
+        try:
+            scanned = int(item.get("scanned") or 0)
+        except (ValueError, TypeError):
+            scanned = 0
+        try:
+            alerts = int(item.get("infected") or 0)
+        except (ValueError, TypeError):
+            alerts = 0
+        previous = values.get(name, (0, 0))
+        values[name] = (previous[0] + scanned, previous[1] + alerts)
+    records = directory_tree_rows([{"dir": name, "count": 0} for name in values])
+    label_style = ParagraphStyle("ScanTreePath", fontName="Courier", fontSize=8,
+                                 leading=10.5, splitLongWords=1, textColor=COLOR_DARK)
+    number_style = ParagraphStyle("ScanTreeNumber", fontName="Helvetica", fontSize=8,
+                                  leading=10.5, alignment=TA_CENTER, textColor=COLOR_DARK)
+    headers = [_ReportParagraph(esc(_display(label)), styles["TableLabel"])
+               for label in ("Dossier", "Fichiers scannés", "Alertes brutes")]
+    rows = [headers]
+    for label, _count, path in records:
+        scanned, alerts = values.get(path, (None, None))
+        rows.append([_ReportParagraph(esc(label).replace(" ", "&nbsp;"), label_style),
+                     _ReportParagraph("—" if scanned is None else str(scanned), number_style),
+                     _ReportParagraph("—" if alerts is None else str(alerts), number_style)])
+    table = Table(rows, colWidths=[100 * mm, 35 * mm, 35 * mm], repeatRows=1, splitByRow=1)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [white, COLOR_ROW_ALT]),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW", (0, 0), (-1, -1), .3, COLOR_BORDER),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    return table
+
+
 def mime_ext_table(rows, styles):
     """Tableau de répartition par couple (type MIME, extension).
 
@@ -2342,41 +2387,12 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
         else:
             story.append(engine_table)
 
-    # --- Détail par dossier (uniquement si plusieurs dossiers scannés) ---
+    # --- Render a readable tree instead of overflowing target-path columns. ---
     if multi:
         story.append(Spacer(1, 14))
-        story.append(Paragraph("Résultat par dossier scanné",
+        story.append(Paragraph(_display("Résultat par dossier scanné"),
                                styles["SectionTitle"]))
-        rows = [tuple(_display(label) for label in ("Dossier", "Fichiers scannés", "Alertes brutes"))]
-        for s in summaries:
-            try:
-                sc = int(s["scanned"] or "0")
-            except ValueError:
-                sc = 0
-            try:
-                ic = int(s["infected"] or "0")
-            except ValueError:
-                ic = 0
-            rows.append((esc(s.get("target") or "?"), str(sc), str(ic)))
-        col_widths = [85 * mm, 45 * mm, 40 * mm]
-        t = Table(rows, colWidths=col_widths, repeatRows=1)
-        t.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
-            ("TEXTCOLOR", (0, 0), (-1, 0), white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, 0), 9),
-            ("FONTSIZE", (0, 1), (-1, -1), 8.5),
-            ("ALIGN", (1, 0), (-1, -1), "CENTER"),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1),
-             [white, COLOR_ROW_ALT]),
-            ("GRID", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ]))
-        story.append(t)
+        story.append(scan_directory_tree_table(summaries, styles))
 
     if all_infected and assessment is not None:
         story.append(Paragraph("Alertes ClamAV enregistrées", styles["SectionTitle"]))
