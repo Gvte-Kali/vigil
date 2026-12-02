@@ -56,6 +56,9 @@ elif [ "$ACTIVE_PROJECT" = "(no-project)" ]; then
 else
     PROJECT_LOG_DIR="$PROJECTS_DIR/$ACTIVE_PROJECT"
 fi
+INTEGRITY_DIR="${VIGIL_INTEGRITY_DIR:-$PROJECT_LOG_DIR}"
+mkdir -p -m 0700 -- "$INTEGRITY_DIR" || exit 1
+
 
 # --- Compteur d'erreurs global et pause finale ---
 # final_pause() s'assure que le terminal (Konsole) ne se ferme jamais sans
@@ -461,7 +464,9 @@ fi
         local reference_key
         reference_key=$(printf '%s' "$mnt" | sha256sum | awk '{print $1}')
         if [ "$policy" = deferred ]; then
-            rm -f -- "$PROJECT_LOG_DIR/integrity-${reference_key}.json" || return 1
+            if [ -f "$INTEGRITY_DIR/integrity-${reference_key}.json" ]; then
+                mv -- "$INTEGRITY_DIR/integrity-${reference_key}.json" "$INTEGRITY_DIR/integrity-${reference_key}-$(date +%s%N).json" || return 1
+            fi
         fi
         if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "deferred" ]; then
             echo "$(vigil_text "SHA-256 global différé : montage rapide, sans empreinte complète." "Whole-volume SHA-256 deferred: fast mount without full fingerprint.")"
@@ -473,7 +478,7 @@ fi
             echo "$(vigil_text "SHA-256 complet : progression dans ce terminal." "Full SHA-256: progress displayed in this terminal.")"
             local progress_log status=0
             progress_log=$(mktemp) || return 1
-            python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" record "$mnt" "$PROJECT_LOG_DIR" 2>&1 | tee "$progress_log"
+            python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" record "$mnt" "$INTEGRITY_DIR" 2>&1 | tee "$progress_log"
             status=${PIPESTATUS[0]}
             result=$(tail -n 1 "$progress_log")
             rm -f -- "$progress_log"
@@ -485,17 +490,8 @@ fi
             fi
             return 0
         fi
-        local hash_file
-        hash_file="$PROJECT_LOG_DIR/device_${tag}.sha256"
-        sudo rm -f "$hash_file"
-        if [ -n "$(ls -A "$mnt" 2>/dev/null)" ]; then
-            find "$mnt" -type f -exec sha256sum {} + 2>/dev/null | sort | sha256sum | awk '{print $1}' > "$hash_file" || true
-            echo -e "$(vigil_text "${GREEN}✅ Hash SHA-256 ($tag) :${NC} $(cat "$hash_file" 2>/dev/null)  ${GREY}→ $hash_file${NC}" "${GREEN}✅ SHA-256 hash ($tag):${NC} $(cat "$hash_file" 2>/dev/null)  ${GREY}→ $hash_file${NC}")"
-            log_action "hash_calculation" "$dev" "$hash_file" "success" "Hash SHA-256 calculé ($tag) : $(cat "$hash_file" 2>/dev/null) — arbre complet des fichiers (find+sha256sum+sort)"
-        else
-            echo -e "$(vigil_text "${YELLOW}⚠️  $mnt est vide, aucun hash généré ($tag).${NC}" "${YELLOW}⚠️  $mnt is empty; no hash generated ($tag).${NC}")"
-            log_action "hash_calculation" "$dev" "" "warning" "$mnt est vide ($tag)"
-        fi
+        echo "Invalid integrity policy" >&2
+        return 1
     }
 
     if [ "$DEVICE_NUM" -eq 0 ]; then

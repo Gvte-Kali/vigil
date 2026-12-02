@@ -56,6 +56,9 @@ elif [ "$ACTIVE_PROJECT" = "(no-project)" ]; then
 else
     PROJECT_LOG_DIR="$PROJECTS_DIR/$ACTIVE_PROJECT"
 fi
+INTEGRITY_DIR="${VIGIL_INTEGRITY_DIR:-$PROJECT_LOG_DIR}"
+mkdir -p -m 0700 -- "$INTEGRITY_DIR" || exit 1
+
 
 # Créer le dossier de logs s'il n'existe pas (si un projet est actif)
 [ "$ACTIVE_PROJECT" != "(no-project)" ] && mkdir -p "$PROJECT_LOG_DIR" 2>/dev/null || true
@@ -221,13 +224,13 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
     integrity_reference=""
     if [ "${VIGIL_CASE_INTEGRITY:-auto}" = "auto" ]; then
         reference_key=$(printf '%s' "$MOUNT_POINT" | sha256sum | awk '{print $1}')
-        integrity_reference="$PROJECT_LOG_DIR/integrity-${reference_key}.json"
+        integrity_reference="$INTEGRITY_DIR/integrity-${reference_key}.json"
     fi
     if [ "${VIGIL_CASE_INTEGRITY:-auto}" = "1" ] || { [ "${VIGIL_CASE_INTEGRITY:-auto}" = "auto" ] && [ -f "$integrity_reference" ]; }; then
         echo "$(vigil_text "=== Vérification SHA-256 complète : $MOUNT_POINT ===" "=== Full SHA-256 verification: $MOUNT_POINT ===")"
         status=0
         progress_log=$(mktemp) || exit 1
-        python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" verify "$MOUNT_POINT" "$PROJECT_LOG_DIR" 2>&1 | tee "$progress_log"
+        python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" verify "$MOUNT_POINT" "$INTEGRITY_DIR" 2>&1 | tee "$progress_log"
         status=${PIPESTATUS[0]}
         result=$(tail -n 1 "$progress_log")
         rm -f -- "$progress_log"
@@ -242,28 +245,9 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
     elif [ "${VIGIL_CASE_INTEGRITY:-auto}" = "auto" ]; then
         echo "$(vigil_text "Aucune référence complète : vérification globale non effectuée (mode rapide)." "No full baseline: whole-volume verification not performed (fast mode).")"
         log_action "integrity_check" "$DEVICE" "$MOUNT_POINT" "skipped" "Pas de référence complète"
-    elif [ -n "$DEVICE" ]; then
-        echo -e "$(vigil_text "${BLUE}=== Vérification de l'intégrité pour $DEVICE ($MOUNT_POINT) ===${NC}" "${BLUE}=== Verifying integrity for $DEVICE ($MOUNT_POINT) ===${NC}")"
-        CURRENT_HASH=$(find "$MOUNT_POINT" -type f -exec sha256sum {} + 2>/dev/null | sort | sha256sum | awk '{print $1}' 2>/dev/null || true)
-        HASH_FILE="$PROJECT_LOG_DIR/device_$(basename "$DEVICE").sha256"
-
-        if [ ! -f "$HASH_FILE" ]; then
-            echo -e "$(vigil_text "${YELLOW}⚠️  Fichier de hash introuvable : $HASH_FILE${NC}" "${YELLOW}⚠️  Hash file missing: $HASH_FILE${NC}")"
-            log_action "integrity_check" "$DEVICE" "$HASH_FILE" "warning" "Fichier de hash manquant"
-        else
-            STORED_HASH=$(cat "$HASH_FILE" 2>/dev/null || true)
-            echo -e "$(vigil_text "${BLUE}Hash stocké :${NC} $STORED_HASH" "${BLUE}Stored hash:${NC} $STORED_HASH")"
-            echo -e "$(vigil_text "${BLUE}Hash actuel :${NC} $CURRENT_HASH" "${BLUE}Current hash:${NC} $CURRENT_HASH")"
-
-            if [ "$CURRENT_HASH" = "$STORED_HASH" ] && [ -n "$CURRENT_HASH" ]; then
-                echo -e "$(vigil_text "${GREEN}✅ Le périphérique $DEVICE n'a pas été corrompu.${NC}" "${GREEN}✅ Device $DEVICE has not been corrupted.${NC}")"
-                log_action "integrity_check" "$DEVICE" "$HASH_FILE" "success" "Intégrité vérifiée : hash initial = hash recalculé ($STORED_HASH)"
-            else
-                echo -e "$(vigil_text "${RED}❌ ATTENTION : Le périphérique $DEVICE a été corrompu !${NC}" "${RED}❌ WARNING: device $DEVICE has been corrupted!${NC}")"
-                log_action "integrity_check" "$DEVICE" "$HASH_FILE" "corrupted" "Hash modifié : initial $STORED_HASH → recalculé $CURRENT_HASH — périphérique corrompu"
-                ERRORS=$((ERRORS + 1))
-            fi
-        fi
+    else
+        echo "Invalid integrity policy" >&2
+        ERRORS=$((ERRORS + 1))
     fi
 
     # --- 2.3. Démontage du périphérique ---

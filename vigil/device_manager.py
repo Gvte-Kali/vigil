@@ -194,7 +194,7 @@ def operate(action, zone, *, device=None, target=None, confirm_write=False, inte
     log_dir = default_database().parent / "device-operations"
     log_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     env.update(VIGIL_ACTIVE_USER=operator, VIGIL_LEGACY_PROJECT="(no-project)",
-               VIGIL_LEGACY_CASE_DIR=str(log_dir), VIGIL_CASE_INTEGRITY=(
+               VIGIL_LEGACY_CASE_DIR=str(log_dir), VIGIL_INTEGRITY_DIR=str(default_database().parent / "device-operations"), VIGIL_CASE_INTEGRITY=(
                    ("1" if integrity == "full" else "deferred") if action == "mount" else "auto"))
     if zone == "/investigation":
         env["VIGIL_CASE_CENSUS"] = "1"

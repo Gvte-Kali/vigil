@@ -117,7 +117,12 @@ def check(operation, target, directory):
         if reference["version"] != 1 or reference["identity"] != identity:
             raise ValueError("référence d’un autre montage ou d’une autre session")
     else:
-        path.unlink(missing_ok=True)
+        if path.exists():
+            previous = json.loads(path.read_text(encoding="ascii"))
+            if previous.get("identity") == identity:
+                raise ValueError("A baseline already exists for this mount")
+            archive = directory / f"{path.stem}-{time.time_ns()}.json"
+            path.replace(archive)
 
     def format_frame(state, elapsed, dots):
         files, done, total, current = state

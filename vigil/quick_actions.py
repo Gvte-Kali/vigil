@@ -134,7 +134,8 @@ def legacy_mount_command(operation, state, case_id, name, operator, *, run_id=No
 
     context = [f"VIGIL_BASE={base}", f"VIGIL_DATA_DIR={data_directory(base)}",
                f"VIGIL_LEGACY_PROJECT={label(name)}",
-               f"VIGIL_ACTIVE_USER={label(operator)}", f"VIGIL_LEGACY_CASE_DIR={directory}"]
+               f"VIGIL_ACTIVE_USER={label(operator)}", f"VIGIL_LEGACY_CASE_DIR={directory}",
+               f"VIGIL_INTEGRITY_DIR={Path(state).parent / 'device-operations'}"]
     arguments = []
     if operation in {"mount", "unmount"}:
         if integrity not in {"fast", "full"}:
