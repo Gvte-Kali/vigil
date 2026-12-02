@@ -5,8 +5,9 @@ import shutil
 import sys
 import time
 from contextlib import contextmanager
-from itertools import cycle
-from threading import Event, Thread
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from vigil.progress import LiveActivity, duration, interactive, embedded_progress, emit_progress
 
 
 def tr(french, english):
@@ -26,19 +27,6 @@ def sync_notice():
     )
 
 
-def interactive(stream):
-    return stream.isatty() and os.environ.get("TERM") != "dumb"
-
-
-def embedded_progress():
-    return os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1"
-
-
-def emit_progress(stream, label, *, percent=None, detail="", done=False):
-    payload = {"stage": label, "percent": percent, "detail": detail, "done": done}
-    print("\x1eVIGIL_PROGRESS " + json.dumps(payload, ensure_ascii=False), file=stream, flush=True)
-
-
 def accent(text):
     return f"\033[96m{text}\033[0m" if "NO_COLOR" not in os.environ else text
 
@@ -50,12 +38,6 @@ def human_size(value):
         if value < 1024 or unit == units[-1]:
             return f"{value:.1f} {unit}"
         value /= 1024
-
-
-def duration(seconds):
-    minutes, seconds = divmod(int(max(0, seconds)), 60)
-    hours, minutes = divmod(minutes, 60)
-    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 
 class Progress:
@@ -109,36 +91,7 @@ class Progress:
 def indeterminate(label, *, clock=time.monotonic):
     heading = f"{label}…"
     print("\n" + (accent(heading) if interactive(sys.stdout) else heading), flush=True)
-    start = clock()
-    embedded = embedded_progress()
-    if embedded:
-        emit_progress(sys.stdout, label)
-    if not embedded and not interactive(sys.stdout):
+    with LiveActivity(label, stream=sys.stdout, clock=clock,
+                      formatter=lambda state, elapsed, dots:
+                      (None, label + dots + " | " + duration(elapsed))) as activity:
         yield
-        return
-    done = Event()
-
-    def render():
-        for frame in cycle("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"):
-            if done.wait(0.25):
-                return
-            elapsed = duration(clock() - start)
-            if embedded:
-                emit_progress(sys.stdout, label, detail=elapsed)
-            else:
-                print(f"\r\033[2K{frame}  Temps écoulé : {elapsed}", end="", flush=True)
-
-    thread = Thread(target=render, daemon=True)
-    thread.start()
-    finished = False
-    try:
-        yield
-        finished = True
-    finally:
-        done.set()
-        thread.join()
-        elapsed = duration(clock() - start)
-        if embedded:
-            emit_progress(sys.stdout, label, detail=elapsed, done=finished)
-        else:
-            print(f"\r\033[2KTemps écoulé : {elapsed}", flush=True)

@@ -231,6 +231,7 @@ if [ "$GEN_PDF" = 1 ]; then
         python3 "$report_tool" publish "$VIGIL_ANTIVIRUS_REPORT_RUN" "$report_name" "$report_started" \
             "$ACTIVE_USER" "${VIGIL_LEGACY_PROJECT:-}" "$_scan_rc" "$workflow_status" || report_status=$?
         if [ "$workflow_status" -eq 0 ]; then exit "$report_status"; fi
+        if [ "$report_status" -eq 2 ] && [ "$workflow_status" -eq 1 ]; then exit 2; fi
         exit "$workflow_status"
     }
     trap finalize_report EXIT
