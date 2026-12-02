@@ -55,11 +55,13 @@ SCAN_SCRIPT="$SCRIPT_DIR/clamav/vigil_clamav_scan.sh"
 UMOUNT_SCRIPT="$SCRIPT_DIR/analyse/vigil_usb_umount.sh"
 
 ERRORS=0
+workflow_started=$SECONDS
 export VIGIL_FULL_SCAN=1
 phase() {
     printf "\n%b========================================%b\n" "$BLUE" "$NC"
     printf "%b%s%b\n" "$BOLD$BLUE" "$1" "$NC"
     printf "%b========================================%b\n" "$BLUE" "$NC"
+    printf "Workflow elapsed: %02d:%02d:%02d\n" "$(((SECONDS-workflow_started)/3600))" "$(((SECONDS-workflow_started)/60%60))" "$(((SECONDS-workflow_started)%60))"
 }
 # --- Parsing des arguments (transmis au scan ClamAV) ---
 # --pdf/--no-pdf : activer/désactiver le rapport PDF consolidé
@@ -245,7 +247,11 @@ fi
 
 clear
 print_banner
-phase "$(vigil_text "[1/5] Configuration et montage du support" "[1/5] Configuration and mounting")"
+if [ "$MOUNTED_ONLY" -eq 1 ]; then
+    phase "$(vigil_text "[1/5] Vérification des montages existants" "[1/5] Verify existing mounts")"
+else
+    phase "$(vigil_text "[1/5] Configuration et montage du support" "[1/5] Configuration and mounting")"
+fi
 echo ""
 print_options_table
 
@@ -261,7 +267,6 @@ fi
 
 source "$SCRIPT_DIR/clamav/vigil_scan_mounts.sh" || exit 1
 if [ "$MOUNTED_ONLY" -eq 1 ]; then
-    phase "$(vigil_text "[1/5] Analyse des montages RO existants (aucun montage/démontage)" "[1/5] Scan existing read-only mounts (no mount/unmount)")"
     if ! python3 -I "$VIGIL_BASE/scripts/analyse/vigil_census_mount_guard.py" >/dev/null; then
         echo "$(vigil_text "Scan refusé : montages d’investigation non vérifiables en lecture seule." "Scan refused: investigation mounts are not verified read-only.")" >&2
         exit 1
@@ -355,6 +360,7 @@ if [ -f "$ENRICH_SCRIPT" ]; then
     "$ENRICH_PYTHON" "$ENRICH_SCRIPT" --profile "$SCAN_PROFILE" "${roots[@]}" --output "$enrich_out"
     enrichment_rc=$?
     if [ "$enrichment_rc" -ne 0 ]; then
+        ERRORS=$((ERRORS + 1))
         echo "$(vigil_text "Contrôles complémentaires incomplets (code $enrichment_rc)." "Additional checks incomplete (code $enrichment_rc).")"
     fi
 else
@@ -365,7 +371,11 @@ else
 fi
 
 # --- Etape 3 : Demontage ---
-phase "$(vigil_text "[4/5] Finalisation et démontage" "[4/5] Finalization and unmounting")"
+if [ "$MOUNTED_ONLY" -eq 1 ]; then
+    phase "$(vigil_text "[4/5] Finalisation (supports conservés)" "[4/5] Finalization (keep mounts)")"
+else
+    phase "$(vigil_text "[4/5] Finalisation et démontage" "[4/5] Finalization and unmounting")"
+fi
 
 if [ "$MOUNTED_ONLY" -eq 1 ]; then
     echo "$(vigil_text "Supports conservés montés : démontage laissé à l’opérateur." "Devices remain mounted: unmounting is left to the operator.")"
