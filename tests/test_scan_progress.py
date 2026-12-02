@@ -1,0 +1,33 @@
+import importlib.util
+import io
+import json
+import time
+import unittest
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("scan_progress", Path(__file__).resolve().parents[1] / "scripts/clamav/vigil_scan_progress.py")
+progress = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(progress)
+
+
+class ScanProgressTest(unittest.TestCase):
+    def test_silent_engine_keeps_heartbeat_and_preserves_log(self):
+        def source():
+            yield b"one: OK\n"
+            time.sleep(.16)
+            yield b"two: Test FOUND\n"
+            yield b"three: Heuristics.Encrypted.Zip FOUND\n"
+        log, output = io.BytesIO(), io.StringIO()
+        self.assertEqual(progress.monitor(source(), log, 3, output, embedded=True, interval=.03), 0)
+        frames = [json.loads(line.split(" ", 1)[1]) for line in output.getvalue().split("\n") if line.startswith("\x1eVIGIL_PROGRESS ")]
+        self.assertGreaterEqual(len(frames), 3)
+        self.assertTrue(all(not f["done"] and f["percent"] < 100 for f in frames))
+        self.assertEqual(log.getvalue(), b"one: OK\ntwo: Test FOUND\nthree: Heuristics.Encrypted.Zip FOUND\n")
+
+    def test_count_does_not_follow_symlinks(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "file").write_text("data")
+            (root / "alias").symlink_to(root / "file")
+            self.assertEqual(progress.count_files(root), 1)

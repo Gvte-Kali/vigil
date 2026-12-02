@@ -226,90 +226,7 @@ fmt_duration() {
 }
 
 progress_monitor() {
-    # $1 : fichier journal (reçoit la sortie clamscan complète)
-    # $2 : nombre total de fichiers (estimation, pour la barre)
-    # $3 : 1 si la sortie est un terminal (barre), 0 sinon (sortie brute)
-    local log_file="$1"
-    local total=${2:-0}
-    local use_tty=${3:-0}
-    local done=0 infected=0 encrypted=0
-    local start=$SECONDS
-    local bar_width=30 full="" empty=""
-    local i line pct filled bar elapsed eta
-    local embedded=0 last_frame=-1
-    [ "${VIGIL_EMBEDDED_TERMINAL:-}" = 1 ] && embedded=1
-    if [ "$embedded" -eq 1 ]; then
-        use_tty=0
-        vigil_progress_frame clamav 0 "0 / $total"
-    fi
-
-    for ((i = 0; i < bar_width; i++)); do
-        full+="#"
-        empty+=" "
-    done
-
-    while IFS= read -r line; do
-        printf '%s\n' "$line" >> "$log_file"
-        line=${line//$'\a'/}
-        case "$line" in
-            *": OK")
-                done=$((done + 1))
-                if [ "$embedded" -eq 1 ] && [ "$last_frame" -ne "$SECONDS" ]; then
-                    pct=0
-                    [ "$total" -gt 0 ] && pct=$((done * 100 / total))
-                    [ "$pct" -gt 99 ] && pct=99
-                    vigil_progress_frame clamav "$pct" "$done / $total"
-                    last_frame=$SECONDS
-                elif [ "$use_tty" = "1" ]; then
-                    if [ "$total" -gt 0 ]; then
-                        pct=$((done * 100 / total))
-                        [ "$pct" -gt 99 ] && pct=99
-                    else
-                        pct=0
-                    fi
-                    filled=$((bar_width * pct / 100))
-                    bar="${full:0:filled}${empty:0:$((bar_width - filled))}"
-                    elapsed=$((SECONDS - start))
-                    if [ "$done" -gt 0 ] && [ "$total" -gt "$done" ]; then
-                        eta=$((elapsed * (total - done) / done))
-                    else
-                        eta=0
-                    fi
-                    printf '\r\033[96m[%s]\033[0m %3d%% \033[1m%s\033[0m/%s fichiers | infectés : %s | écoulé %s | reste ~%s   ' \
-                        "$bar" "$pct" "$done" "$total" "$infected" \
-                        "$(fmt_duration "$elapsed")" "$(fmt_duration "$eta")"
-                fi
-                ;;
-            *"Heuristics.Encrypted."*" FOUND")
-                encrypted=$((encrypted + 1))
-                [ "$use_tty" = "1" ] && printf '\r\033[K'
-                printf '\033[93m%s\033[0m\n' "$line"
-                ;;
-            *" FOUND")
-                infected=$((infected + 1))
-                [ "$use_tty" = "1" ] && printf '\r\033[K'
-                printf '\033[91m%s\033[0m\n' "$line"
-                ;;
-            "ERROR:"* | "WARNING:"*)
-                [ "$use_tty" = "1" ] && printf '\r\033[K'
-                printf '\033[33m%s\033[0m\n' "$line"
-                ;;
-            "")
-                ;;
-            *)
-                [ "$use_tty" = "1" ] && printf '\r\033[K'
-                printf '%s\n' "$line"
-                ;;
-        esac
-    done
-
-    if [ "$embedded" -eq 1 ]; then
-        vigil_progress_frame clamav 100 "$done / $total" true
-    elif [ "$use_tty" = "1" ]; then
-        elapsed=$((SECONDS - start))
-        printf '\r\033[96m[%s]\033[0m 100%% \033[1m%s\033[0m/%s fichiers | infectés : %s | durée %s            \n' \
-            "$full" "$done" "$total" "$infected" "$(fmt_duration "$elapsed")"
-    fi
+    python3 "$VIGIL_BASE/scripts/clamav/vigil_scan_progress.py" "$@"
 }
 
 if [ "${VIGIL_FULL_SCAN:-}" != 1 ]; then clear; print_banner; fi
@@ -546,7 +463,11 @@ for target in "${TARGETS[@]}"; do
     # Nombre de fichiers à scanner (pour la barre de progression). Le
     # comptage peut prendre du temps sur un gros périphérique.
     echo -ne "${GREY}Comptage des fichiers à scanner...${NC}"
-    TOTAL_FILES=$(find "$target" -type f 2>/dev/null | wc -l)
+    TOTAL_FILES=$(python3 "$VIGIL_BASE/scripts/clamav/vigil_scan_progress.py" --count "$target") || {
+        echo "File enumeration incomplete / Recensement incomplet." >&2
+        ERRORS=$((ERRORS + 1))
+        continue
+    }
     echo -e "\r${GREY}Fichiers à scanner : ${NC}${BOLD}${TOTAL_FILES}${NC}        "
     echo ""
 
@@ -593,7 +514,14 @@ for target in "${TARGETS[@]}"; do
     cat -- "$signature_log" >> "$LOG_FILE"
     "${SCANNER[@]}" --recursive $CLAM_OPTS "$target" 2>&1 \
         | progress_monitor "$LOG_FILE" "$TOTAL_FILES" "$USE_TTY"
-    CLAM_RC=${PIPESTATUS[0]:-0}
+    scan_statuses=("${PIPESTATUS[@]}")
+    CLAM_RC=${scan_statuses[0]:-2}
+    if [ "${scan_statuses[1]:-2}" -ne 0 ]; then CLAM_RC=2; fi
+    if [ "$CLAM_RC" -eq 0 ] || [ "$CLAM_RC" -eq 1 ]; then
+        echo "ClamAV process completed (code $CLAM_RC)."
+    else
+        echo "ClamAV process failed (code $CLAM_RC)."
+    fi
     if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
         printf '%s %s\n' "$TOTAL_FILES" "$CLAM_RC" >> "$VIGIL_ANTIVIRUS_REPORT_RUN/scan-coverage.tsv"
         printf '%s\n' "--recursive $CLAM_OPTS" > "$VIGIL_ANTIVIRUS_REPORT_RUN/scan-options.txt"
