@@ -7,6 +7,7 @@ import os
 import stat
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from vigil_census_mount_guard import decode
@@ -34,15 +35,28 @@ def require_mount(fd, mount_id):
         raise ValueError("montage modifié ou sous-montage rencontré")
 
 
-def tree_digest(target, mount_id):
+def tree_digest(target, mount_id, progress=None):
+    """Hash relative paths and file content; report live byte progress if asked."""
     def fail(error):
         raise error
 
     digest = hashlib.sha256()
     count = 0
+    processed = 0
+    total_bytes = 0
     root = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         require_mount(root, mount_id)
+        if progress is not None:
+            # Metadata-only pass provides a useful estimate without reading contents.
+            # The digest remains a second, guarded pass (not a metadata hash).
+            for folder, dirs, files, directory in os.fwalk(".", dir_fd=root, onerror=fail):
+                require_mount(directory, mount_id)
+                for name in files:
+                    info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                    if stat.S_ISREG(info.st_mode):
+                        total_bytes += info.st_size
+            progress(0, 0, total_bytes, "")
         for folder, dirs, files, directory in os.fwalk(".", dir_fd=root, onerror=fail):
             require_mount(directory, mount_id)
             dirs.sort(key=os.fsencode)
@@ -53,15 +67,23 @@ def tree_digest(target, mount_id):
                     if not stat.S_ISREG(before.st_mode):
                         continue
                     require_mount(fd, mount_id)
+                    relative_name = os.path.join(folder, name)
+                    file_hash = hashlib.sha256()
                     with open(f"/proc/self/fd/{fd}", "rb") as stream:
-                        content = hashlib.file_digest(stream, "sha256").digest()
+                        while block := stream.read(4 * 1024 * 1024):
+                            file_hash.update(block)
+                            processed += len(block)
+                            if progress is not None:
+                                progress(count, processed, total_bytes, relative_name)
                     after = os.fstat(fd)
                     if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
                             after.st_size, after.st_mtime_ns, after.st_ctime_ns):
-                        raise ValueError(f"fichier modifié pendant la lecture : {os.path.join(folder, name)!r}")
-                    relative = os.fsencode(os.path.join(folder, name))
-                    digest.update(len(relative).to_bytes(8, "big") + relative + content)
+                        raise ValueError(f"fichier modifié pendant la lecture : {relative_name!r}")
+                    relative = os.fsencode(relative_name)
+                    digest.update(len(relative).to_bytes(8, "big") + relative + file_hash.digest())
                     count += 1
+                    if progress is not None:
+                        progress(count, processed, total_bytes, relative_name)
                 finally:
                     os.close(fd)
     finally:
@@ -85,7 +107,19 @@ def check(operation, target, directory):
     else:
         path.unlink(missing_ok=True)
 
-    digest, count = tree_digest(target, identity[1])
+    last_update = 0.0
+
+    def progress(files, done, total, current):
+        nonlocal last_update
+        now = time.monotonic()
+        if now - last_update < 2 and done < total:
+            return
+        last_update = now
+        pct = f"{min(100, 100 * done / total):.1f}%" if total else "100%"
+        print(f"SHA-256 {pct} — {done / (1024 ** 3):.2f}/{total / (1024 ** 3):.2f} GiB "
+              f"— {files} fichier(s) — {current}", file=sys.stderr, flush=True)
+
+    digest, count = tree_digest(target, identity[1], progress=progress)
     if mount_identity(target) != identity:
         raise ValueError("le montage a changé pendant la lecture")
     if operation == "record":
