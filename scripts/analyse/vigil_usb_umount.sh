@@ -226,8 +226,11 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
     if [ "${VIGIL_CASE_INTEGRITY:-}" = "1" ] || { [ "${VIGIL_CASE_INTEGRITY:-}" = "auto" ] && [ -f "$integrity_reference" ]; }; then
         echo "$(vigil_text "=== Vérification SHA-256 complète : $MOUNT_POINT ===" "=== Full SHA-256 verification: $MOUNT_POINT ===")"
         status=0
-        result=$(python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" verify "$MOUNT_POINT" "$PROJECT_LOG_DIR" 2>&1) || status=$?
-        echo "$result"
+        progress_log=$(mktemp) || exit 1
+        python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" verify "$MOUNT_POINT" "$PROJECT_LOG_DIR" 2>&1 | tee "$progress_log"
+        status=${PIPESTATUS[0]}
+        result=$(tail -n 1 "$progress_log")
+        rm -f -- "$progress_log"
         case "$status" in
             0) log_action "integrity_check" "$DEVICE" "$MOUNT_POINT" "success" "$result" ;;
             2)

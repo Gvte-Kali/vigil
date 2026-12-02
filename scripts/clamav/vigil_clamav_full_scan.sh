@@ -78,7 +78,7 @@ while [ $# -gt 0 ]; do
         --profile) if [ "$#" -lt 2 ]; then echo "Missing scan profile / Profil manquant" >&2; exit 2; fi; shift; SCAN_PROFILE="$1" ;;
         --profile=*) SCAN_PROFILE="${1#--profile=}" ;;
         --mounted-only) MOUNTED_ONLY=1 ;;
-        --help) printf 'Usage: %s [--profile standard|deep] [--user OPERATOR] [--report-name NAME] [--offline]\n' "$0"; exit 0 ;;
+        --help) printf 'Usage: %s [--profile standard|deep] [--user OPERATOR] [--report-name NAME] [--offline] [--mounted-only]\n' "$0"; exit 0 ;;
         --pdf)    GEN_PDF=1 ;;
         --no-pdf) GEN_PDF=0 ;;
         --report-name)

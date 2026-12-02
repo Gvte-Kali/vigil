@@ -22,6 +22,13 @@ class MountIntegrityTest(unittest.TestCase):
                 (root / folder / "regular").write_bytes(b"same")
                 (root / folder / "ignored").symlink_to("/nonexistent")
             before = integrity.tree_digest(root / "one", "42")
+            events = []
+            with_progress = integrity.tree_digest(
+                root / "one", "42", progress=lambda files, done, total, current:
+                events.append((files, done, total, current)))
+            self.assertEqual(before, with_progress)
+            self.assertTrue(events)
+            self.assertEqual(events[-1][1:3], (4, 4))
             self.assertEqual(before, integrity.tree_digest(root / "two", "43"))
             self.assertEqual(before[1], 1)
             (root / "two" / "regular").write_bytes(b"else")
