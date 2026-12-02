@@ -127,7 +127,7 @@ une restriction de certains services hébergés ou gérés. Les droits
 d’intégration au catalogue officiel distribué avec Vigil sous GPLv3
 restent à établir selon le critère de licence du projet. Aucune signature
 Elastic n’est incluse dans le paquet. Les opérateurs autorisés peuvent
-suivre le [parcours d’import local](actions/antivirus.md#import-local-de-règles-tierces).
+suivre le [parcours d’import local]({{ '/fr/fonctions/antivirus/' | relative_url }}).
 
 ## JPCERT/CC et Mandiant
 

@@ -1,7 +1,7 @@
 ---
 layout: reference
 title: "Home"
-permalink: /en/index/
+permalink: /en/
 translation_key: index
 nav_order: 1
 has_toc: false

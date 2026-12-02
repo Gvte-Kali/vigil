@@ -113,7 +113,7 @@ permits redistribution under its terms, which restrict certain hosted or
 managed services. Rights for bundling in Vigil's GPLv3-licensed official
 catalog remain to be established under the project's licensing criteria.
 The package contains no Elastic signatures. Authorized operators can use
-the [local import workflow](actions/antivirus.md#import-local-third-party-rules).
+the [local import workflow]({{ '/en/features/antivirus/' | relative_url }}).
 
 ## JPCERT/CC and Mandiant
 

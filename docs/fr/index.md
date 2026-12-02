@@ -1,7 +1,7 @@
 ---
 layout: reference
 title: "Accueil"
-permalink: /fr/index/
+permalink: /fr/
 translation_key: index
 nav_order: 1
 has_toc: false
