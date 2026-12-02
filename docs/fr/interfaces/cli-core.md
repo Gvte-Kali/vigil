@@ -1,0 +1,34 @@
+---
+layout: reference
+title: "Commandes CLI et Vigil Core"
+permalink: /fr/interfaces/cli-core/
+translation_key: interfaces-cli-core
+nav_order: 3
+parent: "Interfaces et commandes"
+---
+# CLI et Vigil Core
+
+Vigil Core fournit les services partagés ; la CLI Typer expose des commandes utilisables en scripts. Les réponses techniques utilisent souvent JSON.
+
+```bash
+vigil --help
+vigil --version
+vigil doctor
+vigil modules list
+vigil devices list
+vigil devices status
+vigil antivirus status
+vigil antivirus yara list
+vigil cases list
+```
+
+Pour agir sur les supports ou les preuves, lire l'aide ciblée :
+
+```bash
+vigil devices --help
+vigil antivirus --help
+vigil cases --help
+vigil evidence --help
+```
+
+`vigil` seul affiche l'aide, `vigil tui` ouvre les menus terminaux. Ne lancer les commandes d'écriture qu'après contrôle de la source, de la destination et des permissions.

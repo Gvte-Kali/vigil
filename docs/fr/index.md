@@ -1,54 +1,23 @@
 ---
 layout: reference
 title: "Accueil"
-permalink: /fr/
+permalink: /fr/index/
 translation_key: index
 nav_order: 1
 has_toc: false
 ---
+# Vigil — Documentation utilisateur
 
-<div class="vigil-hero" markdown="1">
+Vigil est un environnement Linux d'investigation numérique : triage USB, contrôle antivirus, affaires, preuves et rapports.
 
-<p class="eyebrow">Vigil · Documentation utilisateur</p>
+## Par où commencer ?
 
-# Examinez. Préservez. Documentez.
+- **[Installation]({{ '/fr/installation/' | relative_url }})** — prérequis, procédure complète et diagnostic.
+- **[Premiers pas]({{ '/fr/premiers-pas/' | relative_url }})** — analyser un support et créer une affaire.
+- **[Fonctions]({{ '/fr/fonctions/' | relative_url }})** — explorer les opérations disponibles.
+- **[Interfaces et commandes]({{ '/fr/interfaces/' | relative_url }})** — GUI, TUI, CLI et Core.
+- **[Aide et références]({{ '/fr/aide/' | relative_url }})** — FAQ, sécurité et développement.
 
-Vigil est un environnement d'investigation numérique pour Linux : examen des supports, accès en lecture seule, analyse de fichiers, conservation des preuves et rapports PDF.
+La **GUI Qt** et la **TUI Textual** réutilisent les services de **Vigil Core**. La TUI a été testée de manière interactive sous Parrot OS, mais sa validation forensique complète et la parité avec la GUI restent en cours. Les manipulations privilégiées sont principalement testées sur Debian et dérivés.
 
-<span class="vigil-pill">Interface graphique Qt</span><span class="vigil-pill">Preuves et SHA-256</span><span class="vigil-pill">Linux · Debian et dérivés testés</span>
-
-[Commencer en 10 étapes](getting-started.md){: .btn .btn-primary }
-[Installer Vigil](installation/README.md){: .btn }
-
-</div>
-
-## Que souhaitez-vous faire ?
-
-<div class="vigil-card-grid">
-  <div class="vigil-card"><h3><a href="{{ "/fr/getting-started/" | relative_url }}">Première investigation</a></h3><p>Un parcours guidé de l'ouverture de Vigil jusqu'à l'export d'une affaire.</p></div>
-  <div class="vigil-card"><h3><a href="{{ "/fr/actions/" | relative_url }}">Découvrir les outils</a></h3><p>Acquisition, montage, recherche de menaces, analyses et rapports.</p></div>
-  <div class="vigil-card"><h3><a href="{{ "/fr/configuration/" | relative_url }}">Configurer Vigil</a></h3><p>Entité, opérateurs, signatures ClamAV et protections USB.</p></div>
-  <div class="vigil-card"><h3><a href="{{ "/fr/faq/" | relative_url }}">Aide et dépannage</a></h3><p>Questions fréquentes, erreurs courantes et bonnes pratiques.</p></div>
-</div>
-
-## Comprendre l'essentiel
-
-1. **Source d'investigation :** un support examiné sous `/investigation` avec des protections logicielles de lecture seule.
-2. **Affaire :** le contexte qui rassemble opérateur, preuves, analyses et traçabilité.
-3. **Preuve conservée :** une copie contrôlée et rattachée à l'affaire, avec une empreinte de référence.
-4. **Stockage de travail :** `/stockage`, destiné aux fichiers écrits et aux supports de destination.
-5. **Rapports :** les résultats sont consignés en PDF et, selon l'analyse, en SQLite, TSV ou journaux.
-
-## Quelle version est documentée ?
-
-<div class="vigil-note"><strong>Référence : branche <code>main</code>.</strong> La GUI Qt est le parcours utilisateur principal. La TUI Textual est utilisable et a fait l’objet de tests interactifs sous Parrot OS ; sa validation forensique complète reste en cours. Certaines capacités du Core restent en développement ou en recette. Les essais documentés portent principalement sur Debian et ses dérivés. Aucune compatibilité matérielle ou multi-distribution non vérifiée n'est garantie.</div>
-
-Consultez la [matrice de compatibilité](compatibility.md) et les [limites de sécurité](faq.md#les-sources-sont-elles-vraiment-protegees) avant de travailler sur de véritables preuves.
-
-## Aller plus loin
-
-- [Installation](installation/README.md) et [désinstallation](installation/desinstallation.md)
-- [Guide de l'interface](interface-graphique/README.md)
-- [Rapports PDF](rapports-pdf/README.md)
-- [Références techniques et développement](development/architecture-v2.md)
-- [Code source GitHub](https://github.com/Gvte-Kali/vigil)
+> Une protection logicielle de lecture seule ne remplace pas un bloqueur d'écriture matériel. Un scan antivirus négatif ne garantit pas l'absence de menace.

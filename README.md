@@ -4,13 +4,11 @@
 
 ## Français
 
-**Vigil** est un environnement Linux d'investigation numérique : triage USB, montage en lecture seule, analyse de fichiers, conservation de preuves, empreintes SHA-256 et rapports PDF.
+**Vigil** est un environnement Linux d'investigation numérique : triage USB, montage en lecture seule, analyse antivirus ClamAV/YARA, conservation de preuves, SHA-256 et rapports PDF.
 
-**État du projet :** la documentation utilisateur se base sur la branche `main` et la GUI Qt. La TUI Textual est utilisable et a fait l’objet de tests interactifs sous Parrot OS ; sa validation forensique complète reste en cours. Plusieurs fonctionnalités du Core restent en développement ou en recette. Les essais de référence ont surtout été réalisés sur Debian et ses dérivés.
+**État :** documentation de la branche `main`. GUI Qt utilisable ; TUI Textual testée interactivement sous Parrot OS, validation forensique complète en cours. Les opérations système sont principalement testées sur Debian et dérivés.
 
-**Pour commencer :** [documentation](https://gvte-kali.github.io/vigil/fr/) · [installation](https://gvte-kali.github.io/vigil/fr/installation/) · [première investigation](https://gvte-kali.github.io/vigil/fr/getting-started/) · [FAQ](https://gvte-kali.github.io/vigil/fr/faq/).
-
-### Essayer la GUI dans un environnement utilisateur
+**Guides :** [Installation](https://gvte-kali.github.io/vigil/fr/installation/) · [Premiers pas](https://gvte-kali.github.io/vigil/fr/premiers-pas/) · [Fonctions](https://gvte-kali.github.io/vigil/fr/fonctions/) · [Interfaces](https://gvte-kali.github.io/vigil/fr/interfaces/) · [Aide](https://gvte-kali.github.io/vigil/fr/aide/).
 
 ```bash
 git clone --branch main https://github.com/Gvte-Kali/vigil.git
@@ -21,19 +19,15 @@ python3 -m venv .venv
 .venv/bin/vigil-gui
 ```
 
-Cette installation ne prépare pas les protections privilégiées ni les montages système. Pour un poste forensique dédié, consulter la [procédure Debian/Parrot](https://gvte-kali.github.io/vigil/fr/installation/).
-
-Les protections RO sont logicielles et ne remplacent pas systématiquement un bloqueur d'écriture matériel. Un SHA-256 vérifie l'intégrité par comparaison ; une analyse antivirus négative ne garantit pas l'absence de menace.
+Cette installation utilisateur ne configure pas les protections privilégiées. Pour le poste forensique, suivre le guide d'installation complet. Les protections RO logicielles ne remplacent pas un bloqueur matériel ; un scan négatif n'est pas une certification.
 
 ## English
 
-**Vigil** is a Linux digital forensics workspace for USB triage, read-only media mounting, file analysis, preserved evidence, SHA-256 integrity checking and PDF reports.
+**Vigil** is a Linux digital forensics workspace for USB triage, read-only mounting, ClamAV/YARA antivirus analysis, preserved evidence, SHA-256 checks and PDF reports.
 
-**Project status:** user documentation targets the `main` branch and Qt GUI. The Textual TUI is usable and has undergone interactive testing on Parrot OS; full forensic validation is still ongoing. Parts of the Core are still under development or validation. Reference testing has mainly covered Debian-based Linux systems.
+**Status:** documentation follows `main`. Qt GUI is available; Textual TUI was interactively tested on Parrot OS, with complete forensic validation still underway. System operations are mainly tested on Debian-based Linux.
 
-**Start here:** [documentation](https://gvte-kali.github.io/vigil/en/) · [installation](https://gvte-kali.github.io/vigil/en/installation/) · [first investigation](https://gvte-kali.github.io/vigil/en/getting-started/) · [FAQ](https://gvte-kali.github.io/vigil/en/faq/).
-
-### Try Qt in a user-owned environment
+**Guides:** [Installation](https://gvte-kali.github.io/vigil/en/installation/) · [Getting started](https://gvte-kali.github.io/vigil/en/getting-started/) · [Features](https://gvte-kali.github.io/vigil/en/features/) · [Interfaces](https://gvte-kali.github.io/vigil/en/interfaces/) · [Help](https://gvte-kali.github.io/vigil/en/help/).
 
 ```bash
 git clone --branch main https://github.com/Gvte-Kali/vigil.git
@@ -44,13 +38,10 @@ python3 -m venv .venv
 .venv/bin/vigil-gui
 ```
 
-This does not configure privileged system protection or mounts. For a dedicated workstation see the [Debian/Parrot installation guide](https://gvte-kali.github.io/vigil/en/installation/).
-
-Read-only software controls are not always a substitute for a physical write blocker. SHA-256 demonstrates comparative integrity rather than authenticity; a clean antivirus result does not guarantee harmless content.
+This user installation does not set up privileged protection. Use the complete site installation guide for a forensic workstation. Software RO controls do not replace hardware write blocking; a clean scan is not a certification.
 
 ## Development
 
 - Repository: [Gvte-Kali/vigil](https://github.com/Gvte-Kali/vigil)
-- Development branch: `vigil-2.0`
-- [Architecture and contributor reference (FR)](https://gvte-kali.github.io/vigil/fr/development/) / [English](https://gvte-kali.github.io/vigil/en/development/)
+- [Technical reference FR](https://gvte-kali.github.io/vigil/fr/aide/developpement/) / [EN](https://gvte-kali.github.io/vigil/en/help/development/)
 - License: [GNU GPL v3](LICENSE)

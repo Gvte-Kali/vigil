@@ -1,17 +1,17 @@
 ---
 layout: reference
-title: Premiers pas
+title: "Premiers pas"
 permalink: /fr/premiers-pas/
 translation_key: premiers-pas
 nav_order: 3
 ---
-# Premiers pas avec Vigil
+# Premiers pas
 
-1. Installez Vigil selon le [guide d'installation]({{ '/fr/installation/' | relative_url }}).
-2. Exécutez `vigil doctor` et ouvrez `vigil gui` ou `vigil tui`.
-3. Dans **Actions rapides**, sélectionnez **Antivirus** et identifiez un support USB de test autorisé.
-4. Vérifiez le montage en lecture seule sous `/investigation`, puis choisissez **Standard** (ClamAV, YARA ciblé, analyses Office/PDF) ou **Approfondi** (YARA élargi, entropie et vérifications additionnelles).
-5. Examinez le verdict, la couverture et le rapport PDF ; démontez le support avec Vigil avant de le retirer.
-6. Si vous avez besoin de conserver des preuves, créez une affaire dans **Investigation → Affaire en cours**, vérifiez les SHA-256 et exportez l'affaire.
+Travaillez d'abord sur **un support de test autorisé**, sans données irremplaçables.
 
-Un scan antivirus autonome **ne nécessite pas de créer une affaire**. `/stockage` reste distinct de la source examinée. Les protections logicielles de lecture seule ne remplacent pas un bloqueur matériel.
+1. [Découvrir Vigil]({{ '/fr/premiers-pas/decouverte/' | relative_url }}) : interfaces et diagnostic en cinq minutes.
+2. [Première analyse antivirus]({{ '/fr/premiers-pas/antivirus/' | relative_url }}) : triage USB, Standard/Approfondi, rapport, démontage ; **sans affaire obligatoire**.
+3. [Première investigation]({{ '/fr/premiers-pas/investigation/' | relative_url }}) : créer une affaire et conserver une preuve.
+4. [Lire et exporter les rapports]({{ '/fr/premiers-pas/rapports/' | relative_url }}) : interpréter les résultats.
+
+La source est généralement examinée en lecture seule sous `/investigation`. La zone `/stockage` reçoit les destinations de travail en écriture. Si une protection échoue, interrompre l'opération.
