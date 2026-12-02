@@ -22,6 +22,7 @@ on:
       - "tests/test_av_enrichment.py"
       - "tests/test_yara_*.py"
       - "tests/test_antivirus_reports.py"
+      - "tests/test_pdf_layout.py"
       - "tests/test_antivirus_dependencies.py"
       - "scripts/lib/vigil-antivirus-packages.sh"
       - "scripts/lib/vigil-launchers.sh"
@@ -76,6 +77,7 @@ jobs:
           python -m unittest discover -s tests -p test_antivirus_reports.py -v
           python -m unittest discover -s tests -p test_antivirus_dependencies.py -v
           python -m unittest discover -s tests -p test_pdf_localization.py -v
+          python -m unittest discover -s tests -p test_pdf_layout.py -v
           python -m unittest discover -s tests -p "test_yara_*.py" -v
       - name: Validate bundled YARA rules
         run: |
