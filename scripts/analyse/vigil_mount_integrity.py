@@ -8,6 +8,7 @@ import stat
 import sys
 import tempfile
 import time
+import threading
 from pathlib import Path
 
 from vigil_census_mount_guard import decode
@@ -56,6 +57,7 @@ def tree_digest(target, mount_id, progress=None):
                     info = os.stat(name, dir_fd=directory, follow_symlinks=False)
                     if stat.S_ISREG(info.st_mode):
                         total_bytes += info.st_size
+                    progress(0, 0, -1, folder)
             progress(0, 0, total_bytes, "")
         for folder, dirs, files, directory in os.fwalk(".", dir_fd=root, onerror=fail):
             require_mount(directory, mount_id)
@@ -107,19 +109,40 @@ def check(operation, target, directory):
     else:
         path.unlink(missing_ok=True)
 
-    last_update = 0.0
+    started = time.monotonic()
+    stop = threading.Event()
+    state = [0, 0, -1, ""]
+    lock = threading.Lock()
 
     def progress(files, done, total, current):
-        nonlocal last_update
-        now = time.monotonic()
-        if now - last_update < 2 and done < total:
-            return
-        last_update = now
-        pct = f"{min(100, 100 * done / total):.1f}%" if total else "100%"
-        print(f"SHA-256 {pct} — {done / (1024 ** 3):.2f}/{total / (1024 ** 3):.2f} GiB "
-              f"— {files} fichier(s) — {current}", file=sys.stderr, flush=True)
+        with lock:
+            state[:] = files, done, total, current
 
-    digest, count = tree_digest(target, identity[1], progress=progress)
+    def heartbeat():
+        tick = 0
+        while not stop.is_set():
+            with lock:
+                files, done, total, current = state
+            elapsed = time.monotonic() - started
+            rate = done / max(elapsed, 0.001)
+            eta = (total - done) / rate if total > done and rate else None
+            dots = "." * (1 + tick % 3)
+            phase = "Enumerating" if total < 0 else "Hashing"
+            pct = f"{min(100, 100 * done / total):.1f}%" if total > 0 else "unknown"
+            print(f"SHA-256 {phase}{dots} {pct} | {done / 2**30:.2f} GiB"
+                  f" | {rate / 2**20:.1f} MiB/s | {files} files | elapsed {elapsed:.0f}s"
+                  f" | ETA {f'{eta:.0f}s' if eta is not None else 'unknown'} | {current!r}",
+                  file=sys.stderr, flush=True)
+            tick += 1
+            stop.wait(1)
+
+    worker = threading.Thread(target=heartbeat, daemon=True)
+    worker.start()
+    try:
+        digest, count = tree_digest(target, identity[1], progress=progress)
+    finally:
+        stop.set()
+        worker.join()
     if mount_identity(target) != identity:
         raise ValueError("le montage a changé pendant la lecture")
     if operation == "record":
@@ -127,7 +150,7 @@ def check(operation, target, directory):
             temporary = Path(stream.name)
             try:
                 json.dump({"version": 1, "identity": identity, "target": target,
-                           "sha256": digest, "files": count}, stream)
+                           "sha256": digest, "files": count, "recorded_at": time.time()}, stream)
                 stream.flush()
                 temporary.replace(path)
             finally:
