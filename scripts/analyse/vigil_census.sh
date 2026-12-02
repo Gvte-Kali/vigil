@@ -198,11 +198,6 @@ for cmd in file find python3; do
         MISSING=$((MISSING + 1))
     fi
 done
-# pv (barre de progression) est optionnel.
-PV=""
-if command -v pv >/dev/null 2>&1; then
-    PV="pv"
-fi
 [ "$MISSING" -gt 0 ] && fail "Dépendances obligatoires manquantes ($MISSING)."
 
 clear
@@ -278,9 +273,9 @@ FIND_FORMAT="%p\t%s\t%AY%Am%Ad%AH%AM\t%TY%Tm%Td%TH%TM\t%CY%Cm%Cd%CH%CM\t\t%m\t%u
 FIND_LOG="$WORK_DIR/find-errors.log"
 FIND_STATUS=0
 if [ "${VIGIL_CASE_CENSUS:-}" = "1" ]; then
-    find "${CENSUS_ROOTS[@]}" -xdev -type f -printf "$FIND_FORMAT" > "$RAW_LIST" 2>"$FIND_LOG" || FIND_STATUS=$?
+    python3 "$VIGIL_BASE/vigil/progress.py" "File inventory" "$FIND_LOG" find "${CENSUS_ROOTS[@]}" -xdev -type f -printf "$FIND_FORMAT" > "$RAW_LIST" || FIND_STATUS=$?
 else
-    find "$INVESTIGATION_DIR" -type f -printf "$FIND_FORMAT" > "$RAW_LIST" 2>"$FIND_LOG" || FIND_STATUS=$?
+    python3 "$VIGIL_BASE/vigil/progress.py" "File inventory" "$FIND_LOG" find "$INVESTIGATION_DIR" -type f -printf "$FIND_FORMAT" > "$RAW_LIST" || FIND_STATUS=$?
 fi
 if [ "$FIND_STATUS" -gt 1 ]; then
     cat "$FIND_LOG" >&2
@@ -394,6 +389,9 @@ from datetime import datetime, timezone
  vigil_version, ext_map_file, no_project, script_dir, run_suffix, find_log, find_status) = sys.argv[1:]
 sys.path.insert(0, script_dir)
 from vigil_checksafe import is_safe, load_database
+from pathlib import Path
+sys.path.insert(0, str(Path(script_dir).resolve().parents[1]))
+from vigil.progress import LiveActivity
 do_dedup = do_dedup == "1"
 do_checksafe = do_checksafe == "1"
 find_status = int(find_status)
@@ -581,8 +579,10 @@ group_counter = 0
 if do_dedup:
     print("  Calcul des hash SHA-256 (groupage des doublons)...")
     # Premier passage : calcul du hash SHA-256 de chaque fichier.
-    for rec in records:
-        rec["content_hash"] = content_hash(rec["path"])
+    with LiveActivity("census SHA-256") as activity:
+        for index, rec in enumerate(records, 1):
+            rec["content_hash"] = content_hash(rec["path"])
+            activity.update("Hashing census files", index)
 else:
     for rec in records:
         rec["content_hash"] = ""

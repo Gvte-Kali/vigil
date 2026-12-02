@@ -460,15 +460,8 @@ fi
     # --- Helper : calcul du hash SHA-256 d'un point de montage ---
     _compute_hash() {
         local dev="$1" mnt="$2" tag="$3"
-        local policy="${VIGIL_CASE_INTEGRITY:-deferred}"
-        local reference_key
-        reference_key=$(printf '%s' "$mnt" | sha256sum | awk '{print $1}')
-        if [ "$policy" = deferred ]; then
-            if [ -f "$INTEGRITY_DIR/integrity-${reference_key}.json" ]; then
-                mv -- "$INTEGRITY_DIR/integrity-${reference_key}.json" "$INTEGRITY_DIR/integrity-${reference_key}-$(date +%s%N).json" || return 1
-            fi
-        fi
         if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "deferred" ]; then
+            python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" defer "$mnt" "$INTEGRITY_DIR" || return 1
             echo "$(vigil_text "SHA-256 global différé : montage rapide, sans empreinte complète." "Whole-volume SHA-256 deferred: fast mount without full fingerprint.")"
             log_action "hash_calculation" "$dev" "$mnt" "skipped" "Empreinte complète non calculée (mode rapide)"
             return 0

@@ -757,7 +757,6 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("scan roots must be existing real directories")
     # Keep JSON output and worker protocol unchanged. Only the top-level scan
     # publishes progress, on a separate stream from the result.
-    from contextlib import nullcontext
     if __package__:
         from .progress import LiveActivity
     else:
@@ -765,6 +764,8 @@ def main(argv: list[str] | None = None) -> int:
     with LiveActivity("enrichment") as activity:
         result = run_scan(roots, args.profile, language=os.environ.get("VIGIL_LANG", "fr"),
                           progress=activity.update)
+        activity.outcome("Completed" if result["coverage"] == "complete" else "Partial",
+                         "Additional checks")
     dest = args.output.absolute()
     if dest.is_symlink() or dest.is_relative_to(Path("/investigation")):
         parser.error("result output cannot be on the evidence volume")

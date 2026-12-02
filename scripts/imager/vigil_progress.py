@@ -1,13 +1,11 @@
 """Terminal presentation for acquisition phases, independent of block I/O."""
-import json
 import os
-import shutil
 import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from vigil.progress import LiveActivity, duration, interactive, embedded_progress, emit_progress
+from vigil.progress import LiveActivity, TransferProgress, duration, interactive
 
 
 def tr(french, english):
@@ -40,51 +38,9 @@ def human_size(value):
         value /= 1024
 
 
-class Progress:
+class Progress(TransferProgress):
     def __init__(self, label, total):
-        self.label = label
-        self.total = total
-        self.start = self.last = time.monotonic()
-        self.stream = sys.stdout
-        self.tty = interactive(self.stream)
-        self.drawn = False
-        self.embedded = embedded_progress()
-        if self.embedded:
-            emit_progress(self.stream, self.label, percent=0)
-
-    def update(self, processed):
-        now = time.monotonic()
-        complete = processed == self.total
-        if not complete and now - self.last < (0.25 if self.tty else 5):
-            return
-        self.last = now
-        percent = (processed * 1000 // self.total) / 10
-        volume = f"{human_size(processed)} / {human_size(self.total)}"
-        if self.embedded:
-            emit_progress(self.stream, self.label, percent=percent, detail=volume, done=complete)
-            return
-        bar = ""
-        if self.tty and shutil.get_terminal_size((80, 24)).columns >= 58:
-            filled = processed * 10 // self.total
-            bar = " [" + "━" * filled + "─" * (10 - filled) + "]"
-        text = f"{self.label}{bar} {percent:.1f} % · {volume}"
-        elapsed = now - self.start
-        if elapsed >= 3 and processed > 0:
-            rate = processed / elapsed
-            throughput = f" · {human_size(rate)}/s"
-            if self.tty and not complete:
-                throughput += f" · reste ≈ {duration((self.total - processed) / rate)}"
-            if not self.tty or len(text + throughput) < shutil.get_terminal_size((80, 24)).columns:
-                text += throughput
-        if complete and not self.tty:
-            text += f" ({processed}/{self.total} octets)"
-        self.drawn = self.tty and not complete
-        print(("\r\033[2K" if self.tty else "") + (accent(text) if self.tty else text), file=self.stream,
-              end="" if self.drawn else "\n", flush=True)
-
-    def finish(self):
-        if self.drawn:
-            print(file=self.stream, flush=True)
+        super().__init__(label, total, human_size)
 
 
 @contextmanager
@@ -95,3 +51,4 @@ def indeterminate(label, *, clock=time.monotonic):
                       formatter=lambda state, elapsed, dots:
                       (None, label + dots + " | " + duration(elapsed))) as activity:
         yield
+        activity.outcome("Completed", label)

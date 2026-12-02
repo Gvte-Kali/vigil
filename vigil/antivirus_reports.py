@@ -122,13 +122,15 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
         issues.append(f"Archives chiffrées non inspectées / Encrypted archive alerts: {encrypted_alerts}")
     try:
         counts = [tuple(map(int, line.split())) for line in (run / "scan-coverage.tsv").read_text().splitlines()]
-        expected = sum(total for total, _ in counts)
+        expected = None if any(total < 0 for total, _ in counts) else sum(total for total, _ in counts)
+        if expected is None:
+            issues.append("Inventaire partiel / Incomplete file inventory.")
         codes = [code for _, code in counts]
         execution_ok = bool(logs) and completed == len(logs) == len(counts) and all(code in {0, 1} for _, code in counts)
         if len(counts) != len(logs) or any(code not in {0, 1} for _, code in counts):
             issues.append("Sortie ClamAV incomplète ou en erreur / Incomplete or failed ClamAV output.")
-        unexplained = expected - scanned - len(empty_files)
-        if unexplained > 0:
+        unexplained = expected - scanned - len(empty_files) if expected is not None else None
+        if unexplained is not None and unexplained > 0:
             issues.append(f"Écart inexpliqué inventaire/scan / Unexplained inventory to scan gap: {unexplained}")
         if any(code == 1 for _, code in counts) and not (threats or encrypted_alerts or test_alerts or tool_alerts):
             issues.append("Menace signalée sans total cohérent / Threat reported without a consistent count.")
@@ -389,9 +391,17 @@ def main():
     spec = importlib.util.spec_from_file_location("vigil_pdf", generator)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    target, status = publish_report(args.run, args.name, args.started, args.operator, args.project,
-                                    module.build_antivirus_report, args.scan_status, args.operation_status,
-                                    requires_triage=not args.no_triage)
+    if __package__:
+        from .progress import LiveActivity, duration
+    else:
+        from progress import LiveActivity, duration
+
+    with LiveActivity("report", formatter=lambda state, elapsed, dots: (
+            None, f"PDF report{dots} | elapsed {duration(elapsed)}")) as progress:
+        target, status = publish_report(args.run, args.name, args.started, args.operator, args.project,
+                                        module.build_antivirus_report, args.scan_status, args.operation_status,
+                                        requires_triage=not args.no_triage)
+        progress.outcome({"complete": "Completed", "partial": "Partial", "failed": "Failed"}[status])
     language = os.environ.get("VIGIL_LANG")
     summary = read_json(args.run / METADATA)
     en = language == "en"

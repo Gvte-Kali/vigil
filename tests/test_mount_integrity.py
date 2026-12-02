@@ -57,3 +57,48 @@ class MountIntegrityTest(unittest.TestCase):
             self.assertEqual(integrity.check("status", "/investigation/test", Path(tmp)), 0)
             digest.assert_not_called()
             self.assertIn("not_recorded", output.getvalue())
+
+    def test_reference_state_transitions_and_failed_replacement_preserves_old_reference(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()) as output:
+            root = Path(tmp)
+            target = "/investigation/test"
+            identity = ["boot", "mount"]
+            def status():
+                output.seek(0)
+                output.truncate()
+                integrity.check("status", target, root)
+                return json.loads(output.getvalue())["status"]
+            with patch.object(integrity, "mount_identity", side_effect=lambda _: identity), \
+                    patch.object(integrity, "tree_digest", return_value=("digest", 1)) as hash_tree:
+                self.assertEqual(status(), "not_recorded")
+                integrity.check("defer", target, root)
+                self.assertEqual(status(), "deferred")
+                hash_tree.assert_not_called()
+                integrity.check("record", target, root)
+                self.assertEqual(status(), "recorded")
+                integrity.check("verify", target, root)
+                self.assertEqual(status(), "verified")
+                original, = root.glob("integrity-*.json")
+                content = original.read_bytes()
+                identity[:] = ["boot", "another-mount"]
+                self.assertEqual(status(), "stale")
+                hash_tree.side_effect = OSError("read failed")
+                with self.assertRaisesRegex(OSError, "read failed"):
+                    integrity.check("record", target, root)
+                self.assertEqual(status(), "failed")
+                self.assertEqual(original.read_bytes(), content)
+
+    def test_progress_does_not_repeat_tree_walk_and_block_size_preserves_digest(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(integrity, "require_mount"), \
+                patch.object(integrity.os, "fwalk", wraps=integrity.os.fwalk) as walk:
+            root = Path(tmp)
+            (root / "large").write_bytes(b"0123456789abcdef" * 327680)
+            expected = integrity.tree_digest(root, "fixture", block_size=1024 * 1024)
+            walk.reset_mock()
+            events = []
+            result = integrity.tree_digest(root, "fixture", progress=lambda *args: events.append(args))
+            self.assertEqual(result, expected)
+            self.assertEqual(walk.call_count, 1)
+            self.assertEqual(events[0][2], -1)
+            self.assertEqual(events[-1][1:3], (5242880, 5242880))

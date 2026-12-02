@@ -50,6 +50,8 @@ class RegistryTest(unittest.TestCase):
             return {item.text for item in completer.get_completions(Document(command), CompleteEvent())}
         self.assertIn("case-scan", candidates("antivirus ca"))
         self.assertIn("deep", candidates("antivirus case-scan --profile d"))
+        self.assertIn("record", candidates("devices integrity r"))
+        self.assertIn("fast", candidates("devices mount --integrity f"))
         self.assertIn("/dev/sdz", candidates("devices mount --device /dev/s"))
         self.assertIn("abc", candidates("evidence list a"))
         self.assertIn("vigil.census", candidates("analysis run v"))

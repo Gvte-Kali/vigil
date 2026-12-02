@@ -3409,4 +3409,15 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from vigil.progress import LiveActivity, duration
+
+    try:
+        with LiveActivity("report", formatter=lambda state, elapsed, dots: (
+                None, f"PDF report{dots} | elapsed {duration(elapsed)}")) as activity:
+            main()
+            activity.outcome("Completed", "PDF report written")
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None

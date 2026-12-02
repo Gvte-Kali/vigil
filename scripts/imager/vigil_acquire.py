@@ -131,8 +131,7 @@ def block_device(row, sequence, *, source):
 def checksum(stream, size, *, output=None, label):
     digest = hashlib.sha256()
     remaining = size
-    progress = Progress(label, size)
-    try:
+    with Progress(label, size) as progress:
         while remaining:
             payload = stream.read(min(remaining, CHUNK_SIZE))
             if not payload:
@@ -147,8 +146,6 @@ def checksum(stream, size, *, output=None, label):
                     pending = pending[written:]
             remaining -= len(payload)
             progress.update(size - remaining)
-    finally:
-        progress.finish()
     return digest.hexdigest()
 
 

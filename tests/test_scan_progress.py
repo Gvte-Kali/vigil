@@ -42,3 +42,16 @@ class ScanProgressTest(unittest.TestCase):
         frames = [json.loads(line.split(" ", 1)[1]) for line in output.getvalue().split("\n") if line.startswith("\x1eVIGIL_PROGRESS ")]
         self.assertTrue(any(f["percent"] == 55 for f in frames))
         self.assertTrue(all("target 2/2" in f["detail"] for f in frames))
+
+    def test_unknown_inventory_reports_last_result_and_never_invents_percentage(self):
+        def source():
+            yield b"part/a: OK\n"
+            yield b"part/b: Heuristics.Encrypted.Zip FOUND\n"
+            yield b"part/c: fixture ERROR\n"
+            time.sleep(.08)
+        log, output = io.BytesIO(), io.StringIO()
+        self.assertEqual(progress.monitor(source(), log, -1, output, embedded=True, interval=.02), 0)
+        frames = [json.loads(line.split(" ", 1)[1]) for line in output.getvalue().split("\n") if line.startswith("\x1eVIGIL_PROGRESS ")]
+        self.assertTrue(all(frame["percent"] is None for frame in frames))
+        self.assertTrue(any("encrypted 1 | errors 1" in frame["detail"] for frame in frames))
+        self.assertTrue(any("last result 'part/b'" in frame["detail"] for frame in frames))

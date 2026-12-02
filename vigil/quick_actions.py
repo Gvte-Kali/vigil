@@ -115,6 +115,8 @@ def mount_command(operation):
 
 
 def legacy_mount_command(operation, state, case_id, name, operator, *, run_id=None, profile="standard", integrity="fast"):
+    from .device_manager import integrity_directory
+
     names = {
         "mount": "analyse/vigil_usb_mount.sh",
         "unmount": "analyse/vigil_usb_umount.sh",
@@ -135,7 +137,7 @@ def legacy_mount_command(operation, state, case_id, name, operator, *, run_id=No
     context = [f"VIGIL_BASE={base}", f"VIGIL_DATA_DIR={data_directory(base)}",
                f"VIGIL_LEGACY_PROJECT={label(name)}",
                f"VIGIL_ACTIVE_USER={label(operator)}", f"VIGIL_LEGACY_CASE_DIR={directory}",
-               f"VIGIL_INTEGRITY_DIR={Path(state).parent / 'device-operations'}"]
+               f"VIGIL_INTEGRITY_DIR={integrity_directory()}"]
     arguments = []
     if operation in {"mount", "unmount"}:
         if integrity not in {"fast", "full"}:

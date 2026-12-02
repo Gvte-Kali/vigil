@@ -12,7 +12,9 @@ from pathlib import Path
 
 from vigil_census_mount_guard import decode
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from vigil.progress import LiveActivity, duration
+from vigil.progress import LiveActivity, RecentRate, duration
+
+BLOCK_SIZE = 4 * 1024 * 1024
 
 
 def mount_identity(target):
@@ -37,7 +39,7 @@ def require_mount(fd, mount_id):
         raise ValueError("montage modifié ou sous-montage rencontré")
 
 
-def tree_digest(target, mount_id, progress=None):
+def tree_digest(target, mount_id, progress=None, *, block_size=BLOCK_SIZE):
     """Hash relative paths and file content; report live byte progress if asked."""
     def fail(error):
         raise error
@@ -45,21 +47,11 @@ def tree_digest(target, mount_id, progress=None):
     digest = hashlib.sha256()
     count = 0
     processed = 0
-    total_bytes = 0
+    if block_size <= 0:
+        raise ValueError("invalid SHA-256 block size")
     root = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         require_mount(root, mount_id)
-        if progress is not None:
-            # Metadata-only pass provides a useful estimate without reading contents.
-            # The digest remains a second, guarded pass (not a metadata hash).
-            for folder, dirs, files, directory in os.fwalk(".", dir_fd=root, onerror=fail):
-                require_mount(directory, mount_id)
-                for name in files:
-                    info = os.stat(name, dir_fd=directory, follow_symlinks=False)
-                    if stat.S_ISREG(info.st_mode):
-                        total_bytes += info.st_size
-                    progress(0, 0, -1, folder)
-            progress(0, 0, total_bytes, "")
         for folder, dirs, files, directory in os.fwalk(".", dir_fd=root, onerror=fail):
             require_mount(directory, mount_id)
             dirs.sort(key=os.fsencode)
@@ -72,13 +64,17 @@ def tree_digest(target, mount_id, progress=None):
                     require_mount(fd, mount_id)
                     relative_name = os.path.join(folder, name)
                     file_hash = hashlib.sha256()
+                    read_bytes = 0
                     with open(f"/proc/self/fd/{fd}", "rb") as stream:
-                        while block := stream.read(4 * 1024 * 1024):
+                        while block := stream.read(block_size):
                             file_hash.update(block)
+                            read_bytes += len(block)
                             processed += len(block)
                             if progress is not None:
-                                progress(count, processed, total_bytes, relative_name)
+                                progress(count, processed, -1, relative_name)
                     after = os.fstat(fd)
+                    if read_bytes != before.st_size:
+                        raise ValueError(f"lecture incomplète : {relative_name!r}")
                     if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
                             after.st_size, after.st_mtime_ns, after.st_ctime_ns):
                         raise ValueError(f"fichier modifié pendant la lecture : {relative_name!r}")
@@ -86,12 +82,40 @@ def tree_digest(target, mount_id, progress=None):
                     digest.update(len(relative).to_bytes(8, "big") + relative + file_hash.digest())
                     count += 1
                     if progress is not None:
-                        progress(count, processed, total_bytes, relative_name)
+                        progress(count, processed, -1, relative_name)
                 finally:
                     os.close(fd)
     finally:
         os.close(root)
+    if progress is not None:
+        progress(count, processed, processed, "")
     return digest.hexdigest(), count
+
+
+def read_object(path):
+    if path.is_symlink():
+        raise ValueError(f"unsafe integrity record: {path}")
+    try:
+        value = json.loads(path.read_text(encoding="ascii"))
+    except FileNotFoundError:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError(f"invalid integrity record: {path}")
+    return value
+
+
+def store_object(path, data, *, archive=False):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="ascii", dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(data, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+            if archive and path.exists():
+                os.link(path, path.with_name(f"{path.stem}-{time.time_ns()}.json"), follow_symlinks=False)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def check(operation, target, directory):
@@ -100,35 +124,43 @@ def check(operation, target, directory):
     identity = mount_identity(target)
     key = hashlib.sha256(os.fsencode(target)).hexdigest()
     path = directory / f"integrity-{key}.json"
+    state_path = directory / f".integrity-{key}.state"
+    reference = read_object(path)
+    valid = bool(reference and reference.get("version") == 1 and reference.get("identity") == identity)
+
+    def save_state(state, digest=None):
+        store_object(state_path, {"identity": identity, "status": state, "sha256": digest})
+
     if operation == "status":
-        try:
-            reference = json.loads(path.read_text(encoding="ascii"))
-        except FileNotFoundError:
-            reference = None
-        valid = bool(reference and reference.get("version") == 1 and reference.get("identity") == identity)
-        print(json.dumps({"target": target, "status": "recorded" if valid else "stale" if reference else "not_recorded",
+        observed = "recorded" if valid else "stale" if reference else "not_recorded"
+        state = read_object(state_path)
+        if state and state.get("identity") == identity:
+            flag = state.get("status")
+            if (flag == "deferred" and not valid) or flag == "failed":
+                observed = flag
+            elif flag == "verified" and valid and state.get("sha256") == reference.get("sha256"):
+                observed = flag
+        print(json.dumps({"target": target, "status": observed,
                           "reference": reference if valid else None}, ensure_ascii=True))
         return 0
-    if operation == "verify":
-        try:
-            reference = json.loads(path.read_text(encoding="ascii"))
-        except FileNotFoundError as exc:
-            raise ValueError("aucune référence complète pour ce montage") from exc
-        if reference["version"] != 1 or reference["identity"] != identity:
-            raise ValueError("référence d’un autre montage ou d’une autre session")
-    else:
-        if path.exists():
-            previous = json.loads(path.read_text(encoding="ascii"))
-            if previous.get("identity") == identity:
-                raise ValueError("A baseline already exists for this mount")
-            archive = directory / f"{path.stem}-{time.time_ns()}.json"
-            path.replace(archive)
+    if operation == "defer":
+        if not valid:
+            if reference is not None:
+                path.replace(directory / f"{path.stem}-{time.time_ns()}.json")
+            save_state("deferred")
+        return 0
+    if operation == "verify" and not valid:
+        raise ValueError("No current full reference for this mount")
+    if operation == "record" and valid:
+        raise ValueError("A baseline already exists for this mount")
+
+    rate_samples = RecentRate()
 
     def format_frame(state, elapsed, dots):
         files, done, total, current = state
-        rate = done / max(elapsed, 0.001)
+        rate = rate_samples.rate() or 0
         eta = duration((total - done) / rate) if total > done and rate else "unknown"
-        phase = "Enumerating" if total < 0 else "Hashing"
+        phase = "Hashing"
         pct = min(99.9, 100 * done / total) if total > 0 else None
         percent_text = f"{pct:.1f}%" if pct is not None else "unknown"
         return pct, (f"SHA-256 {phase}{dots} {percent_text} | {done / 2**30:.2f} GiB"
@@ -137,33 +169,44 @@ def check(operation, target, directory):
 
     activity = LiveActivity("integrity", interval=1, formatter=format_frame, plain=True)
     activity.set_state(0, 0, -1, "")
-    with activity:
-        digest, count = tree_digest(target, identity[1], progress=activity.set_state)
-    if mount_identity(target) != identity:
-        raise ValueError("le montage a changé pendant la lecture")
-    if operation == "record":
-        with tempfile.NamedTemporaryFile(mode="w", encoding="ascii", dir=directory, delete=False) as stream:
-            temporary = Path(stream.name)
-            try:
-                json.dump({"version": 1, "identity": identity, "target": target,
-                           "sha256": digest, "files": count, "recorded_at": time.time()}, stream)
-                stream.flush()
-                temporary.replace(path)
-            finally:
-                temporary.unlink(missing_ok=True)
-        print(f"Référence SHA-256 : {digest} ({count} fichier(s))")
-        return 0
-    if (digest, count) != (reference["sha256"], reference["files"]):
-        print(f"Écart d’intégrité : référence {reference['sha256']} ({reference['files']} fichier(s)), "
-              f"recalcul {digest} ({count} fichier(s)).")
-        return 2
+    def update(files, done, total, current):
+        rate_samples.observe(done)
+        activity.set_state(files, done, total, current)
+
+    try:
+        with activity:
+            digest, count = tree_digest(target, identity[1], progress=update)
+            if mount_identity(target) != identity:
+                raise ValueError("le montage a changé pendant la lecture")
+            if operation == "record":
+                store_object(path, {"version": 1, "identity": identity, "target": target,
+                                    "sha256": digest, "files": count, "recorded_at": time.time()},
+                             archive=reference is not None)
+                save_state("recorded", digest)
+                activity.outcome("Completed", "SHA-256 reference recorded")
+                print(f"Référence SHA-256 : {digest} ({count} fichier(s))")
+                return 0
+            if (digest, count) != (reference["sha256"], reference["files"]):
+                save_state("failed", reference["sha256"])
+                activity.outcome("Failed", "SHA-256 mismatch")
+                print(f"Écart d’intégrité : référence {reference['sha256']} ({reference['files']} fichier(s)), "
+                      f"recalcul {digest} ({count} fichier(s)).")
+                return 2
+            save_state("verified", digest)
+            activity.outcome("Completed", "SHA-256 reference verified")
+    except (OSError, ValueError):
+        try:
+            save_state("failed")
+        except OSError:
+            pass
+        raise
     print(f"Intégrité vérifiée : {digest} ({count} fichier(s)).")
     return 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("record", "verify", "status"))
+    parser.add_argument("operation", choices=("record", "verify", "status", "defer"))
     parser.add_argument("target")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()

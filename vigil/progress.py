@@ -1,5 +1,7 @@
 """Shared terminal activity renderer; an activity heartbeat is not proof of progress."""
+from collections import deque
 import json
+import math
 import os
 import sys
 import shutil
@@ -26,8 +28,43 @@ def interactive(stream):
     return stream.isatty() and os.environ.get("TERM") != "dumb"
 
 
-def emit_progress(stream, label, *, percent=None, detail="", done=False):
+class RecentRate:
+    """Rate from observed units over a bounded time window."""
+    def __init__(self, *, window=15, clock=time.monotonic):
+        self.window, self.clock = window, clock
+        self.samples = deque([(clock(), 0)])
+        self.latest = self.samples[0]
+        self.lock = threading.Lock()
+
+    def observe(self, units):
+        now = self.clock()
+        with self.lock:
+            if units <= self.latest[1]:
+                return
+            self.latest = (now, units)
+            if now - self.samples[-1][0] >= 1:
+                self.samples.append(self.latest)
+                self._prune(now)
+
+    def _prune(self, now):
+        while len(self.samples) > 1 and self.samples[1][0] <= now - self.window:
+            self.samples.popleft()
+
+    def rate(self):
+        now = self.clock()
+        with self.lock:
+            self._prune(now)
+            start, first = self.samples[0]
+            last, current = self.latest
+            if current == first or now - start < 1 or now - last >= self.window:
+                return None
+            return (current - first) / (now - start)
+
+
+def emit_progress(stream, label, *, percent=None, detail="", done=False, status=None):
     payload = {"stage": label, "percent": percent, "detail": detail, "done": done}
+    if status is not None:
+        payload["status"] = status
     print("\x1eVIGIL_PROGRESS " + json.dumps(payload, ensure_ascii=False), file=stream, flush=True)
 
 
@@ -49,6 +86,13 @@ class LiveActivity:
         self.lock = threading.Lock()
         self.state = ("Starting", 0)
         self.thread = None
+        self.result = None
+        self.waiting = False
+        try:
+            start = float(os.environ["VIGIL_WORKFLOW_STARTED"])
+            self.workflow_started = start if math.isfinite(start) else None
+        except (KeyError, ValueError):
+            self.workflow_started = None
 
     def update(self, label, count=0):
         with self.lock:
@@ -57,6 +101,11 @@ class LiveActivity:
     def set_state(self, *values):
         with self.lock:
             self.state = values
+
+    def outcome(self, status, detail="", *, percent=None):
+        if status not in {"Completed", "Partial", "Failed", "Cancelled"}:
+            raise ValueError(f"Unknown activity outcome: {status}")
+        self.result = (status, detail, percent)
 
     def __enter__(self):
         self.started = self.clock()
@@ -76,9 +125,12 @@ class LiveActivity:
             label, count = state
             percent = None
             detail = f"{label}{dots} | files visited {count} | elapsed {duration(elapsed)}"
+        if self.workflow_started is not None:
+            detail = f"Total {duration(self.clock() - self.workflow_started)} | {detail}"
         with self.output_lock:
             if self.embedded:
-                emit_progress(self.stream, self.stage, percent=percent, detail=safe(detail))
+                emit_progress(self.stream, self.stage, percent=percent, detail=safe(detail),
+                              status="Waiting" if self.waiting else "Running")
             elif self.tty:
                 width = max(1, shutil.get_terminal_size((100, 24)).columns - 1)
                 text = safe(detail)[:width]
@@ -109,7 +161,152 @@ class LiveActivity:
         self.stop.set()
         if self.thread is not None:
             self.thread.join()
+        if exc_type is not None and not (isinstance(exc, SystemExit) and exc.code in {None, 0}):
+            cancelled = isinstance(exc, KeyboardInterrupt) or isinstance(exc, SystemExit) and exc.code in {130, 143}
+            self.result = ("Cancelled" if cancelled else "Failed", "", None)
+        if self.result and (self.tty or self.embedded):
+            status, detail, percent = self.result
+            text = f"{status} | elapsed {duration(self.clock() - self.started)}"
+            if detail:
+                text += " | " + detail
+            if self.embedded:
+                emit_progress(self.stream, self.stage, detail=safe(text), done=True, status=status, percent=percent)
+            else:
+                self.message(text)
         if self.drawn:
             self.stream.write("\n")
             self.stream.flush()
         return False
+
+
+def progress_bar(processed, total):
+    filled = max(0, min(10, processed * 10 // total)) if total else 10
+    return "━" * filled + "─" * (10 - filled)
+
+
+class TransferProgress:
+    def __init__(self, label, total, human_size):
+        self.human_size = human_size
+        self.label = label
+        self.total = total
+        self.start = self.last = time.monotonic()
+        self.stream = sys.stdout
+        self.tty = interactive(self.stream)
+        self.drawn = False
+        self.embedded = embedded_progress()
+        self.activity = None
+        self.transferred = 0
+        if self.embedded:
+            emit_progress(self.stream, self.label, percent=0)
+
+    def __enter__(self):
+        if self.tty or self.embedded:
+            self.samples = RecentRate()
+
+            def format_frame(state, elapsed, dots):
+                done, = state
+                rate = self.samples.rate()
+                percent = min(99.9, (done * 1000 // self.total) / 10) if self.total else None
+                label = f"{self.label}{dots}"
+                if percent is not None:
+                    label += f" [{progress_bar(done, self.total)}] {percent:.1f} %"
+                eta = "~" + duration((self.total - done) / rate) if rate and done < self.total else "unknown"
+                speed = self.human_size(rate) + "/s" if rate else "unknown"
+                return percent, (f"{label} | {self.human_size(done)} / {self.human_size(self.total)}"
+                                 f" | elapsed {duration(elapsed)} | rate {speed} | ETA {eta}")
+
+            self.activity = LiveActivity(self.label, stream=self.stream, tty=self.tty,
+                                         embedded=self.embedded, formatter=format_frame)
+            self.activity.set_state(0)
+            self.activity.__enter__()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if self.activity is not None:
+            if exc_type is None:
+                self.activity.outcome("Completed" if self.transferred == self.total else "Partial",
+                                      f"{self.human_size(self.transferred)} / {self.human_size(self.total)}",
+                                      percent=100 if self.transferred == self.total else None)
+            self.activity.__exit__(exc_type, exc, tb)
+        else:
+            self.finish()
+        return False
+
+    def update(self, processed):
+        self.transferred = processed
+        if self.activity is not None:
+            self.samples.observe(processed)
+            self.activity.set_state(processed)
+            return
+        now = time.monotonic()
+        complete = processed == self.total
+        if not complete and now - self.last < (0.25 if self.tty else 5):
+            return
+        self.last = now
+        percent = (processed * 1000 // self.total) / 10 if self.total else 100.0
+        volume = f"{self.human_size(processed)} / {self.human_size(self.total)}"
+        if self.embedded:
+            emit_progress(self.stream, self.label, percent=percent, detail=volume, done=complete)
+            return
+        bar = ""
+        if self.tty and shutil.get_terminal_size((80, 24)).columns >= 58:
+            bar = " [" + progress_bar(processed, self.total) + "]"
+        text = f"{self.label}{bar} {percent:.1f} % · {volume}"
+        elapsed = now - self.start
+        if elapsed >= 3 and processed > 0:
+            rate = processed / elapsed
+            throughput = f" · {self.human_size(rate)}/s"
+            if self.tty and not complete:
+                throughput += f" · reste ≈ {duration((self.total - processed) / rate)}"
+            if not self.tty or len(text + throughput) < shutil.get_terminal_size((80, 24)).columns:
+                text += throughput
+        if complete and not self.tty:
+            text += f" ({processed}/{self.total} octets)"
+        self.drawn = self.tty and not complete
+        print(("\r\033[2K" if self.tty else "") + (("\x1b[96m" + text + "\x1b[0m") if self.tty and "NO_COLOR" not in os.environ else text), file=self.stream,
+              end="" if self.drawn else "\n", flush=True)
+
+    def finish(self):
+        if self.drawn:
+            print(file=self.stream, flush=True)
+
+
+def main():
+    """Run a census subprocess while keeping its output and diagnostics separate."""
+    import argparse
+    import signal
+    import subprocess
+
+    def terminate(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, terminate)
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("label")
+    parser.add_argument("error_log")
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    with open(args.error_log, "wb") as errors:
+        with LiveActivity(args.label, formatter=lambda state, elapsed, dots: (
+                None, f"{args.label}{dots} | elapsed {duration(elapsed)}")) as activity:
+            try:
+                child = subprocess.Popen(args.command, stderr=errors)
+                try:
+                    code = child.wait()
+                except BaseException:
+                    child.kill()
+                    child.wait()
+                    raise
+            except OSError as error:
+                errors.write((str(error) + "\n").encode())
+                code = 2
+            status = "Completed" if code == 0 else "Partial" if code == 1 else "Cancelled" if code < 0 else "Failed"
+            activity.outcome(status)
+    return 128 - code if code < 0 else code
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)

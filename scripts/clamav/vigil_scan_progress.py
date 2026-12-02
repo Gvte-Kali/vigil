@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from vigil.progress import LiveActivity, duration, safe
+from vigil.progress import LiveActivity, RecentRate, duration, safe
 
 
 def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0.5, offset=0, global_total=None, elapsed_offset=0, target_index=1, target_count=1):
@@ -25,24 +25,35 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
             events.put(("end", None))
     threading.Thread(target=reader, daemon=True).start()
     last = time.monotonic()
-    done = infected = encrypted = 0
+    done = infected = encrypted = errors = 0
     failed = False
     expected = total if global_total is None else global_total
+    rate = RecentRate()
+    last_path = ""
 
     def format_frame(state, elapsed, dots):
-        completed, alerts, locked, last_output = state
+        completed, alerts, locked, errors, last_output, latest = state
         quiet = time.monotonic() - last_output
         cumulative = offset + completed
-        pct = min(99, cumulative * 100 // expected) if expected else None
+        pct = min(99, cumulative * 100 // expected) if expected > 0 else None
         global_elapsed = elapsed + elapsed_offset
-        eta = duration(global_elapsed * (expected - cumulative) / cumulative) if 0 < cumulative < expected and quiet < 15 else "unknown"
-        label = "Scanning" if quiet < 15 else "Waiting for engine output" if quiet < 60 else "Long-running analysis"
-        return pct, (f"{label}{dots} | target {target_index}/{target_count} | {cumulative}/{expected or '?'} global results | "
-                     f"local {completed}/{total or '?'} | elapsed {duration(global_elapsed)} | ETA {eta} | alerts {alerts} | encrypted {locked} | silence {int(quiet)}s")
+        recent = rate.rate()
+        eta = "~" + duration((expected - cumulative) / recent) if recent and 0 < cumulative < expected and quiet < 15 else "unknown"
+        activity.waiting = quiet >= 15
+        label = "Scanning" if quiet < 15 else "Waiting"
+        if tty and not embedded:
+            name = safe(os.path.basename(latest)) or "—"
+            return pct, (f"{target_index}/{target_count} {label}{dots} {cumulative}/{expected if expected >= 0 else '?'} "
+                         f"{duration(global_elapsed)} | last {name[:24]} | ETA {eta} "
+                         f"| alerts {alerts} | encrypted {locked} | errors {errors}")
+        return pct, (f"{label}{dots} | target {target_index}/{target_count} | {cumulative}/{expected if expected >= 0 else '?'} global results | "
+                     f"local {completed}/{total if total >= 0 else '?'} | elapsed {duration(global_elapsed)} | ETA {eta} | alerts {alerts} "
+                     f"| encrypted {locked} | errors {errors} | silence {int(quiet)}s | last result {latest!r}")
+
 
     activity = LiveActivity("clamav", stream=output, tty=tty, embedded=embedded,
                             interval=interval, formatter=format_frame)
-    activity.set_state(done, infected, encrypted, last)
+    activity.set_state(done, infected, encrypted, errors, last, last_path)
     with activity:
         while True:
             kind, value = events.get()
@@ -50,21 +61,25 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
                 break
             if kind == "error":
                 failed = True
+                activity.outcome("Failed", "ClamAV output could not be read")
                 activity.message("ClamAV output read failed: " + str(value))
                 continue
             log.write(value)
             log.flush()
             last = time.monotonic()
             line = value.decode("utf-8", "backslashreplace").rstrip("\r\n").replace("\a", "")
-            if line.endswith(": OK"):
+            path, separator, result = line.rpartition(": ")
+            if separator and (result == "OK" or result.endswith(" FOUND")):
                 done += 1
-            elif line.endswith(" FOUND"):
-                done += 1
-                if "Heuristics.Encrypted." in line:
+                last_path = path
+                if result.startswith("Heuristics.Encrypted.") and result.endswith(" FOUND"):
                     encrypted += 1
-                else:
+                elif result.endswith(" FOUND"):
                     infected += 1
-            activity.set_state(done, infected, encrypted, last)
+                rate.observe(done)
+            elif line.endswith(" ERROR") or line.upper().startswith(("ERROR:", "LIBCLAMAV ERROR:")):
+                errors += 1
+            activity.set_state(done, infected, encrypted, errors, last, last_path)
             if not (line.endswith(": OK") and (tty or embedded)):
                 activity.message(line)
     if tty or embedded:
@@ -72,23 +87,39 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
     return 2 if failed else 0
 
 
-def count_files(root):
+def inventory(root, *, check_access=False):
     count = 0
-    root_dev = os.stat(root, follow_symlinks=False).st_dev
+    readable = True
     def fail(error):
         raise error
-    for folder, dirs, names in os.walk(root, followlinks=False, onerror=fail):
-        dirs[:] = [name for name in dirs if (info := os.stat(os.path.join(folder, name), follow_symlinks=False)).st_dev == root_dev and stat.S_ISDIR(info.st_mode)]
-        for name in names:
-            info = os.stat(os.path.join(folder, name), follow_symlinks=False)
-            if info.st_dev == root_dev and stat.S_ISREG(info.st_mode):
-                count += 1
-    return count
+    root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        root_dev = os.fstat(root_fd).st_dev
+        for _, dirs, names, directory in os.fwalk(".", dir_fd=root_fd, onerror=fail):
+            if check_access and not os.access(".", os.R_OK | os.X_OK, dir_fd=directory):
+                readable = False
+            dirs[:] = [name for name in dirs if (
+                info := os.stat(name, dir_fd=directory, follow_symlinks=False)
+            ).st_dev == root_dev and stat.S_ISDIR(info.st_mode)]
+            for name in names:
+                info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                if info.st_dev == root_dev and stat.S_ISREG(info.st_mode):
+                    count += 1
+                    if check_access and not os.access(name, os.R_OK, dir_fd=directory, follow_symlinks=False):
+                        readable = False
+    finally:
+        os.close(root_fd)
+    return count, readable
+
+
+def count_files(root):
+    return inventory(root)[0]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--count")
+    parser.add_argument("--check-access", action="store_true")
     parser.add_argument("log", nargs="?")
     parser.add_argument("total", nargs="?", type=int, default=0)
     parser.add_argument("tty", nargs="?", type=int, default=0)
@@ -102,7 +133,8 @@ def main():
         try:
             with LiveActivity("inventory", formatter=lambda state, elapsed, dots:
                               (None, "Enumerating files" + dots + " | elapsed " + duration(elapsed))):
-                print(count_files(args.count))
+                count, readable = inventory(args.count, check_access=args.check_access)
+                print(f"{count} {int(readable)}" if args.check_access else count)
             return 0
         except OSError as exc:
             print(safe(str(exc)), file=sys.stderr)

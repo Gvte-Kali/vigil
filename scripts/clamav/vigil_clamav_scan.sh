@@ -452,26 +452,29 @@ cleanup_tmp_logs() {
 }
 trap cleanup_tmp_logs EXIT
 # Enumerate each selected target once, before scanning, for cumulative progress.
-declare -A target_counts=()
+declare -A target_counts=() target_readable=()
 valid_targets=()
 global_total=0
 global_completed=0
 global_started=$SECONDS
+inventory_flags=()
+if [ "${VIGIL_CASE_ANALYSIS:-}" != 1 ]; then inventory_flags+=(--check-access); fi
 for target in "${TARGETS[@]}"; do
-    # Avoid duplicate selections and do not silently turn a failed count into zero.
     [ -z "${target_counts[$target]+present}" ] || continue
     echo "Enumerating $target..."
-    if count=$(python3 "$VIGIL_BASE/scripts/clamav/vigil_scan_progress.py" --count "$target"); then
+    if inventory=$(python3 "$VIGIL_BASE/scripts/clamav/vigil_scan_progress.py" --count "$target" "${inventory_flags[@]}"); then
+        read -r count readable <<< "$inventory"
         target_counts["$target"]="$count"
-        global_total=$((global_total + count))
-        valid_targets+=("$target")
+        target_readable["$target"]="${readable:-1}"
+        if [ "$global_total" -ge 0 ]; then global_total=$((global_total + count)); fi
     else
-        ERRORS=$((ERRORS + 1))
+        target_counts["$target"]=-1
+        target_readable["$target"]=0
+        global_total=-1
         echo "File enumeration incomplete: $target" >&2
-        if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
-            printf '0 2\n' >> "$VIGIL_ANTIVIRUS_REPORT_RUN/scan-coverage.tsv"
-        fi
+        ERRORS=$((ERRORS + 1))
     fi
+    valid_targets+=("$target")
 done
 TARGETS=("${valid_targets[@]}")
 target_index=0
@@ -514,11 +517,13 @@ for target in "${TARGETS[@]}"; do
     # Case analysis stays unprivileged. Only request sudo for a legacy scan
     # when the mounted tree cannot be read by the operator.
     if [ "${VIGIL_CASE_ANALYSIS:-}" != 1 ]; then
-        if ! unreadable=$(find "$target" \( -type f ! -readable -o -type d \( ! -readable -o ! -executable \) \) \
-                                  -print -quit 2>/dev/null) || [ -n "$unreadable" ]; then
+        if [ "${target_readable[$target]}" = 0 ]; then
             if [ "$(realpath -- "$CLAMSCAN")" != /usr/bin/clamscan ]; then
                 echo "ClamScan privilégié requiert /usr/bin/clamscan / Elevated ClamScan requires /usr/bin/clamscan." >&2
                 ERRORS=$((ERRORS + 1))
+                if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
+                    printf '%s 2\n' "$TOTAL_FILES" >> "$VIGIL_ANTIVIRUS_REPORT_RUN/scan-coverage.tsv"
+                fi
                 continue
             fi
             SCANNER=(sudo -- /usr/bin/clamscan)

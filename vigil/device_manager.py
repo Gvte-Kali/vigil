@@ -170,6 +170,11 @@ def triage(zone, path=None):
         return validate_selection(path, zone, data / "usb/blacklist.txt")
 
 
+def integrity_directory():
+    """Common reference location regardless of the active case database."""
+    return default_database().parent / "device-operations"
+
+
 def operate(action, zone, *, device=None, target=None, confirm_write=False, integrity="fast"):
     if integrity not in {"fast", "full"}:
         raise ValueError("Invalid integrity policy: choose fast or full")
@@ -194,7 +199,7 @@ def operate(action, zone, *, device=None, target=None, confirm_write=False, inte
     log_dir = default_database().parent / "device-operations"
     log_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     env.update(VIGIL_ACTIVE_USER=operator, VIGIL_LEGACY_PROJECT="(no-project)",
-               VIGIL_LEGACY_CASE_DIR=str(log_dir), VIGIL_INTEGRITY_DIR=str(default_database().parent / "device-operations"), VIGIL_CASE_INTEGRITY=(
+               VIGIL_LEGACY_CASE_DIR=str(log_dir), VIGIL_INTEGRITY_DIR=str(integrity_directory()), VIGIL_CASE_INTEGRITY=(
                    ("1" if integrity == "full" else "deferred") if action == "mount" else "auto"))
     if zone == "/investigation":
         env["VIGIL_CASE_CENSUS"] = "1"
@@ -252,7 +257,7 @@ def integrity_operation(action, target):
                    and r["mountpoint"] == target and r["verified"]]
         if len(matches) != 1:
             raise ValueError("A verified investigation mount is required")
-        directory = default_database().parent / "device-operations"
+        directory = integrity_directory()
         key = hashlib.sha256(os.fsencode(target)).hexdigest()
         path = directory / f"integrity-{key}.json"
         script = legacy_base() / "scripts/analyse/vigil_mount_integrity.py"
@@ -263,8 +268,6 @@ def integrity_operation(action, target):
                 raise ValueError(result.stderr.strip() or "Integrity status unavailable")
             return json.loads(result.stdout)
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if action == "record" and path.exists():
-            raise ValueError("A reference already exists; preserve the original baseline")
         code = _run(["/usr/bin/python3", str(script), action, target, str(directory)], fd, machine=True)
         _audit("integrity." + action, "/investigation", "success" if code == 0 else "failed", matches)
         return {"operation": action, "target": target, "success": code == 0, "exit_code": code,

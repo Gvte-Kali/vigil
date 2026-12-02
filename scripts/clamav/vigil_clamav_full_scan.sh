@@ -56,6 +56,10 @@ UMOUNT_SCRIPT="$SCRIPT_DIR/analyse/vigil_usb_umount.sh"
 
 ERRORS=0
 workflow_started=$SECONDS
+VIGIL_WORKFLOW_STARTED=$(python3 -c 'import time; print(time.monotonic())') || exit 1
+export VIGIL_WORKFLOW_STARTED
+trap 'trap - EXIT; exit 130' INT
+trap 'trap - EXIT; exit 143' TERM
 export VIGIL_FULL_SCAN=1
 phase() {
     printf "\n%b========================================%b\n" "$BLUE" "$NC"

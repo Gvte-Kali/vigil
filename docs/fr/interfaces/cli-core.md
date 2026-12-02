@@ -61,3 +61,45 @@ vigil devices integrity status --target /investigation/sdb1
 vigil devices integrity record --target /investigation/sdb1
 vigil devices integrity verify --target /investigation/sdb1
 ```
+
+### Recette matérielle sous Parrot
+
+Utiliser des supports de test jetables. Relever le périphérique et le point
+de montage exacts dans les résultats Vigil. Dans cet exemple, les variables
+désignent un disque jetable et le point retourné par le montage.
+
+```bash
+vigil devices list
+SOURCE=/dev/sdb
+vigil devices mount --device "$SOURCE" --zone investigation --integrity fast
+vigil --json devices verify
+TARGET=/investigation/sdb1
+vigil --json devices integrity status --target "$TARGET"
+vigil devices integrity record --target "$TARGET"
+vigil devices integrity verify --target "$TARGET"
+vigil --json devices integrity status --target "$TARGET"
+vigil devices unmount --target "$TARGET"
+vigil devices mount --device "$SOURCE" --zone investigation --integrity full
+vigil --json devices integrity status --target "$TARGET"
+```
+
+- Adapter `SOURCE` et `TARGET` à chaque montage. Attendre RO vérifié,
+  puis `deferred`, `recorded` et `verified` en mode rapide. En mode Full,
+  attendre `recorded` à la fin du montage. Une lecture impossible ne doit
+  produire aucune nouvelle référence exploitable.
+- Refaire `devices integrity status --target …` dans le Shell et vérifier
+  que la GUI et la TUI partagent la référence. Dans le Shell, utiliser Tab
+  après `devices mount --integrity ` pour afficher `fast` et `full`.
+- Tester un disque jetable à deux partitions, une archive chiffrée et un
+  moteur momentanément silencieux. Lancer `vigil antivirus scan "$TARGET"`,
+  puis `vigil antivirus case-scan ID_AFFAIRE --operator Analyste --profile deep`.
+  Attendre un chronomètre actif et des limites explicites. Le scan d'affaire
+  conserve les montages. Contrôler le verdict et les codes dans le PDF et les logs.
+- Interrompre un scan volontairement lent avec Ctrl+C dans le Shell. Vérifier
+  le retour au bandeau, l'absence de processus de scan et la protection RO
+  avec `vigil --json devices verify`. Tester également le clonage, l'acquisition
+  RAW et la synchronisation sur des destinations jetables.
+
+La référence SHA-256 est parcourue en une seule passe. Sans inventaire fiable
+du périmètre, le débit est observé et l'ETA reste inconnue. Les temps d'un
+corpus synthétique en cache ne représentent pas les débits USB ou disque.

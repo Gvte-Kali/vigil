@@ -446,14 +446,22 @@ def antivirus_scan(path: Annotated[Path, typer.Argument(help="Input file or dire
         clamav.prepare_scan(clamav.signatures_path(state), offline=offline)
         with clamav.signature_lock(clamav.signatures_path(state), shared=True):
             physical = Path(argv[-1])
-            if physical.is_relative_to("/investigation"):
-                from .inspection import investigation_mounts
+            from .progress import LiveActivity, duration
 
-                if not any(physical.is_relative_to(root) for root in investigation_mounts()):
-                    raise ValueError("Montage d’investigation RO requis / A read-only investigation mount is required")
-                status = device_manager.run_job(argv, analysis=True)
-            else:
-                status = subprocess.run(argv, check=False).returncode
+            progress = LiveActivity(
+                "clamav", formatter=lambda state, elapsed, dots: (
+                    None, f"ClamAV running{dots} | elapsed {duration(elapsed)}"))
+            with progress:
+                if physical.is_relative_to("/investigation"):
+                    from .inspection import investigation_mounts
+
+                    if not any(physical.is_relative_to(root) for root in investigation_mounts()):
+                        raise ValueError("Montage d’investigation RO requis / A read-only investigation mount is required")
+                    status = device_manager.run_job(argv, analysis=True)
+                else:
+                    status = subprocess.run(argv, check=False).returncode
+                progress.outcome("Completed" if status in {0, 1} else "Failed",
+                                 f"engine exit {status}")
         raise typer.Exit(status)
 
 
