@@ -66,6 +66,7 @@ phase() {
 # --log/--no-log : conserver/ne pas conserver le fichier journal clamscan
 # --user NOM     : utilisateur passe directement (pas de sélection interactive)
 SCAN_ARGS=()
+INTEGRITY_MODE=fast
 SCAN_PROFILE=standard
 MOUNTED_ONLY=0
 GEN_PDF=1
@@ -78,7 +79,9 @@ while [ $# -gt 0 ]; do
         --profile) if [ "$#" -lt 2 ]; then echo "Missing scan profile / Profil manquant" >&2; exit 2; fi; shift; SCAN_PROFILE="$1" ;;
         --profile=*) SCAN_PROFILE="${1#--profile=}" ;;
         --mounted-only) MOUNTED_ONLY=1 ;;
-        --help) printf 'Usage: %s [--profile standard|deep] [--user OPERATOR] [--report-name NAME] [--offline] [--mounted-only]\n' "$0"; exit 0 ;;
+        --integrity) [ "$#" -ge 2 ] || exit 2; shift; INTEGRITY_MODE="$1" ;;
+        --integrity=*) INTEGRITY_MODE="${1#*=}" ;;
+        --help) printf 'Usage: %s [--profile standard|deep] [--user OPERATOR] [--report-name NAME] [--offline] [--mounted-only] [--integrity fast|full]\n' "$0"; exit 0 ;;
         --pdf)    GEN_PDF=1 ;;
         --no-pdf) GEN_PDF=0 ;;
         --report-name)
@@ -275,7 +278,12 @@ else
             exit 1
         fi
     fi
-    bash "$MOUNT_SCRIPT"
+    case "$INTEGRITY_MODE" in
+        fast) mount_integrity=deferred ;;
+        full) mount_integrity=1 ;;
+        *) echo "Invalid integrity policy" >&2; exit 2 ;;
+    esac
+    VIGIL_CASE_INTEGRITY="$mount_integrity" VIGIL_CASE_CENSUS=1 bash "$MOUNT_SCRIPT"
     _mount_rc=$?
 fi
 if [ "$_mount_rc" -eq 3 ]; then
@@ -365,7 +373,7 @@ elif [ ! -f "$UMOUNT_SCRIPT" ]; then
     echo -e "${RED}❌ Script de démontage introuvable : $UMOUNT_SCRIPT${NC}"
     ERRORS=$((ERRORS + 1))
 else
-    bash "$UMOUNT_SCRIPT"
+    VIGIL_CASE_INTEGRITY=auto bash "$UMOUNT_SCRIPT"
     _umount_rc=$?
     if [ "$_umount_rc" -ne 0 ]; then
         echo -e "${RED}❌ Le démontage a signalé une erreur (code $_umount_rc).${NC}"

@@ -219,11 +219,11 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
 
     # --- 2.2. Calcul du hash actuel (vérification d'intégrité) ---
     integrity_reference=""
-    if [ "${VIGIL_CASE_INTEGRITY:-}" = "auto" ]; then
+    if [ "${VIGIL_CASE_INTEGRITY:-auto}" = "auto" ]; then
         reference_key=$(printf '%s' "$MOUNT_POINT" | sha256sum | awk '{print $1}')
         integrity_reference="$PROJECT_LOG_DIR/integrity-${reference_key}.json"
     fi
-    if [ "${VIGIL_CASE_INTEGRITY:-}" = "1" ] || { [ "${VIGIL_CASE_INTEGRITY:-}" = "auto" ] && [ -f "$integrity_reference" ]; }; then
+    if [ "${VIGIL_CASE_INTEGRITY:-auto}" = "1" ] || { [ "${VIGIL_CASE_INTEGRITY:-auto}" = "auto" ] && [ -f "$integrity_reference" ]; }; then
         echo "$(vigil_text "=== Vérification SHA-256 complète : $MOUNT_POINT ===" "=== Full SHA-256 verification: $MOUNT_POINT ===")"
         status=0
         progress_log=$(mktemp) || exit 1
@@ -237,9 +237,9 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
                 log_action "integrity_check" "$DEVICE" "$MOUNT_POINT" "mismatch" "$result"
                 ERRORS=$((ERRORS + 1))
                 ;;
-            *) log_action "integrity_check" "$DEVICE" "$MOUNT_POINT" "warning" "$result" ;;
+            *) log_action "integrity_check" "$DEVICE" "$MOUNT_POINT" "warning" "$result"; ERRORS=$((ERRORS + 1)) ;;
         esac
-    elif [ "${VIGIL_CASE_INTEGRITY:-}" = "auto" ]; then
+    elif [ "${VIGIL_CASE_INTEGRITY:-auto}" = "auto" ]; then
         echo "$(vigil_text "Aucune référence complète : vérification globale non effectuée (mode rapide)." "No full baseline: whole-volume verification not performed (fast mode).")"
         log_action "integrity_check" "$DEVICE" "$MOUNT_POINT" "skipped" "Pas de référence complète"
     elif [ -n "$DEVICE" ]; then

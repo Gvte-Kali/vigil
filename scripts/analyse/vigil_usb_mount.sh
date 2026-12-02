@@ -457,12 +457,18 @@ fi
     # --- Helper : calcul du hash SHA-256 d'un point de montage ---
     _compute_hash() {
         local dev="$1" mnt="$2" tag="$3"
-        if [ "${VIGIL_CASE_INTEGRITY:-}" = "deferred" ]; then
+        local policy="${VIGIL_CASE_INTEGRITY:-deferred}"
+        local reference_key
+        reference_key=$(printf '%s' "$mnt" | sha256sum | awk '{print $1}')
+        if [ "$policy" = deferred ]; then
+            rm -f -- "$PROJECT_LOG_DIR/integrity-${reference_key}.json" || return 1
+        fi
+        if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "deferred" ]; then
             echo "$(vigil_text "SHA-256 global différé : montage rapide, sans empreinte complète." "Whole-volume SHA-256 deferred: fast mount without full fingerprint.")"
             log_action "hash_calculation" "$dev" "$mnt" "skipped" "Empreinte complète non calculée (mode rapide)"
             return 0
         fi
-        if [ "${VIGIL_CASE_INTEGRITY:-}" = "1" ]; then
+        if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "1" ]; then
             local result
             echo "$(vigil_text "SHA-256 complet : progression dans ce terminal." "Full SHA-256: progress displayed in this terminal.")"
             local progress_log status=0
@@ -475,6 +481,7 @@ fi
                 log_action "hash_calculation" "$dev" "$mnt" "success" "$result"
             else
                 log_action "hash_calculation" "$dev" "$mnt" "warning" "$result"
+                return 1
             fi
             return 0
         fi
@@ -557,8 +564,8 @@ fi
                 fi
                 if _mount_single_ro "$_dev" "$_mnt"; then
                     _ok=$((_ok + 1))
-                    if [ "${VIGIL_CASE_INTEGRITY:-}" = "1" ] || [ "${VIGIL_CASE_INTEGRITY:-}" = "deferred" ]; then
-                        _compute_hash "$_dev" "$_mnt" "$_part"
+                    if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "1" ] || [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "deferred" ]; then
+                        _compute_hash "$_dev" "$_mnt" "$_part" || _fail=$((_fail + 1))
                     fi
                 else
                     _fail=$((_fail + 1))
@@ -574,7 +581,7 @@ fi
             fi
 
             # Hash global du disque (union de toutes les partitions montées)
-            if [ "${VIGIL_CASE_INTEGRITY:-}" != "1" ] && [ "${VIGIL_CASE_INTEGRITY:-}" != "deferred" ]; then
+            if [ "${VIGIL_CASE_INTEGRITY:-deferred}" != "1" ] && [ "${VIGIL_CASE_INTEGRITY:-deferred}" != "deferred" ]; then
                 _compute_hash "/dev/$SELECTED_DEVICE" "/investigation/$SELECTED_DEVICE" "$SELECTED_DEVICE"
             fi
 
@@ -619,7 +626,7 @@ fi
                 exit 1
             fi
 
-            _compute_hash "$DEVICE_PATH" "$MOUNT_POINT" "$SELECTED_DEVICE"
+            _compute_hash "$DEVICE_PATH" "$MOUNT_POINT" "$SELECTED_DEVICE" || exit 3
         fi
 
         if [ "$SELECTED_KIND" = "whole" ] && [ "$_fail" -ne 0 ]; then

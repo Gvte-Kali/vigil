@@ -170,7 +170,9 @@ def triage(zone, path=None):
         return validate_selection(path, zone, data / "usb/blacklist.txt")
 
 
-def operate(action, zone, *, device=None, target=None, confirm_write=False):
+def operate(action, zone, *, device=None, target=None, confirm_write=False, integrity="fast"):
+    if integrity not in {"fast", "full"}:
+        raise ValueError("Invalid integrity policy: choose fast or full")
     if dev_mode.active():
         raise ValueError(dev_mode.BLOCKED)
     zone = normalized_zone(zone)
@@ -192,7 +194,8 @@ def operate(action, zone, *, device=None, target=None, confirm_write=False):
     log_dir = default_database().parent / "device-operations"
     log_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     env.update(VIGIL_ACTIVE_USER=operator, VIGIL_LEGACY_PROJECT="(no-project)",
-               VIGIL_LEGACY_CASE_DIR=str(log_dir), VIGIL_CASE_INTEGRITY="1")
+               VIGIL_LEGACY_CASE_DIR=str(log_dir), VIGIL_CASE_INTEGRITY=(
+                   ("1" if integrity == "full" else "deferred") if action == "mount" else "auto"))
     if zone == "/investigation":
         env["VIGIL_CASE_CENSUS"] = "1"
     else:

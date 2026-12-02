@@ -248,10 +248,13 @@ def triage_device(device: Optional[str] = typer.Option(None, help="Block device 
 @devices.command("mount", cls=CompactCommand, help="Mount a device in a Vigil zone.",
                   epilog="Example: vigil devices mount --device /dev/sdb --zone investigation")
 def mount_device(device: Optional[str] = typer.Option(None, help="Block device to select, e.g. /dev/sdb."), zone: str = typer.Option("investigation", help="Zone: investigation (read-only) or storage."),
-                 confirm_write: bool = typer.Option(False, "--confirm-write", help="Explicitly allow a writable storage operation; verify the destination.")):
+                 confirm_write: bool = typer.Option(False, "--confirm-write", help="Explicitly allow a writable storage operation; verify the destination."),
+                 integrity: Optional[str] = typer.Option(None, "--integrity", help="fast (deferred fingerprint) or full (read every regular file).")):
     """Mount a device in a Vigil zone"""
     with device_command():
-        result = device_manager.operate("mount", zone, device=device, confirm_write=confirm_write)
+        if integrity is None and zone.strip("/") == "investigation" and sys.stdin.isatty() and sys.stdout.isatty():
+            integrity = typer.prompt("Integrity policy (fast/full)", default="fast")
+        result = device_manager.operate("mount", zone, device=device, confirm_write=confirm_write, integrity=integrity or "fast")
         emit(result, "devices.mount")
         if not result["success"]:
             raise typer.Exit(1)

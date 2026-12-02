@@ -150,14 +150,14 @@ def legacy_mount_command(operation, state, case_id, name, operator, *, run_id=No
         run = directory / f"scan-{run_id}"
         run.mkdir(mode=0o700)
         context.extend((f"VIGIL_LEGACY_SCAN_DIR={run}", signature_environment(state)))
-        arguments = ["--user", label(operator), "--log", "--pdf", "--profile", profile]
+        arguments = ["--integrity", integrity, "--user", label(operator), "--log", "--pdf", "--profile", profile]
 
     wrapper = '/usr/bin/sudo -v && exec /usr/bin/bash "$@"'
     if operation == "mount":
         wrapper = (
             '/usr/bin/python3 -I "$VIGIL_BASE/scripts/analyse/vigil_census_mount_guard.py" '
             '--before-mount && /usr/bin/sudo -v && /usr/bin/env VIGIL_CASE_CENSUS=1 /usr/bin/bash "$@" && '
-            'printf "%s\\n" "Vigil: recensement automatique des métadonnées (SHA-256 de contenu différé)"; '
+            'printf "%s\\n" "Vigil: recensement automatique des métadonnées (SHA-256 de contenu différé)" && '
             '/usr/bin/env VIGIL_CASE_CENSUS=1 /usr/bin/bash '
             '"$VIGIL_BASE/scripts/analyse/vigil_census.sh" --no-dedup --no-checksafe --user "$VIGIL_ACTIVE_USER"; '
             f'rc=$?; {SYNC_REPORTS} || {{ [ "$rc" -ne 0 ] || rc=1; }}; exit "$rc"'
