@@ -105,6 +105,7 @@ while [ $# -gt 0 ]; do
         --user=*)
             SELECTED_USER="${1#--user=}"
             ;;
+        --verbose)    SCAN_ARGS+=(--verbose); export VIGIL_SCAN_VERBOSE=1 ;;
         --offline)     SCAN_ARGS+=(--offline) ;;
         --archives)    SCAN_ARGS+=(--archives) ;;
         --no-archives) SCAN_ARGS+=(--no-archives) ;;
@@ -122,13 +123,14 @@ case "$SCAN_PROFILE" in
     *) echo "Profil invalide / Invalid profile: $SCAN_PROFILE" >&2; exit 2 ;;
 esac
 
+export VIGIL_SCAN_PROFILE="$SCAN_PROFILE"
+
 # --- Options transmises au scan ClamAV ---
 # Archives (contenu scanné, --scan-archive=yes explicite), alerte sur les
 # archives chiffrées et taille illimitée (plafond réel ClamAV : 2047M)
 # sont FORCÉS par défaut, sans question interactive. Les flags
 # --no-archives / --no-alert-encrypted / --size-limit restent des overrides
 # CLI, propagés via SCAN_ARGS au scan ClamAV.
-clear
 print_banner
 
 echo -e "${BLUE}=== Utilisateur ===${NC}"
@@ -250,7 +252,6 @@ fi
 # Les flags --no-archives / --no-alert-encrypted / --size-limit restent
 # disponibles en override CLI et sont propagés via SCAN_ARGS au scan.
 
-clear
 print_banner
 if [ "$MOUNTED_ONLY" -eq 1 ]; then
     phase "$(vigil_text "[1/5] Vérification des montages existants" "[1/5] Verify existing mounts")"

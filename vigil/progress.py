@@ -71,13 +71,15 @@ def emit_progress(stream, label, *, percent=None, detail="", done=False, status=
 class LiveActivity:
     """Indeterminate progress on stderr; safe for machine-readable stdout."""
     def __init__(self, stage, *, stream=None, interval=0.5, tty=None, embedded=None,
-                 formatter=None, clock=time.monotonic, plain=False):
+                 formatter=None, clock=time.monotonic, plain=False, dashboard=None):
         self.stage = stage
         self.stream = sys.stderr if stream is None else stream
         self.interval = interval
         self.embedded = embedded_progress() if embedded is None else embedded
         self.tty = interactive(self.stream) if tty is None else tty
         self.formatter = formatter
+        self.dashboard = dashboard
+        self.live = None
         self.clock = clock
         self.plain = plain
         self.output_lock = threading.Lock()
@@ -109,6 +111,17 @@ class LiveActivity:
 
     def __enter__(self):
         self.started = self.clock()
+        if self.dashboard is not None and self.tty and not self.embedded:
+            try:
+                from rich.console import Console
+                from rich.live import Live
+                console = Console(file=self.stream, force_terminal=True, no_color="NO_COLOR" in os.environ,
+                                  highlight=False, markup=False)
+                self.live = Live(console=console, auto_refresh=False, transient=True,
+                                 redirect_stdout=False, redirect_stderr=False)
+                self.live.start()
+            except ImportError:
+                self.live = None
         if self.tty or self.embedded or self.plain:
             self.thread = threading.Thread(target=self._run, daemon=True)
             self.thread.start()
@@ -131,6 +144,8 @@ class LiveActivity:
             if self.embedded:
                 emit_progress(self.stream, self.stage, percent=percent, detail=safe(detail),
                               status="Waiting" if self.waiting else "Running")
+            elif self.live is not None:
+                self.live.update(self.dashboard(state, elapsed, dots, percent, detail), refresh=True)
             elif self.tty:
                 width = max(1, shutil.get_terminal_size((100, 24)).columns - 1)
                 text = safe(detail)[:width]
@@ -144,6 +159,10 @@ class LiveActivity:
 
     def message(self, text):
         with self.output_lock:
+            if self.live is not None:
+                from rich.text import Text
+                self.live.console.print(Text(safe(text)))
+                return
             if self.drawn:
                 self.stream.write("\r\x1b[2K")
                 self.drawn = False
@@ -164,6 +183,9 @@ class LiveActivity:
         if exc_type is not None and not (isinstance(exc, SystemExit) and exc.code in {None, 0}):
             cancelled = isinstance(exc, KeyboardInterrupt) or isinstance(exc, SystemExit) and exc.code in {130, 143}
             self.result = ("Cancelled" if cancelled else "Failed", "", None)
+        if self.live is not None:
+            self.live.stop()
+            self.live = None
         if self.result and (self.tty or self.embedded):
             status, detail, percent = self.result
             text = f"{status} | elapsed {duration(self.clock() - self.started)}"

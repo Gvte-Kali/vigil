@@ -9,8 +9,10 @@ import sys
 import threading
 import time
 from pathlib import Path
+from collections import deque
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vigil.progress import LiveActivity, RecentRate, duration, safe
+from vigil.terminal_panels import scan_dashboard
 
 
 def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0.5, offset=0, global_total=None, elapsed_offset=0, target_index=1, target_count=1):
@@ -30,6 +32,11 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
     expected = total if global_total is None else global_total
     rate = RecentRate()
     last_path = ""
+    recent_events = deque(maxlen=4)
+    verbose = os.environ.get("VIGIL_SCAN_VERBOSE") == "1"
+    context = [(key, os.environ.get(env) or "Not recorded") for key, env in (
+        ("Operator", "VIGIL_ACTIVE_USER"), ("Case", "VIGIL_LEGACY_PROJECT"),
+        ("Profile", "VIGIL_SCAN_PROFILE"), ("Target", "VIGIL_SCAN_TARGET"))]
 
     def format_frame(state, elapsed, dots):
         completed, alerts, locked, errors, last_output, latest = state
@@ -52,7 +59,12 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
 
 
     activity = LiveActivity("clamav", stream=output, tty=tty, embedded=embedded,
-                            interval=interval, formatter=format_frame)
+                            interval=interval, formatter=format_frame,
+                            dashboard=None if verbose else lambda state, elapsed, dots, percent, detail:
+                            scan_dashboard(state, elapsed, dots, percent, detail, total=total,
+                                           offset=offset, expected=expected, target_index=target_index,
+                                           target_count=target_count, elapsed_offset=elapsed_offset,
+                                           rate=rate, context=context, events=tuple(recent_events)))
     activity.set_state(done, infected, encrypted, errors, last, last_path)
     with activity:
         while True:
@@ -80,8 +92,13 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
             elif line.endswith(" ERROR") or line.upper().startswith(("ERROR:", "LIBCLAMAV ERROR:")):
                 errors += 1
             activity.set_state(done, infected, encrypted, errors, last, last_path)
-            if not (line.endswith(": OK") and (tty or embedded)):
-                activity.message(line)
+            notable = line.endswith((" FOUND", " ERROR")) or line.upper().startswith(
+                ("WARNING:", "ERROR:", "LIBCLAMAV WARNING:", "LIBCLAMAV ERROR:"))
+            if notable:
+                recent_events.append(line)
+            if verbose or not (tty or embedded) or (notable and activity.live is None):
+                if not (line.endswith(": OK") and not verbose and (tty or embedded)):
+                    activity.message(line)
     if tty or embedded:
         activity.message(f"Engine output closed | {done} results | elapsed {duration(time.monotonic()-activity.started)}")
     return 2 if failed else 0

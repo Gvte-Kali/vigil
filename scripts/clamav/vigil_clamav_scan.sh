@@ -130,6 +130,7 @@ while [ $# -gt 0 ]; do
         --log)        GEN_LOG=1; LOG_SET=1 ;;
         --no-log)     GEN_LOG=0; LOG_SET=1 ;;
         --all)        SCAN_ALL=1 ;;
+        --verbose) export VIGIL_SCAN_VERBOSE=1 ;;
         --offline)    SIGNATURE_ARGS+=(--offline) ;;
         --comment)    shift; SCAN_COMMENT="${1:-}"; COMMENT_SET=1 ;;
         --comment=*) SCAN_COMMENT="${1#--comment=}"; COMMENT_SET=1 ;;
@@ -533,7 +534,7 @@ for target in "${TARGETS[@]}"; do
     printf 'Vigil ClamAV metadata: ' >> "$LOG_FILE"
     cat -- "$signature_log" >> "$LOG_FILE"
     "${SCANNER[@]}" --recursive $CLAM_OPTS "$target" 2>&1 \
-        | progress_monitor "$LOG_FILE" "$TOTAL_FILES" "$USE_TTY" --offset "$global_completed" --global-total "$global_total" --elapsed "$((SECONDS-global_started))" --target-index "$target_index" --target-count "${#TARGETS[@]}"
+        | VIGIL_SCAN_TARGET="$target" VIGIL_ACTIVE_USER="$ACTIVE_USER" progress_monitor "$LOG_FILE" "$TOTAL_FILES" "$USE_TTY" --offset "$global_completed" --global-total "$global_total" --elapsed "$((SECONDS-global_started))" --target-index "$target_index" --target-count "${#TARGETS[@]}"
     scan_statuses=("${PIPESTATUS[@]}")
     CLAM_RC=${scan_statuses[0]:-2}
     if [ "${scan_statuses[1]:-2}" -ne 0 ]; then CLAM_RC=2; fi
