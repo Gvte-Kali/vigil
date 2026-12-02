@@ -31,3 +31,30 @@ Keep the PDF **together with** JSON, TSV, logs and other outputs when available.
 ## Folder trees and detection layout
 
 PDF reports show census directories and ClamAV scan targets as a **printable tree**, making hierarchy clear without repeating entire paths. Misleading-extension and file-format audit tables wrap long text inside cells. YARA findings display rule names separately from origin details; original paths and technical values remain available in structured analysis output.
+
+## Read the PDF
+
+- The A4 cover identifies the report, organization, operator, case and date.
+  The antivirus cover presents the verdict and scope with space for handwritten notes.
+- The clickable contents and PDF bookmarks lead to the executive summary,
+  analysis sections and sign-off. The header includes the Vigil logo and
+  the configured organization logo.
+- Antivirus cards bring together findings for each path. Classification
+  uses symbols and labels that remain legible in grayscale. The engine
+  table separates availability, execution and coverage. The appendix
+  retains an index by engine. A misleading extension is displayed from
+  apparent to detected format.
+- Trees and charts use the supplied records. A census tree count applies
+  to the directory itself. The report identifies display limits and
+  structured analysis outputs remain the forensic reference.
+
+Vigil embeds DejaVu where it is available on the host. Unicode coverage
+depends on the glyphs included in the font. Debian and Parrot provide it
+through `fonts-dejavu-core`.
+
+From the repository, with ReportLab and Pillow available, generate three
+fictional reports in each language:
+
+```bash
+python -m scripts.pdf.demo_reports --output /tmp/vigil-pdf-demo --files 84
+```

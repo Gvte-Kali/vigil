@@ -93,6 +93,72 @@ class PDFLayoutTest(unittest.TestCase):
                 self.assertIn("application/x-dosexec", text)
                 self.assertIn("attachments", text)
 
+    @unittest.skipUnless(importlib.util.find_spec("pypdf"), "pypdf not installed")
+    def test_antivirus_cover_navigation_and_evidence(self):
+        from pypdf import PdfReader
+        from scripts.pdf.demo_reports import build_demos
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            build_demos(root, 18)
+            for lang, verdict, summary_title, annex_title in (
+                ("fr", "menaces détectées", "Synthèse exécutive", "Annexe technique par moteur"),
+                ("en", "threats detected", "Executive summary", "Technical appendix by engine"),
+            ):
+                with self.subTest(lang=lang):
+                    pdf = PdfReader(root / lang / "antivirus.pdf")
+                    cover = pdf.pages[0].extract_text()
+                    self.assertIn("Démonstration_Atlas", cover)
+                    self.assertIn(verdict, cover.lower())
+                    self.assertIn("Camille Test", cover)
+                    self.assertIn("ATLAS-026", cover)
+                    self.assertNotIn(summary_title, cover)
+                    self.assertNotIn("ClamAV 1.4.3", cover)
+                    self.assertTrue(all(page.images for page in pdf.pages))
+                    self.assertTrue(pdf.pages[1].get("/Annots"))
+                    self.assertTrue(pdf.outline[0].title.startswith("01. " + summary_title))
+                    pages = [pdf.get_destination_page_number(entry) for entry in pdf.outline]
+                    self.assertEqual(pages, sorted(pages))
+                    self.assertEqual(pages[0], 2)
+                    self.assertEqual(pages[-1], len(pdf.pages) - 1)
+                    self.assertTrue(any(annex_title in entry.title for entry in pdf.outline))
+                    all_text = " ".join(page.extract_text() for page in pdf.pages[2:])
+                    for value in ("Ωμέγα", r"Sauvegarde\2026", "Demo_Audit_000",
+                                  "Demo.Signature", "synthetic finding", "fixture"):
+                        self.assertIn(value, all_text)
+                    self.assertIn("ClamAV, YARA", " ".join(all_text.split()))
+                    multi = PdfReader(root / lang / "multi.pdf")
+                    evidence = " ".join(page.extract_text() for page in multi.pages)
+                    self.assertIn(f"{7:064x}", evidence)
+                    self.assertIn("2026-12-02T10:15:00+01:00", evidence)
+                    self.assertIn("/investigation/Atlas", evidence)
+
+    @unittest.skipUnless(importlib.util.find_spec("pypdf"), "pypdf not installed")
+    def test_all_standalone_kinds_render_in_both_languages(self):
+        from pypdf import PdfReader
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            payload = root / "report.json"
+            payload.write_text('{"date":"2026-12-02","total_files":0}', encoding="utf-8")
+            log = root / "clamav_empty_20261202_120000.log"
+            log.write_text("ERROR Example intentionally incomplete log", encoding="utf-8")
+            for language in ("fr", "en"):
+                with patch.dict(os.environ, {"VIGIL_LANG": language}):
+                    for kind in sorted(set(self.pdf.REPORT_META) - {"multi"}):
+                        with self.subTest(kind=kind, language=language):
+                            path = self.pdf.build_report(kind, log if kind == "clamav" else payload,
+                                                         "Operator", "", root, sys_config={})
+                            result = PdfReader(path)
+                            self.assertIn(self.pdf._report_meta(kind)["title"],
+                                          " ".join(result.pages[0].extract_text().split()))
+                            self.assertGreaterEqual(len(result.pages), 4)
+                            self.assertGreaterEqual(result.get_destination_page_number(result.outline[0]), 2)
+                            if kind == "clamav":
+                                cover = result.pages[0].extract_text()
+                                self.assertNotIn("AUCUNE MENACE", cover)
+                                self.assertNotIn("NO THREATS", cover)
+
 
 if __name__ == "__main__":
     unittest.main()

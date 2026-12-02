@@ -22,6 +22,7 @@ import argparse
 import json
 import os
 import re
+from pathlib import Path
 from datetime import datetime
 
 from reportlab.lib.pagesizes import A4
@@ -29,12 +30,41 @@ from reportlab.lib.units import mm
 from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph as _ReportParagraph, Spacer, Table, TableStyle, PageBreak, Image, KeepTogether,
+    SimpleDocTemplate, Paragraph as _ReportParagraph, Spacer, Table as _ReportTable, TableStyle, PageBreak, Image, KeepTogether,
 )
 from reportlab.platypus.tableofcontents import TableOfContents
 from reportlab.lib.enums import TA_LEFT, TA_CENTER
 from reportlab.platypus.flowables import HRFlowable
 from reportlab.pdfgen import canvas as _canvas
+from reportlab.graphics import renderPDF
+from reportlab.graphics.shapes import Drawing, Line, Rect
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.pdfdoc import PDFObjectReference
+from reportlab.pdfbase.ttfonts import TTFont
+
+
+class Table(_ReportTable):
+    """Split tall rows when a complete row cannot fit on a page."""
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("splitInRow", 1)
+        super().__init__(*args, **kwargs)
+
+
+def _pdf_fonts():
+    """Use embedded Unicode fonts available on the host, with PDF base fonts as fallback."""
+    root = Path("/usr/share/fonts/truetype/dejavu")
+    faces = ("Sans", "Sans-Bold", "SansMono")
+    if all((root / f"DejaVu{face}.ttf").is_file() for face in faces):
+        for face in faces:
+            pdfmetrics.registerFont(TTFont(f"Vigil-{face}", str(root / f"DejaVu{face}.ttf")))
+        pdfmetrics.registerFontFamily("Vigil-Sans", normal="Vigil-Sans", bold="Vigil-Sans-Bold")
+        pdfmetrics.registerFontFamily("Vigil-SansMono", normal="Vigil-SansMono", bold="Vigil-SansMono")
+        return "Vigil-Sans", "Vigil-Sans-Bold", "Vigil-SansMono"
+    return "Helvetica", "Helvetica-Bold", "Courier"
+
+
+BODY_FONT, BOLD_FONT, MONO_FONT = _pdf_fonts()
+CONTENT = 165 * mm
 
 
 # --------------------------------------------------------------------------- #
@@ -48,6 +78,12 @@ class NumberedCanvas(_canvas.Canvas):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._saved_page_states = []
+
+    def bookmarkPage(self, key, *args, **kwargs):
+        destination = super().bookmarkPage(key, *args, **kwargs)
+        # Pages are registered only when the buffered canvas is replayed.
+        destination.setPage(PDFObjectReference(f"Page{self._pageNumber}"))
+        return destination
 
     def showPage(self):
         self._saved_page_states.append(dict(self.__dict__))
@@ -64,7 +100,7 @@ class NumberedCanvas(_canvas.Canvas):
     def _draw_page_number(self, total):
         width, height = A4
         self.setFillColor(COLOR_GREY)
-        self.setFont("Helvetica", 8)
+        self.setFont(BODY_FONT, 8)
         self.drawRightString(width - 20 * mm, 9 * mm,
                              f"Page {self._pageNumber} / {total}")
 
@@ -73,16 +109,16 @@ class NumberedCanvas(_canvas.Canvas):
 #  Charte graphique commune
 # --------------------------------------------------------------------------- #
 
-COLOR_ACCENT = HexColor("#2b4c7e")
-COLOR_DARK = HexColor("#1a1a2e")
-COLOR_DANGER = HexColor("#c0392b")
+COLOR_ACCENT = HexColor("#126575")
+COLOR_DARK = HexColor("#232e37")
+COLOR_DANGER = HexColor("#982a36")
 COLOR_DANGER_BG = HexColor("#fdf0ee")
-COLOR_SUCCESS = HexColor("#27ae60")
+COLOR_SUCCESS = HexColor("#216148")
 COLOR_SUCCESS_BG = HexColor("#eafaf1")
-COLOR_GREY = HexColor("#5f6c7b")
-COLOR_LIGHT = HexColor("#f4f6f8")
-COLOR_BORDER = HexColor("#d1d9e0")
-COLOR_ROW_ALT = HexColor("#f8f9fb")
+COLOR_GREY = HexColor("#465562")
+COLOR_LIGHT = HexColor("#eff5f6")
+COLOR_BORDER = HexColor("#bac8ce")
+COLOR_ROW_ALT = HexColor("#f5f8f9")
 
 
 REPORT_META = {
@@ -446,6 +482,11 @@ _EN_LABELS = {
     "AUCUNE MENACE DÉTECTÉE": "NO THREATS DETECTED",
     "MENACES DÉTECTÉES": "THREATS DETECTED",
     "Dossiers analysés": "Directories analyzed",
+    "Alertes ClamAV brutes": "Raw ClamAV alerts",
+    "Alertes de chiffrement": "Encryption alerts",
+    "Fichiers avec détection": "Files with detections",
+    "Archives chiffrées non inspectées": "Uninspected encrypted archives",
+    "Arborescence hiérarchique des dossiers. Chaque compteur indique les fichiers directement présents dans le dossier, sans inclure les sous-dossiers. Les chemins complets restent dans la base SQLite et le TSV.": "Hierarchical folder tree. Each count covers files directly in that folder, excluding subfolders. Full paths remain in the SQLite database and TSV export.",
     "Fichiers scannés": "Files scanned",
     "Fichiers infectés": "Infected files",
     "Dossiers scannés (total)": "Directories scanned (total)",
@@ -671,57 +712,61 @@ def esc(text):
 
 def build_styles():
     styles = getSampleStyleSheet()
+    styles["Normal"].fontName = BODY_FONT
+    styles["Normal"].fontSize = 10
+    styles["Normal"].leading = 14
+    styles["Normal"].textColor = COLOR_DARK
     styles.add(ParagraphStyle(
-        name="ReportTitle", fontName="Helvetica-Bold", fontSize=24,
+        name="ReportTitle", fontName=BOLD_FONT, fontSize=24,
         textColor=COLOR_DARK, spaceAfter=2, alignment=TA_LEFT, leading=28,
     ))
     styles.add(ParagraphStyle(
-        name="ReportSubtitle", fontName="Helvetica", fontSize=11,
+        name="ReportSubtitle", fontName=BODY_FONT, fontSize=11,
         textColor=COLOR_GREY, spaceAfter=20, alignment=TA_LEFT,
     ))
     styles.add(ParagraphStyle(
-        name="SectionTitle", fontName="Helvetica-Bold", fontSize=14,
-        textColor=COLOR_ACCENT, spaceBefore=18, spaceAfter=10,
+        name="SectionTitle", fontName=BOLD_FONT, fontSize=14,
+        textColor=COLOR_ACCENT, spaceBefore=16, spaceAfter=8, keepWithNext=True,
         alignment=TA_LEFT,
     ))
     styles.add(ParagraphStyle(
-        name="TableLabel", fontName="Helvetica-Bold", fontSize=9,
+        name="TableLabel", fontName=BOLD_FONT, fontSize=9,
         textColor=white, alignment=TA_LEFT, leading=12,
     ))
     styles.add(ParagraphStyle(
-        name="TableValue", fontName="Helvetica", fontSize=10,
+        name="TableValue", fontName=BODY_FONT, fontSize=10,
         textColor=COLOR_DARK, alignment=TA_LEFT, leading=13,
     ))
     styles.add(ParagraphStyle(
-        name="TableValueBold", fontName="Helvetica-Bold", fontSize=10,
+        name="TableValueBold", fontName=BOLD_FONT, fontSize=10,
         textColor=COLOR_DARK, alignment=TA_LEFT, leading=13,
     ))
     styles.add(ParagraphStyle(
-        name="FilePath", fontName="Courier", fontSize=7,
-        textColor=COLOR_DARK, alignment=TA_LEFT, leading=9,
-    ))
-    styles.add(ParagraphStyle(
-        name="ThreatPath", fontName="Courier", fontSize=9,
+        name="FilePath", fontName=MONO_FONT, fontSize=9,
         textColor=COLOR_DARK, alignment=TA_LEFT, leading=12,
     ))
     styles.add(ParagraphStyle(
-        name="ThreatSig", fontName="Helvetica-Bold", fontSize=9,
+        name="ThreatPath", fontName=MONO_FONT, fontSize=9,
+        textColor=COLOR_DARK, alignment=TA_LEFT, leading=12,
+    ))
+    styles.add(ParagraphStyle(
+        name="ThreatSig", fontName=BOLD_FONT, fontSize=9,
         textColor=COLOR_DANGER, alignment=TA_LEFT, leading=12,
     ))
     styles.add(ParagraphStyle(
-        name="FooterText", fontName="Helvetica", fontSize=8,
+        name="FooterText", fontName=BODY_FONT, fontSize=9,
         textColor=COLOR_GREY, alignment=TA_CENTER,
     ))
     styles.add(ParagraphStyle(
-        name="StatusBig", fontName="Helvetica-Bold", fontSize=16,
+        name="StatusBig", fontName=BOLD_FONT, fontSize=16,
         textColor=COLOR_SUCCESS, alignment=TA_CENTER, leading=20,
     ))
     styles.add(ParagraphStyle(
-        name="StatusBigDanger", fontName="Helvetica-Bold", fontSize=16,
+        name="StatusBigDanger", fontName=BOLD_FONT, fontSize=16,
         textColor=COLOR_DANGER, alignment=TA_CENTER, leading=20,
     ))
     styles.add(ParagraphStyle(
-        name="StatusDesc", fontName="Helvetica", fontSize=10,
+        name="StatusDesc", fontName=BODY_FONT, fontSize=10,
         textColor=COLOR_GREY, alignment=TA_LEFT, leading=13,
     ))
     return styles
@@ -752,102 +797,75 @@ def _vigil_brand_logo(size):
 
 
 def make_header_footer(config, header_label):
-    """Fabrique le callback de page avec bandeau accent + pied de page."""
-    entity_name = config.get("entity_name", "") or "VIGIL"
-    establishment = config.get("establishment", "") or ""
-    if establishment:
-        header_text = f"{entity_name} / {establishment}"
-    else:
-        header_text = entity_name
-
-    logo = _vigil_brand_logo(10 * mm)
+    """Shared print-safe masthead with both available logos."""
+    entity = " / ".join(filter(None, (config.get("entity_name"), config.get("establishment"))))
+    vigil_logo = _vigil_brand_logo(11 * mm)
+    entity_logo = _resolve_logo(config)
+    if entity_logo is not None:
+        ratio = min(23 * mm / entity_logo.drawWidth, 10 * mm / entity_logo.drawHeight)
+        entity_logo.drawWidth *= ratio
+        entity_logo.drawHeight *= ratio
+    title_style = ParagraphStyle("PageHeaderTitle", fontName=BOLD_FONT, fontSize=9, leading=11,
+                                 textColor=COLOR_DARK)
+    entity_style = ParagraphStyle("PageHeaderEntity", parent=title_style, fontName=BODY_FONT,
+                                  textColor=COLOR_GREY)
 
     def header_footer(canvas_obj, doc):
         canvas_obj.saveState()
         width, height = A4
+        if vigil_logo is not None:
+            renderPDF.draw(vigil_logo, canvas_obj, 20 * mm, height - 16 * mm)
+        else:
+            canvas_obj.setFont(BOLD_FONT, 11)
+            canvas_obj.setFillColor(COLOR_DARK)
+            canvas_obj.drawString(20 * mm, height - 12 * mm, "Vigil")
+        if entity_logo is not None:
+            entity_logo.drawOn(canvas_obj, width - 20 * mm - entity_logo.drawWidth,
+                               height - 15 * mm)
+        # Keep repeating metadata inside its fixed header band. Full values appear on the cover.
+        for value, style, baseline in ((header_label, title_style, 12), (entity, entity_style, 17)):
+            paragraph = _ReportParagraph(esc(value), style)
+            available = width - 77 * mm
+            if paragraph.wrap(available, 11)[1] > 11:
+                value = value[:180]
+                while len(value) > 1 and pdfmetrics.stringWidth(value + "…", style.fontName, 9) > available:
+                    value = value[:-1]
+                paragraph = _ReportParagraph(esc(value + "…"), style)
+                paragraph.wrap(available, 11)
+            paragraph.drawOn(canvas_obj, 34 * mm, height - baseline * mm)
 
-        canvas_obj.setFillColor(COLOR_ACCENT)
-        canvas_obj.rect(0, height - 12 * mm, width, 12 * mm, fill=1, stroke=0)
-        canvas_obj.setFillColor(white)
-
-        canvas_obj.setFont("Helvetica-Bold", 11)
-        if logo is not None:
-            from reportlab.graphics import renderPDF
-            renderPDF.draw(logo, canvas_obj, 7 * mm, height - 11 * mm)
-        canvas_obj.drawString(20 * mm, height - 8 * mm, header_text)
-
-        canvas_obj.setFont("Helvetica", 9)
-        canvas_obj.drawRightString(width - 20 * mm, height - 8 * mm,
-                                   header_label)
-
+        canvas_obj.setStrokeColor(COLOR_ACCENT)
+        canvas_obj.setLineWidth(1)
+        canvas_obj.line(20 * mm, height - 20 * mm, width - 20 * mm, height - 20 * mm)
         canvas_obj.setStrokeColor(COLOR_BORDER)
         canvas_obj.setLineWidth(0.5)
         canvas_obj.line(20 * mm, 14 * mm, width - 20 * mm, 14 * mm)
         canvas_obj.setFillColor(COLOR_GREY)
-        canvas_obj.setFont("Helvetica", 8)
-        canvas_obj.drawString(20 * mm, 9 * mm,
-                              f"Vigil - {datetime.now().strftime('%d/%m/%Y')}")
-        # Le numero de page (Page X / Y) est dessine par NumberedCanvas en
-        # seconde passe : on n'ecrit rien ici pour eviter un double affichage.
+        canvas_obj.setFont(BODY_FONT, 8)
+        canvas_obj.drawString(20 * mm, 9 * mm, "Vigil  /  DFIR")
         canvas_obj.restoreState()
 
     return header_footer
 
 
-def info_table(rows, col_widths=None, logo=None):
-    """Tableau d'information (label | valeur), avec logo optionnel en colonne."""
-    if logo is not None:
-        logo_w = 60 * mm
-        label_w = 38 * mm
-        value_w = 170 * mm - logo_w - label_w
-        table_data = []
-        for idx, (label, value) in enumerate(rows):
-            cell = logo if idx == 0 else ""
-            table_data.append([
-                cell,
-                Paragraph(label, ParagraphStyle("l", fontName="Helvetica-Bold",
-                          fontSize=9, textColor=white, leading=12)),
-                Paragraph(value, ParagraphStyle("v", fontName="Helvetica",
-                          fontSize=10, textColor=COLOR_DARK, leading=13)),
-            ])
-        table = Table(table_data, colWidths=[logo_w, label_w, value_w])
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (0, -1), COLOR_LIGHT),
-            ("SPAN", (0, 0), (0, -1)),
-            ("VALIGN", (0, 0), (0, -1), "MIDDLE"),
-            ("ALIGN", (0, 0), (0, -1), "CENTER"),
-            ("BACKGROUND", (1, 0), (1, -1), COLOR_ACCENT),
-            ("TEXTCOLOR", (1, 0), (1, -1), white),
-            ("VALIGN", (1, 0), (-1, -1), "MIDDLE"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 10),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-            ("TOPPADDING", (0, 0), (-1, -1), 8),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-            ("LINEBELOW", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
-            ("LEFTPADDING", (0, 0), (0, -1), 14),
-            ("RIGHTPADDING", (0, 0), (0, -1), 14),
-        ]))
-        return table
-    if col_widths is None:
-        col_widths = [55 * mm, 115 * mm]
-    data = []
-    for label, value in rows:
-        data.append([
-            Paragraph(label, ParagraphStyle("l", fontName="Helvetica-Bold",
-                      fontSize=9, textColor=white, leading=12)),
-            Paragraph(value, ParagraphStyle("v", fontName="Helvetica",
-                      fontSize=10, textColor=COLOR_DARK, leading=13)),
-        ])
-    table = Table(data, colWidths=col_widths)
+def info_table(rows, col_widths=None, *, literal_values=False):
+    """Reusable label/value grid for identification, metrics and evidence."""
+    label_style = ParagraphStyle("InfoLabel", fontName=BOLD_FONT, fontSize=9,
+                                 textColor=COLOR_DARK, leading=12)
+    value_style = ParagraphStyle("InfoValue", fontName=BODY_FONT, fontSize=10,
+                                 textColor=COLOR_DARK, leading=13)
+    value_paragraph = _ReportParagraph if literal_values else Paragraph
+    data = [[Paragraph(label, label_style), value_paragraph(value, value_style)]
+            for label, value in rows]
+    table = Table(data, colWidths=col_widths or [51 * mm, 114 * mm], hAlign="LEFT")
     table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (0, -1), COLOR_ACCENT),
-        ("TEXTCOLOR", (0, 0), (0, -1), white),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("BACKGROUND", (0, 0), (0, -1), COLOR_LIGHT),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 10),
         ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-        ("LINEBELOW", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.4, COLOR_BORDER),
     ]))
     return table
 
@@ -860,17 +878,23 @@ def repartition_table(title, rows, styles):
     ]
     data = [headers]
     total = 0
+    headers.append(Paragraph("Distribution" if _english() else "Répartition", styles["TableLabel"]))
+    rows = list(rows)
+    maximum = max((count for _, count in rows), default=0)
     for name, count in rows:
-        data.append([
-            Paragraph(esc(name), styles["TableValue"]),
-            Paragraph(str(count), styles["TableValue"]),
-        ])
+        bar = Drawing(35 * mm, 8)
+        bar.add(Rect(0, 0, bar.width, 8, fillColor=COLOR_LIGHT, strokeColor=None))
+        if count > 0 and maximum > 0:
+            bar.add(Rect(0, 0, bar.width * count / maximum, 8,
+                         fillColor=COLOR_ACCENT, strokeColor=None))
+        data.append([Paragraph(esc(name), styles["TableValue"]),
+                     Paragraph(str(count), styles["TableValue"]), bar])
         total += count
     data.append([
         Paragraph("<b>Total</b>", styles["TableValue"]),
-        Paragraph(f"<b>{total}</b>", styles["TableValue"]),
+        Paragraph(f"<b>{total}</b>", styles["TableValue"]), "",
     ])
-    col_widths = [120 * mm, 50 * mm]
+    col_widths = [85 * mm, 37 * mm, 48 * mm]
     table = Table(data, colWidths=col_widths, repeatRows=1)
     style_cmds = [
         ("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
@@ -896,7 +920,7 @@ def directory_tree_rows(entries):
     """Printable hierarchy retaining direct counts, including intermediate parents."""
     nodes = {"": {"children": set(), "count": 0}}
     for entry in entries:
-        raw = str(entry.get("dir", ".")).replace("\\", "/").strip("/")
+        raw = str(entry.get("dir", ".")).strip("/")
         parts = [] if raw in ("", ".") else [x for x in raw.split("/") if x and x != "."]
         parent = ""
         for part in parts:
@@ -923,17 +947,60 @@ def directory_tree_rows(entries):
     return result
 
 
-def directory_tree_table(entries, styles):
+class FolderLabel(_ReportParagraph):
+    def __init__(self, path, style, bulletText=None, frags=None, *, flagged=False):
+        if frags is not None:
+            super().__init__(path, style, bulletText=bulletText, frags=frags)
+            self.folder_indent = 0
+            self.folder_flagged = False
+            return
+        depth = min(path.count("/") + (path != "."), 12)
+        indent = 7 * depth
+        local_style = ParagraphStyle("FolderLabel", parent=style, leftIndent=indent + 16)
+        name = path if path.count("/") >= 12 else path.rsplit("/", 1)[-1]
+        super().__init__(esc(("[!] " if flagged else "") + name), local_style)
+        self.folder_indent = indent
+        self.folder_flagged = flagged
+
+    def draw(self):
+        canvas = self.canv
+        x, y = self.folder_indent, self.height - 9
+        canvas.saveState()
+        canvas.setStrokeColor(COLOR_GREY)
+        canvas.setFillColor(COLOR_DANGER_BG if self.folder_flagged else COLOR_LIGHT)
+        canvas.setLineWidth(0.65)
+        if x:
+            canvas.line(x - 5, y + 9, x - 5, y + 3)
+            canvas.line(x - 5, y + 3, x, y + 3)
+        canvas.rect(x, y, 11, 6, fill=1)
+        canvas.line(x, y + 8, x + 5, y + 8)
+        canvas.line(x, y + 8, x, y + 6)
+        canvas.line(x + 5, y + 8, x + 7, y + 6)
+        canvas.restoreState()
+        super().draw()
+
+
+def flagged_folders(paths):
+    folders = set()
+    for path in paths:
+        directory = str(path).removeprefix("/investigation/").strip("/").rpartition("/")[0]
+        while directory and directory not in folders:
+            folders.add(directory)
+            directory = directory.rpartition("/")[0]
+    return folders
+
+
+def directory_tree_table(entries, styles, flagged=()):
     """Paginated static tree view; no repeated absolute paths or clipped cells."""
     headers = [Paragraph(esc(_display("Dossier")), styles["TableLabel"]),
                Paragraph(esc(_display("Fichiers")), styles["TableLabel"])]
-    label_style = ParagraphStyle("DirectoryTree", fontName="Courier", fontSize=8,
+    label_style = ParagraphStyle("DirectoryTree", fontName=MONO_FONT, fontSize=9,
                                  leading=10.5, splitLongWords=1, textColor=COLOR_DARK)
-    count_style = ParagraphStyle("DirectoryCount", fontName="Helvetica", fontSize=8,
+    count_style = ParagraphStyle("DirectoryCount", fontName=BODY_FONT, fontSize=9,
                                  leading=11, alignment=TA_CENTER, textColor=COLOR_DARK)
     rows = [headers]
-    for label, count, _path in directory_tree_rows(entries):
-        rows.append([_ReportParagraph(esc(label).replace(" ", "&nbsp;"), label_style),
+    for _, count, path in directory_tree_rows(entries):
+        rows.append([FolderLabel(path, label_style, flagged=path in flagged),
                      _ReportParagraph(str(count), count_style)])
     total = sum(int(e.get("count", 0)) for e in entries)
     rows.append([_ReportParagraph("<b>" + esc(_display("Total")) + "</b>", label_style),
@@ -972,16 +1039,18 @@ def scan_directory_tree_table(summaries, styles):
         previous = values.get(name, (0, 0))
         values[name] = (previous[0] + scanned, previous[1] + alerts)
     records = directory_tree_rows([{"dir": name, "count": 0} for name in values])
-    label_style = ParagraphStyle("ScanTreePath", fontName="Courier", fontSize=8,
+    label_style = ParagraphStyle("ScanTreePath", fontName=MONO_FONT, fontSize=9,
                                  leading=10.5, splitLongWords=1, textColor=COLOR_DARK)
-    number_style = ParagraphStyle("ScanTreeNumber", fontName="Helvetica", fontSize=8,
+    number_style = ParagraphStyle("ScanTreeNumber", fontName=BODY_FONT, fontSize=9,
                                   leading=10.5, alignment=TA_CENTER, textColor=COLOR_DARK)
     headers = [_ReportParagraph(esc(_display(label)), styles["TableLabel"])
                for label in ("Dossier", "Fichiers scannés", "Alertes brutes")]
     rows = [headers]
-    for label, _count, path in records:
+    flagged = {folder for name, (_, alerts) in values.items() if alerts
+               for folder in flagged_folders([name + "/_"])}
+    for _, _count, path in records:
         scanned, alerts = values.get(path, (None, None))
-        rows.append([_ReportParagraph(esc(label).replace(" ", "&nbsp;"), label_style),
+        rows.append([FolderLabel(path, label_style, flagged=path in flagged),
                      _ReportParagraph("—" if scanned is None else str(scanned), number_style),
                      _ReportParagraph("—" if alerts is None else str(alerts), number_style)])
     table = Table(rows, colWidths=[100 * mm, 35 * mm, 35 * mm], repeatRows=1, splitByRow=1)
@@ -1048,14 +1117,14 @@ def mime_ext_table(rows, styles):
 
 
 def clamav_signature_category(signature):
-    """Descriptive classification only; never suppress a ClamAV alert."""
+    """Descriptive classification; verdicts remain in the antivirus summary."""
     if signature.startswith("Heuristics.Encrypted."):
-        return "Contenu chiffré — non inspecté"
+        return "Encrypted content — uninspected" if _english() else "Contenu chiffré — non inspecté"
     if re.search(r"(?:^|[._:-])eicar(?:$|[._:-])", signature, re.I):
-        return "Signature de test antivirus"
+        return "Antivirus test signature" if _english() else "Signature de test antivirus"
     if re.search(r"(?:^|[.:-])(?:pwdump|hacktool)(?:$|[.:-])", signature, re.I):
-        return "Outil potentiellement dangereux"
-    return "Détection ClamAV — nature à confirmer"
+        return "Potentially unsafe tool" if _english() else "Outil potentiellement dangereux"
+    return "ClamAV detection — type unconfirmed" if _english() else "Détection ClamAV — nature à confirmer"
 
 
 def threats_table(infected_files, styles):
@@ -1090,91 +1159,59 @@ def threats_table(infected_files, styles):
 
 
 def files_table(files, styles, kind):
-    """Tableau forensique compact : une ligne par fichier.
-
-    Colonnes : Chemin (préfixé par le nom de partition) | SHA-256 | Taille |
-    Date modif. | Type MIME — ou Extension pour les fichiers bureautiques
-    (kind="office") : l'extension (docx, xlsx, odt...) est plus parlante que
-    le type MIME, partagé par plusieurs formats. La dernière colonne est
-    dimensionnée pour que la valeur tienne sur une seule ligne.
-    """
-    is_office = kind == "office"
-    last_header = "Extension" if is_office else "Type"
-    headers = [
-        Paragraph("Chemin", styles["TableLabel"]),
-        Paragraph("SHA-256", styles["TableLabel"]),
-        Paragraph("Taille", styles["TableLabel"]),
-        Paragraph("Date modif.", styles["TableLabel"]),
-        Paragraph(last_header, styles["TableLabel"]),
-    ]
+    """Evidence records with the full-width path and SHA-256 above metadata."""
+    office = kind == "office"
+    missing = "Not available" if _english() else "Non renseigné"
     path_style = styles["FilePath"]
-    hash_style = ParagraphStyle(
-        name="FileHash", fontName="Courier", fontSize=7,
-        textColor=COLOR_DARK, alignment=TA_LEFT, leading=9)
-    val_style = ParagraphStyle(
-        name="FileVal", fontName="Helvetica", fontSize=7,
-        textColor=COLOR_DARK, alignment=TA_LEFT, leading=9)
+    digest_style = ParagraphStyle("EvidenceDigest", parent=path_style, textColor=COLOR_DARK)
+    value_style = styles["TableValue"]
+    labels = [_display(text) for text in ("Taille", "Date modif.", "Extension" if office else "Type")]
+    headers = [Paragraph("Chemins et empreintes" if not _english() else "Paths and digests",
+                         styles["TableLabel"]), "", ""]
     data = [headers]
-    for f in files:
-        size = _human_size(int(f.get("size", 0)))
-        mtime = _format_mtime(f.get("mtime", ""))
-        if is_office:
-            last_value = esc(str(f.get("ext", "") or "(inconnue)"))
-        else:
-            last_value = esc(f.get("mime", ""))
-        data.append([
-            Paragraph(esc(f.get("path", "")), path_style),
-            Paragraph(esc(f.get("sha256", "") or "(échec)"), hash_style),
-            Paragraph(size, val_style),
-            Paragraph(mtime, val_style),
-            Paragraph(last_value, val_style),
-        ])
-    if is_office:
-        # Largeur totale ramenée sous les 170 mm utiles d'A4 (marges 20 mm).
-        col_widths = [52 * mm, 54 * mm, 18 * mm, 22 * mm, 20 * mm]
-    else:
-        col_widths = [56 * mm, 62 * mm, 18 * mm, 22 * mm, 12 * mm]
-    table = Table(data, colWidths=col_widths, repeatRows=1)
-    style_cmds = [
+    commands = [
+        ("SPAN", (0, 0), (-1, 0)),
         ("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 2),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-        ("LINEBELOW", (0, 0), (-1, 0), 1, COLOR_ACCENT),
-        ("LINEBELOW", (0, 1), (-1, -1), 0.2, COLOR_BORDER),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
     ]
-    for i in range(1, len(data)):
-        if i % 2 == 0:
-            style_cmds.append(("BACKGROUND", (0, i), (-1, i), COLOR_ROW_ALT))
-    table.setStyle(TableStyle(style_cmds))
+    for item in files:
+        row = len(data)
+        size = item.get("size")
+        metadata = (
+            _human_size(int(size)) if size is not None else missing,
+            str(item.get("mtime") or missing),
+            str(item.get("ext" if office else "mime") or missing),
+        )
+        data.extend([
+            [_ReportParagraph(esc(item.get("path") or missing), path_style), "", ""],
+            [_ReportParagraph("SHA-256  " + esc(item.get("sha256") or missing), digest_style), "", ""],
+            [_ReportParagraph(f"<b>{esc(label)}</b><br/>{esc(value)}", value_style)
+             for label, value in zip(labels, metadata)],
+        ])
+        commands.extend([
+            ("SPAN", (0, row), (-1, row)),
+            ("SPAN", (0, row + 1), (-1, row + 1)),
+            ("NOSPLIT", (0, row), (-1, row + 2)),
+            ("BACKGROUND", (0, row), (-1, row), COLOR_LIGHT),
+            ("LINEBELOW", (0, row + 2), (-1, row + 2), .45, COLOR_BORDER),
+        ])
+    table = Table(data, colWidths=[30 * mm, 60 * mm, 75 * mm], repeatRows=1, hAlign="LEFT")
+    table.setStyle(TableStyle(commands))
     return table
 
 
 def _human_size(num_bytes):
     """Formate une taille en octets de facon lisible (o, Ko, Mo, Go)."""
     n = float(num_bytes)
-    for unit in ("o", "Ko", "Mo", "Go", "To"):
-        if n < 1024 or unit == "To":
-            if unit == "o":
-                return f"{int(n)} o"
-            return f"{n:.1f} {unit}"
+    units = ("B", "KiB", "MiB", "GiB", "TiB") if _english() else ("o", "Ko", "Mo", "Go", "To")
+    for index, unit in enumerate(units):
+        if n < 1024 or index == len(units) - 1:
+            return f"{int(n)} {unit}" if index == 0 else f"{n:.1f} {unit}"
         n /= 1024
-    return f"{num_bytes} o"
-
-
-def _format_mtime(raw):
-    """Convertit une date ISO (2026-09-14T08:15:09) en jj/mm/aaaa HH:MM:SS."""
-    if not raw:
-        return "(non disponible)"
-    text = str(raw).strip()
-    import re as _re
-    m = _re.match(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})", text)
-    if m:
-        return (f"{m.group(3)}/{m.group(2)}/{m.group(1)} "
-                f"{m.group(4)}:{m.group(5)}:{m.group(6)}")
-    return text
 
 
 def _resolve_logo(config):
@@ -1198,41 +1235,68 @@ def _resolve_logo(config):
 #  Page d'accueil commune (identification)
 # --------------------------------------------------------------------------- #
 
-def build_front_page(story, styles, config, user, project, date_scan,
-                     comment=None):
-    """Page d'accueil identique pour tous les rapports : identification."""
-    project_display = (project if project and project != "(no-project)"
-                       else "(sans projet)")
+def status_panel(label, explanation, styles, tone="neutral"):
+    ink, background, marker = {
+        "danger": (COLOR_DANGER, COLOR_DANGER_BG, "!"),
+        "success": (COLOR_SUCCESS, COLOR_SUCCESS_BG, "+"),
+        "warning": (HexColor("#725117"), HexColor("#faf1db"), "?"),
+        "neutral": (COLOR_DARK, COLOR_LIGHT, "i"),
+    }[tone]
+    heading = ParagraphStyle("Verdict", parent=styles["StatusBig"], textColor=ink,
+                             alignment=TA_LEFT, spaceAfter=5)
+    panel = Table([[[_ReportParagraph(esc(f"[{marker}] {label}"), heading),
+                     _ReportParagraph(esc(explanation), styles["StatusDesc"])]]],
+                  colWidths=[CONTENT], hAlign="LEFT", splitInRow=0)
+    panel.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), background),
+        ("LINEBEFORE", (0, 0), (0, 0), 3, ink),
+        ("LEFTPADDING", (0, 0), (-1, -1), 13),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+        ("TOPPADDING", (0, 0), (-1, -1), 11),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 11),
+    ]))
+    return panel
 
-    entity_rows = []
-    entity_rows.append(("Entité",
-                        esc(config.get("entity_name", "") or "(non configurée)")))
-    if config.get("establishment"):
-        entity_rows.append(("Établissement", esc(config["establishment"])))
-    if config.get("address"):
-        entity_rows.append(("Adresse", esc(config["address"])))
-    if config.get("phone"):
-        entity_rows.append(("Téléphone", esc(config["phone"])))
-    if config.get("email"):
-        entity_rows.append(("Email", esc(config["email"])))
-    entity_rows.append(("Utilisateur", esc(user or "(non renseigné)")))
-    entity_rows.append(("Projet", esc(project_display)))
-    if date_scan:
-        entity_rows.append(("Date de l'analyse", esc(date_scan)))
 
+def build_front_page(story, styles, config, user, project, date_scan, *,
+                     title, report_name="", comment="", result=None):
+    """Shared cover. Keep the verdict above identification and handwritten notes."""
+    missing = "Not available" if _english() else "Non renseigné"
+    project_display = project if project and project != "(no-project)" else _display("(sans projet)")
+    story.append(Spacer(1, 7 * mm))
+    story.append(Paragraph(title, styles["ReportTitle"]))
+    if report_name:
+        story.append(_ReportParagraph(esc(report_name), styles["ReportSubtitle"]))
+    else:
+        story.append(Spacer(1, 7 * mm))
+    if result:
+        label, explanation, tone = result
+        story.append(status_panel(label, explanation, styles, tone=tone))
+        story.append(Spacer(1, 4 * mm))
+    entity_rows = [("Entité", esc(config.get("entity_name") or missing))]
+    for key, label in (("establishment", "Établissement"), ("address", "Adresse"),
+                       ("phone", "Téléphone"), ("email", "Email")):
+        if config.get(key):
+            entity_rows.append((label, esc(config[key])))
+    display_date = date_scan or missing
+    if isinstance(date_scan, str) and "T" in date_scan:
+        try:
+            timestamp = datetime.fromisoformat(date_scan)
+        except ValueError:
+            pass
+        else:
+            display_date = timestamp.strftime("%d/%m/%Y · %H:%M:%S %z").strip()
+    entity_rows.extend([("Utilisateur", esc(user or missing)),
+                        ("Case" if _english() else "Affaire", esc(project_display)),
+                        ("Date de l'analyse", esc(display_date))])
     story.append(Paragraph("Identification", styles["SectionTitle"]))
-    story.append(info_table(entity_rows, logo=_resolve_logo(config)))
-
+    story.append(info_table(entity_rows, literal_values=True))
+    story.append(Paragraph("Commentaire", styles["SectionTitle"]))
     if comment:
-        story.append(Spacer(1, 14))
-        story.append(Paragraph("Commentaire", styles["SectionTitle"]))
-        comment_style = ParagraphStyle(
-            name="Comment", fontName="Helvetica", fontSize=10,
-            textColor=COLOR_DARK, alignment=TA_LEFT, leading=15,
-        )
-        story.append(Paragraph(esc(comment), comment_style))
-
-    story.append(PageBreak())
+        story.append(_ReportParagraph(esc(comment), styles["Normal"]))
+    lines = Table([[""]] * 6, colWidths=[CONTENT], rowHeights=[8 * mm] * 6, hAlign="LEFT")
+    lines.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, COLOR_BORDER)]))
+    story.extend([lines, PageBreak()])
 
 
 def build_signature_page(story, styles, user, report_title=""):
@@ -1258,15 +1322,15 @@ def build_signature_page(story, styles, user, report_title=""):
     story.append(Paragraph(attestation, styles["StatusDesc"]))
     story.append(Spacer(1, 40))
     sig_label_style = ParagraphStyle(
-        name="SigLabel", fontName="Helvetica-Bold", fontSize=10,
+        name="SigLabel", fontName=BOLD_FONT, fontSize=10,
         textColor=COLOR_GREY, alignment=TA_LEFT, leading=13,
     )
     sig_name_style = ParagraphStyle(
-        name="SigName", fontName="Helvetica-Bold", fontSize=12,
+        name="SigName", fontName=BOLD_FONT, fontSize=12,
         textColor=COLOR_DARK, alignment=TA_LEFT, leading=15,
     )
     sig_date_style = ParagraphStyle(
-        name="SigDate", fontName="Helvetica", fontSize=11,
+        name="SigDate", fontName=BODY_FONT, fontSize=11,
         textColor=COLOR_DARK, alignment=TA_LEFT, leading=15,
     )
     sig_table = Table([
@@ -1285,6 +1349,8 @@ def build_signature_page(story, styles, user, report_title=""):
     story.append(sig_table)
     story.append(Spacer(1, 60))
     story.append(Paragraph("Signature", sig_label_style))
+    story.append(Spacer(1, 24 * mm))
+    story.append(HRFlowable(width="55%", color=COLOR_BORDER, hAlign="LEFT", thickness=0.7))
 
 
 # --------------------------------------------------------------------------- #
@@ -1325,11 +1391,11 @@ def _section_images(story, styles, data):
             story.append(info_table([("Visages détectés", str(faces_count))]))
             story.append(Spacer(1, 8))
             file_list_style = ParagraphStyle(
-                name="FacesList", fontName="Helvetica", fontSize=9,
+                name="FacesList", fontName=BODY_FONT, fontSize=9,
                 textColor=COLOR_DARK, alignment=TA_LEFT, leading=12,
             )
             for f in faces_files[:200]:
-                story.append(Paragraph(esc(os.path.basename(f) or f),
+                story.append(Paragraph(esc(f),
                                        file_list_style))
             if len(faces_files) > 200:
                 story.append(Paragraph(
@@ -1353,7 +1419,6 @@ def _section_images(story, styles, data):
 
     files = data.get("files", [])
     if files:
-        story.append(PageBreak())
         story.append(Paragraph("Liste des fichiers image", styles["SectionTitle"]))
         story.append(Paragraph(
             "Chemin de partition, signature SHA-256, taille, date de "
@@ -1405,7 +1470,6 @@ def _section_videos(story, styles, data):
 
     files = data.get("files", [])
     if files:
-        story.append(PageBreak())
         story.append(Paragraph("Liste des fichiers vidéo", styles["SectionTitle"]))
         story.append(Paragraph(
             "Chemin de partition, signature SHA-256, taille, date de "
@@ -1457,7 +1521,6 @@ def _section_audio(story, styles, data):
 
     files = data.get("files", [])
     if files:
-        story.append(PageBreak())
         story.append(Paragraph("Liste des fichiers audio", styles["SectionTitle"]))
         story.append(Paragraph(
             "Chemin de partition, signature SHA-256, taille, date de "
@@ -1513,7 +1576,6 @@ def _section_office(story, styles, data):
 
     files = data.get("files", [])
     if files:
-        story.append(PageBreak())
         story.append(Paragraph("Liste des fichiers bureautiques",
                                styles["SectionTitle"]))
         story.append(Paragraph(
@@ -1565,7 +1627,6 @@ def _section_archives(story, styles, data):
 
     files = data.get("files", [])
     if files:
-        story.append(PageBreak())
         story.append(Paragraph("Liste des fichiers archives",
                                styles["SectionTitle"]))
         story.append(Paragraph(
@@ -1616,7 +1677,6 @@ def _section_crypto(story, styles, data):
 
     files = data.get("files", [])
     if files:
-        story.append(PageBreak())
         story.append(Paragraph("Liste des fichiers verrouillés",
                                styles["SectionTitle"]))
         story.append(Paragraph(
@@ -1668,7 +1728,6 @@ def _section_entropy(story, styles, data):
 
     files = data.get("files", [])
     if files:
-        story.append(PageBreak())
         story.append(Paragraph("Liste des fichiers à forte entropie",
                                styles["SectionTitle"]))
         story.append(Paragraph(
@@ -1725,7 +1784,6 @@ def _section_formataudit(story, styles, data):
         styles["StatusDesc"]))
 
     if files:
-        story.append(PageBreak())
         story.append(Paragraph("Fichiers audités", styles["SectionTitle"]))
         story.append(Paragraph(
             "Fichiers dont l'extension ment sur le contenu ou présentant "
@@ -1738,8 +1796,6 @@ def _section_formataudit(story, styles, data):
         rows = []
         for f in files:
             rel = str(f.get("path", ""))
-            if rel.startswith("/investigation/"):
-                rel = rel[len("/investigation/"):]
             ext = os.path.splitext(rel)[1].lstrip(".") if rel else ""
             signatures = ", ".join(str(sig) for sig in f.get("signatures", []))
             marks = []
@@ -1794,7 +1850,6 @@ def _section_bigfiles(story, styles, data):
 
     files = data.get("files", [])
     if files:
-        story.append(PageBreak())
         story.append(Paragraph("Liste des fichiers volumineux",
                                styles["SectionTitle"]))
         story.append(Paragraph(
@@ -1844,31 +1899,33 @@ def _section_custody(story, styles, data):
         Paragraph("D\u00e9tail", styles["TableLabel"]),
     ]
     ts_style = ParagraphStyle(
-        name="CustodyTs", fontName="Courier", fontSize=7.5,
-        textColor=COLOR_DARK, leading=9)
+        name="CustodyTs", fontName=MONO_FONT, fontSize=9,
+        textColor=COLOR_DARK, leading=12)
     cell_style = ParagraphStyle(
-        name="CustodyCell", fontName="Helvetica", fontSize=8,
+        name="CustodyCell", fontName=BODY_FONT, fontSize=9,
         textColor=COLOR_DARK, leading=10)
     msg_style = ParagraphStyle(
-        name="CustodyMsg", fontName="Helvetica", fontSize=8,
+        name="CustodyMsg", fontName=BODY_FONT, fontSize=9,
         textColor=COLOR_DARK, leading=10)
     status_ok = ParagraphStyle(
-        name="CustodyOk", fontName="Helvetica-Bold", fontSize=8,
+        name="CustodyOk", fontName=BOLD_FONT, fontSize=9,
         textColor=COLOR_SUCCESS, leading=10)
     status_err = ParagraphStyle(
-        name="CustodyErr", fontName="Helvetica-Bold", fontSize=8,
+        name="CustodyErr", fontName=BOLD_FONT, fontSize=9,
         textColor=COLOR_DANGER, leading=10)
     data_rows = [headers]
-    for e in entries:
+    for index, e in enumerate(entries, 1):
         status = str(e.get("status", ""))
-        st_style = status_err if status.lower() in ("error", "erreur") \
-            else status_ok
+        failed = status.lower() in {"error", "erreur", "failed"}
+        successful = status.lower() in {"ok", "success"}
+        st_style = status_err if failed else status_ok if successful else cell_style
+        marker = "[!] " if failed else "[+] " if successful else "[i] "
+        timestamp = str(e.get("timestamp") or ("Not available" if _english() else "Non renseigné"))
         data_rows.append([
-            Paragraph(esc(_format_mtime(str(e.get("timestamp", "")))),
-                      ts_style),
+            _ReportParagraph(f"<b>{index:02}.</b><br/>{esc(timestamp)}", ts_style),
             Paragraph(esc(str(e.get("user", ""))), cell_style),
             Paragraph(esc(str(e.get("action", ""))), cell_style),
-            Paragraph(esc(status), st_style),
+            Paragraph(esc(marker + status), st_style),
             Paragraph(esc(str(e.get("message", ""))), msg_style),
         ])
     col_widths = [30 * mm, 25 * mm, 30 * mm, 18 * mm, 67 * mm]
@@ -1946,12 +2003,14 @@ def _section_census(story, styles, data):
             "prioritaires pour l'analyse de contenu.",
             styles["StatusDesc"]))
         story.append(Spacer(1, 6))
-        rows = [(m.get("path", ""), m.get("extension", ""),
-                 m.get("mime_type", ""), m.get("expected_format", ""))
-                for m in mismatch_files]
+        rows = [(m.get("path", ""),
+                 f'{m.get("extension") or "—"} → {m.get("mime_type") or "—"}',
+                 m.get("expected_format") or "—") for m in mismatch_files]
         tbl = av_detail_table(
-            [_display(x) for x in ("Chemin relatif", "Extension", "Format réel", "Format attendu")],
-            rows, [65, 17, 44, 44], styles)
+            [_display("Chemin relatif"),
+             "Apparent → detected" if _english() else "Apparent → détecté",
+             _display("Format attendu")],
+            rows, [79, 56, 35], styles)
         story.append(tbl)
         if mismatch_count > len(mismatch_files):
             story.append(Spacer(1, 4))
@@ -1971,7 +2030,6 @@ def _section_census(story, styles, data):
             "l'extension est connue, le format réel du contenu correspond à "
             "l'extension annoncée.",
             styles["StatusDesc"]))
-    story.append(PageBreak())
 
     story.append(Paragraph("Répartition par type MIME", styles["SectionTitle"]))
     if mime_ext_stats:
@@ -1984,7 +2042,6 @@ def _section_census(story, styles, data):
     else:
         story.append(Paragraph("Aucune donnée de répartition disponible.",
                                styles["StatusDesc"]))
-    story.append(PageBreak())
 
     story.append(Paragraph("Base SQLite (livrable forensique)",
                            styles["SectionTitle"]))
@@ -2041,15 +2098,18 @@ def _section_census(story, styles, data):
     # Static tree view replaces repeated full-path directory table.
     dir_stats = data.get("dir_stats", [])
     if dir_stats:
-        story.append(PageBreak())
+        flagged = flagged_folders(entry.get("path", "") for entry in data.get("mismatch_files", []))
         story.append(Paragraph(_display("Fichiers par dossier"), styles["SectionTitle"]))
+        if flagged:
+            story.append(Paragraph("[!] Directory with reported files" if _english()
+                                   else "[!] Dossier contenant des fichiers signalés", styles["StatusDesc"]))
         story.append(Paragraph(_display(
             "Arborescence hiérarchique des dossiers. Chaque compteur indique les fichiers "
             "directement présents dans le dossier, sans inclure les sous-dossiers. "
             "Les chemins complets restent dans la base SQLite et le TSV."),
             styles["StatusDesc"]))
         story.append(Spacer(1, 6))
-        story.append(directory_tree_table(dir_stats, styles))
+        story.append(directory_tree_table(dir_stats, styles, flagged))
 
 
 def _parse_clamav_log(log_path):
@@ -2081,6 +2141,8 @@ def _parse_clamav_log(log_path):
         "start_date": r"Start Date:\s*([^\n]+)",
         "end_date": r"End Date:\s*([^\n]+)",
     }
+    info["summary_recorded"] = all(re.search(patterns[key], content, re.IGNORECASE)
+                                   for key in ("scanned", "infected"))
     for key, pat in patterns.items():
         m = re.search(pat, content, re.IGNORECASE)
         if m:
@@ -2089,13 +2151,13 @@ def _parse_clamav_log(log_path):
         stripped = line.strip()
         if re.match(r"^(?:LibClamAV\s+)?(?:Warning|Error)\b", stripped, re.I):
             info["warnings"].append(stripped)
-        if stripped.endswith(" FOUND"):
-            parts = stripped.rsplit(":", 1)
+        if line.endswith(" FOUND"):
+            parts = line.rsplit(": ", 1)
             if len(parts) == 2:
                 filepath = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", parts[0]).lstrip("\x07")
-                signature = parts[1].replace(" FOUND", "").strip()
+                signature = parts[1].removesuffix(" FOUND")
             else:
-                filepath = stripped
+                filepath = line
                 signature = "Inconnu"
             info["infected_files"].append(
                 {"path": filepath, "signature": signature})
@@ -2144,7 +2206,7 @@ def _section_usbhid(story, styles, data):
     if hid_count > 0:
         story.append(Spacer(1, 10))
         alert_style = ParagraphStyle(
-            name="HidAlert", fontName="Helvetica-Bold", fontSize=12,
+            name="HidAlert", fontName=BOLD_FONT, fontSize=12,
             textColor=COLOR_DANGER, leading=16)
         story.append(Paragraph(
             "⚠ ALERTE : {} périphérique(s) se présentent avec une interface "
@@ -2160,7 +2222,7 @@ def _section_usbhid(story, styles, data):
     if protected_count > 0:
         story.append(Spacer(1, 10))
         ok_style = ParagraphStyle(
-            name="ProtectedOk", fontName="Helvetica-Bold", fontSize=11,
+            name="ProtectedOk", fontName=BOLD_FONT, fontSize=11,
             textColor=COLOR_SUCCESS, leading=15)
         story.append(Paragraph(
             "✔ {} périphérique(s) clavier ont été PROTÉGÉS par "
@@ -2183,10 +2245,10 @@ def _section_usbhid(story, styles, data):
             "Fabricant", "Produit", "VID:PID", "N° de série",
             "Interface clavier", "Statut")]
         val_style = ParagraphStyle(
-            name="HidVal", fontName="Helvetica", fontSize=8,
+            name="HidVal", fontName=BODY_FONT, fontSize=9,
             textColor=COLOR_DARK, leading=10)
         key_style = ParagraphStyle(
-            name="HidKey", fontName="Courier", fontSize=8,
+            name="HidKey", fontName=MONO_FONT, fontSize=9,
             textColor=COLOR_DARK, leading=10)
         rows = [headers]
         for dev in devices:
@@ -2252,21 +2314,7 @@ def _section_usbhid(story, styles, data):
         styles["StatusDesc"]))
 
 
-def _section_clamav(story, styles, log_paths, action, options, *, status=None, show_engine=True, assessment=None):
-    """Section résultats : scan antivirus ClamAV (un ou plusieurs dossiers).
-
-    ``log_paths`` est une liste de chemins de journaux clamscan. Quand elle
-    contient plusieurs dossiers, un résumé global consolidé est produit (total
-    scanné / infecté) suivi d'un détail par dossier puis des menaces.
-    """
-    if isinstance(log_paths, str):
-        log_paths = [log_paths]
-    summaries = [_parse_clamav_log(p) for p in log_paths]
-    summaries = [s for s in summaries if s["scanned"] or s["infected"]
-                 or s["infected_files"]]
-    if not summaries:
-        summaries = [_parse_clamav_log(log_paths[0] if log_paths else "")]
-
+def _clamav_totals(summaries):
     total_scanned = 0
     total_infected = 0
     all_infected = []
@@ -2287,6 +2335,38 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
     encrypted = [entry for entry in all_infected if entry["signature"].startswith("Heuristics.Encrypted.")]
     all_infected = [entry for entry in all_infected if not entry["signature"].startswith("Heuristics.Encrypted.")]
     total_infected = max(0, raw_alerts - len({(entry["target"], entry["path"]) for entry in encrypted} - {(entry["target"], entry["path"]) for entry in all_infected}))
+    return total_scanned, total_infected, raw_alerts, all_infected, encrypted
+
+
+def _standalone_scan_status(summaries):
+    scanned, threats, _, _, encrypted = _clamav_totals(summaries)
+    if threats:
+        return (_display("MENACES DÉTECTÉES"),
+                "See the scan details." if _english() else "Voir le détail du scan.", "danger")
+    if encrypted or not scanned or not all(item.get("summary_recorded") and not item["warnings"] for item in summaries):
+        return ("Coverage not confirmed" if _english() else "Couverture non confirmée",
+                "See the scan limitations." if _english() else "Voir les limites du scan.", "warning")
+    return (_display("AUCUNE MENACE DÉTECTÉE"),
+            "Result for scanned files only." if _english() else "Résultat limité aux fichiers analysés.",
+            "success")
+
+
+def _section_clamav(story, styles, log_paths, action, options, *, status=None, show_engine=True, assessment=None):
+    """Section résultats : scan antivirus ClamAV (un ou plusieurs dossiers).
+
+    ``log_paths`` est une liste de chemins de journaux clamscan. Quand elle
+    contient plusieurs dossiers, un résumé global consolidé est produit (total
+    scanné / infecté) suivi d'un détail par dossier puis des menaces.
+    """
+    if isinstance(log_paths, str):
+        log_paths = [log_paths]
+    summaries = [_parse_clamav_log(p) for p in log_paths]
+    summaries = [s for s in summaries if s["scanned"] or s["infected"]
+                 or s["infected_files"]]
+    if not summaries:
+        summaries = [_parse_clamav_log(log_paths[0] if log_paths else "")]
+
+    total_scanned, total_infected, raw_alerts, all_infected, encrypted = _clamav_totals(summaries)
     is_clean = total_infected == 0
     multi = len(summaries) > 1
 
@@ -2295,52 +2375,30 @@ def _section_clamav(story, styles, log_paths, action, options, *, status=None, s
         is_clean = total_infected == 0
     if assessment is not None:
         pass  # The consolidated caller renders execution and verdict separately.
+    elif status is None and not all(s.get("summary_recorded") and not s["warnings"] for s in summaries):
+        story.append(Paragraph("Coverage not confirmed" if _english() else "Couverture non confirmée",
+                               styles["StatusDesc"]))
     elif status in {"partial", "failed"}:
         label = "SCAN INCOMPLET" if status == "partial" else "ÉCHEC DU SCAN"
         story.append(Paragraph(label, styles["StatusBigDanger"]))
     elif is_clean and encrypted:
         story.append(Paragraph("COUVERTURE INCOMPLÈTE — archives chiffrées", styles["StatusDesc"]))
     elif is_clean:
-        status_box = Table([[
-            Paragraph("AUCUNE MENACE DÉTECTÉE", styles["StatusBig"])
-        ]], colWidths=[170 * mm])
-        status_box.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), COLOR_SUCCESS_BG),
-            ("BOX", (0, 0), (-1, -1), 2, COLOR_SUCCESS),
-            ("TOPPADDING", (0, 0), (-1, -1), 20),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 20),
-            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ]))
-        story.append(status_box)
-        story.append(Spacer(1, 8))
-        story.append(Paragraph(
-            f"Le scan de {total_scanned} fichier(s) n'a révélé aucune "
-            f"infection dans les fichiers analysés.",
-            styles["StatusDesc"]))
+        story.append(status_panel(
+            _display("AUCUNE MENACE DÉTECTÉE"),
+            _display(f"Le scan de {total_scanned} fichier(s) n'a révélé aucune infection dans les fichiers analysés."),
+            styles, tone="success"))
     else:
-        status_box = Table([[
-            Paragraph(f"{total_infected} MENACE(S) DÉTECTÉE(S)",
-                      styles["StatusBigDanger"])
-        ]], colWidths=[170 * mm])
-        status_box.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), COLOR_DANGER_BG),
-            ("BOX", (0, 0), (-1, -1), 2, COLOR_DANGER),
-            ("TOPPADDING", (0, 0), (-1, -1), 20),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 20),
-            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ]))
-        story.append(status_box)
-        story.append(Spacer(1, 8))
-        story.append(Paragraph(
-            f"Le scan de {total_scanned} fichier(s) a détecté "
-            f"{total_infected} fichier(s) infecté(s). Le détail des menaces "
-            f"est présenté ci-dessous.",
-            styles["StatusDesc"]))
+        story.append(status_panel(
+            _display(f"{total_infected} MENACE(S) DÉTECTÉE(S)"),
+            _display(f"Le scan de {total_scanned} fichier(s) a détecté {total_infected} fichier(s) infecté(s). "
+                     "Le détail des menaces est présenté ci-dessous."),
+            styles, tone="danger"))
     story.append(Spacer(1, 18))
     story.append(Paragraph("Résultat du scan", styles["SectionTitle"]))
     result_rows = [
         ("Statut", {"complete": "SCAN TERMINÉ", "partial": "SCAN INCOMPLET", "failed": "ÉCHEC DU SCAN"}.get(
-            status, "AUCUNE MENACE DÉTECTÉE" if is_clean else "MENACES DÉTECTÉES")),
+            status, _standalone_scan_status(summaries)[0])),
         ("Dossiers analysés", str(len(summaries))),
         ("Fichiers scannés", str(total_scanned)),
         ("Alertes ClamAV brutes", str(raw_alerts)),
@@ -2440,23 +2498,24 @@ class VigilTOCDoc(SimpleDocTemplate):
     def afterFlowable(self, flowable):
         key = getattr(flowable, "_vigil_toc_key", None)
         if key is not None:
-            title = flowable.getPlainText()
-            self.canv.bookmarkPage(key)
+            title = flowable._vigil_toc_title
+            self.canv.bookmarkHorizontalAbsolute(key, self.frame._y + flowable.height)
+            self.canv.addOutlineEntry(title, key, level=0)
             self.notify("TOCEntry", (0, esc(title), self.page, key))
 
 
 def insert_report_toc(story, styles, position):
-    """Index result headings without changing module-specific flowables."""
+    """Index numbered result headings and retain the signature destination."""
     headings = [p for p in story[position:]
-                if isinstance(p, _ReportParagraph)
-                and p.style.name == "SectionTitle"]
-    for index, heading in enumerate(headings):
+                if isinstance(p, _ReportParagraph) and p.style.name == "SectionTitle"]
+    for index, heading in enumerate(headings, 1):
         heading._vigil_toc_key = f"vigil_section_{index}"
+        heading._vigil_toc_title = f"{index:02}. {heading.getPlainText()}"
     toc = TableOfContents()
     toc.dotsMinLevel = 0
     toc.levelStyles = [ParagraphStyle(
-        name="VigilToc", fontName="Helvetica", fontSize=10,
-        textColor=COLOR_ACCENT, leading=16, spaceAfter=4,
+        name="VigilToc", fontName=BODY_FONT, fontSize=10,
+        textColor=COLOR_ACCENT, leading=15, spaceAfter=3,
         leftIndent=0, firstLineIndent=0)]
     story[position:position] = [
         Paragraph("Contents" if _english() else "Sommaire", styles["ReportTitle"]),
@@ -2473,7 +2532,7 @@ def build_multi_report(sections, user, project, out_dir, sys_config=None,
       - status : "ok" si l'analyse a réussi, "error" sinon.
 
     Structure : page d'accueil commune → sommaire → une section par analyse
-    (avec PageBreak) → page de signature.
+    → page de signature.
     """
     if sys_config is None:
         sys_config = load_system_config()
@@ -2481,13 +2540,6 @@ def build_multi_report(sections, user, project, out_dir, sys_config=None,
     styles = build_styles()
     story = []
     meta = _report_meta("multi")
-
-    story.append(Paragraph(meta["title"], styles["ReportTitle"]))
-    story.append(Paragraph(
-        f"Généré le {datetime.now().strftime('%d/%m/%Y à %H:%M:%S')}",
-        styles["ReportSubtitle"]))
-    story.append(HRFlowable(width="100%", thickness=1.5,
-                            color=COLOR_ACCENT, spaceAfter=16))
 
     # --- Date d'analyse (première section disponible) ---
     date_scan = ""
@@ -2508,51 +2560,26 @@ def build_multi_report(sections, user, project, out_dir, sys_config=None,
             except (OSError, json.JSONDecodeError):
                 continue
 
-    # --- Page d'accueil commune ---
     build_front_page(story, styles, sys_config, user, project, date_scan,
-                     comment=comment)
-
-    # --- Sommaire (avec numeros de page, statut colore) ---
-    story.append(Paragraph("Sommaire", styles["SectionTitle"]))
-    story.append(Paragraph(
-        f"{len(sections)} analyse(s) effectuée(s) sur le périphérique :",
-        styles["StatusDesc"]))
-    story.append(Spacer(1, 10))
-    toc = TableOfContents()
-    toc.dotsMinLevel = 0
-    # Niveau 0 = analyse reussie (vert), niveau 1 = analyse en erreur (rouge).
-    toc.levelStyles = [
-        ParagraphStyle(name="TocOk", fontName="Helvetica", fontSize=11,
-                       textColor=COLOR_SUCCESS, alignment=TA_LEFT,
-                       leading=20, leftIndent=0, firstLineIndent=0),
-        ParagraphStyle(name="TocErr", fontName="Helvetica", fontSize=11,
-                       textColor=COLOR_DANGER, alignment=TA_LEFT,
-                       leading=20, leftIndent=0, firstLineIndent=0),
-    ]
-    story.append(toc)
-    story.append(Spacer(1, 14))
-    story.append(HRFlowable(width="100%", thickness=0.5,
-                            color=COLOR_BORDER, spaceAfter=8))
-
-    # --- Sections de résultats ---
-    for idx, (kind, source_path, status) in enumerate(sections):
-        story.append(PageBreak())
-        sec_meta = _report_meta(kind) if kind in REPORT_META else {}
-        sec_title = sec_meta.get("title", kind)
-        marker = "[OK]" if status == "ok" else _display("[ERREUR]")
-        sec_para = Paragraph(
-            f"<para><a name=\"sec_{idx}\"/>{esc(sec_title)}</para>",
-            styles["SectionTitle"])
-        # Marqueur pour afterFlowable : notifie l'entree du sommaire.
-        sec_para._toc_level = 0 if status == "ok" else 1
-        sec_para._toc_text = f"{marker}  {sec_title}"
-        sec_para._toc_key = f"sec_{idx}"
-        story.append(sec_para)
+                     title=meta["title"], report_name=fname_prefix, comment=comment)
+    toc_position = len(story)
+    story.append(Paragraph("Executive summary" if _english() else "Synthèse exécutive",
+                           styles["SectionTitle"]))
+    story.append(info_table([
+        ("Analyses", str(len(sections))),
+        ("Reported successful" if _english() else "Déclarées réussies",
+         str(sum(status == "ok" for _, _, status in sections))),
+    ]))
+    for kind, source_path, status in sections:
+        sec_title = _report_meta(kind)["title"] if kind in REPORT_META else kind
+        if status != "ok":
+            sec_title = ("[Execution failed] " if _english() else "[Échec d’exécution] ") + sec_title
+        story.append(Paragraph(esc(sec_title), styles["SectionTitle"]))
 
         if status != "ok":
             story.append(Paragraph(
                 f"Cette analyse n'a pas pu être exécutée correctement "
-                f"(statut : {status}). Les résultats ne sont pas disponibles.",
+                f"(statut : {esc(status)}). Les résultats ne sont pas disponibles.",
                 styles["StatusDesc"]))
             continue
 
@@ -2615,20 +2642,11 @@ def build_multi_report(sections, user, project, out_dir, sys_config=None,
     fname = f"{fname_prefix or meta['fname_prefix']}_{stamp}.pdf"
     out_path = os.path.join(out_dir, fname)
 
-    # DocTemplate qui notifie les entrees du sommaire (TableOfContents)
-    # a chaque titre de section marqué (_toc_text/_toc_level).
-    class _MultiDoc(SimpleDocTemplate):
-        def afterFlowable(self, flowable):
-            toc_text = getattr(flowable, "_toc_text", None)
-            if toc_text is not None:
-                level = getattr(flowable, "_toc_level", 0)
-                key = getattr(flowable, "_toc_key", "")
-                self.notify("TOCEntry", (level, toc_text, self.page, key))
-
-    doc = _MultiDoc(
+    insert_report_toc(story, styles, toc_position)
+    doc = VigilTOCDoc(
         out_path, pagesize=A4,
         leftMargin=20 * mm, rightMargin=20 * mm,
-        topMargin=22 * mm, bottomMargin=18 * mm,
+        topMargin=25 * mm, bottomMargin=18 * mm,
         title=meta["doc_title"], author="Vigil",
         subject=meta["doc_subject"],
     )
@@ -2640,7 +2658,7 @@ def build_multi_report(sections, user, project, out_dir, sys_config=None,
 
 
 def build_report(kind, source_path, user, project, out_dir,
-                 sys_config=None, action="", options="", comment=""):
+                 sys_config=None, action="", options="", comment="", report_name=""):
     """Assemble le rapport PDF : page d'accueil commune + section résultats."""
     if kind not in REPORT_META:
         raise ValueError(f"Type de rapport inconnu : {kind}")
@@ -2650,14 +2668,6 @@ def build_report(kind, source_path, user, project, out_dir,
 
     styles = build_styles()
     story = []
-
-    # --- En-tête du rapport (titre + date) ---
-    story.append(Paragraph(meta["title"], styles["ReportTitle"]))
-    story.append(Paragraph(
-        f"Généré le {datetime.now().strftime('%d/%m/%Y à %H:%M:%S')}",
-        styles["ReportSubtitle"]))
-    story.append(HRFlowable(width="100%", thickness=1.5,
-                            color=COLOR_ACCENT, spaceAfter=16))
 
     # --- Chargement des données et date d'analyse ---
     clamav_summary = None
@@ -2673,35 +2683,32 @@ def build_report(kind, source_path, user, project, out_dir,
             data = json.load(fh)
         date_scan = data.get("date", "")
 
-    # --- Page d'accueil commune ---
+    result = _standalone_scan_status([_parse_clamav_log(path) for path in logs]) if kind == "clamav" else None
     build_front_page(story, styles, sys_config, user, project, date_scan,
-                     comment=comment if kind == "clamav" else None)
-
+                     title=meta["title"], report_name=report_name, comment=comment, result=result)
     toc_position = len(story)
+    metrics = []
+    if kind == "clamav" and clamav_summary.get("summary_recorded"):
+        metrics.append(("Fichiers scannés", "Files scanned", clamav_summary["scanned"]))
+    if kind != "clamav":
+        metrics = [(fr, en, data[key]) for key, fr, en in (
+            ("total_files", "Fichiers recensés", "Files inventoried"),
+            ("new_count", "Nouveaux périphériques", "New devices"),
+            ("audited", "Fichiers audités", "Files audited"),
+            ("mismatch_count", "Extensions trompeuses", "Misleading extensions"),
+        ) if data.get(key) is not None]
+    story.append(Paragraph("Executive summary" if _english() else "Synthèse exécutive",
+                           styles["SectionTitle"]))
+    if metrics:
+        story.append(info_table([(en if _english() else fr, esc(value))
+                                 for fr, en, value in metrics]))
+    else:
+        story.append(Paragraph("No summary metrics were provided." if _english()
+                               else "Aucun indicateur de synthèse n’a été fourni.", styles["StatusDesc"]))
 
     # --- Section résultats propre au type ---
-    if kind == "images":
-        _section_images(story, styles, data)
-    elif kind == "videos":
-        _section_videos(story, styles, data)
-    elif kind == "audio":
-        _section_audio(story, styles, data)
-    elif kind == "office":
-        _section_office(story, styles, data)
-    elif kind == "archives":
-        _section_archives(story, styles, data)
-    elif kind == "crypto":
-        _section_crypto(story, styles, data)
-    elif kind == "entropy":
-        _section_entropy(story, styles, data)
-    elif kind == "bigfiles":
-        _section_bigfiles(story, styles, data)
-    elif kind == "census":
-        _section_census(story, styles, data)
-    elif kind == "formataudit":
-        _section_formataudit(story, styles, data)
-    elif kind == "usbhid":
-        _section_usbhid(story, styles, data)
+    if kind in _SECTION_DISPATCH:
+        _SECTION_DISPATCH[kind](story, styles, data)
     elif kind == "clamav":
         if logs:
             signature = {}
@@ -2723,10 +2730,7 @@ def build_report(kind, source_path, user, project, out_dir,
                             color=COLOR_BORDER, spaceAfter=8))
     story.append(Paragraph(meta["footer_desc"], styles["StatusDesc"]))
 
-    if kind == "clamav":
-        build_signature_page(story, styles, user, meta["title"])
-    else:
-        build_signature_page(story, styles, user, meta["title"])
+    build_signature_page(story, styles, user, meta["title"])
 
     # --- Rendu PDF ---
     os.makedirs(out_dir, exist_ok=True)
@@ -2740,7 +2744,7 @@ def build_report(kind, source_path, user, project, out_dir,
     doc = VigilTOCDoc(
         out_path, pagesize=A4,
         leftMargin=20 * mm, rightMargin=20 * mm,
-        topMargin=22 * mm, bottomMargin=18 * mm,
+        topMargin=25 * mm, bottomMargin=18 * mm,
         title=meta["doc_title"], author="Vigil",
         subject=meta["doc_subject"],
     )
@@ -2770,16 +2774,17 @@ def append_signature_status(story, styles, database, tr):
                                styles["StatusDesc"]))
 
 
-def av_detail_table(headers, rows, widths, styles):
+def av_detail_table(headers, rows, widths, styles, *, qualifications=()):
     """Compact, wrapping cells with repeated headers and intact evidence."""
-    cell = ParagraphStyle("AvCell", fontName="Helvetica", fontSize=8,
+    cell = ParagraphStyle("AvCell", fontName=BODY_FONT, fontSize=9,
                           leading=11, textColor=COLOR_DARK, splitLongWords=1)
-    data = [[Paragraph(esc(h), styles["TableLabel"]) for h in headers]]
+    header_style = styles["TableValueBold" if qualifications else "TableLabel"]
+    data = [[Paragraph(esc(h), header_style) for h in headers]]
     for row in rows:
         data.append([_ReportParagraph(esc(str(value)), cell) for value in row])
     table = Table(data, colWidths=[w * mm for w in widths], repeatRows=1,
                   splitByRow=1, splitInRow=1)
-    table.setStyle(TableStyle([
+    commands = [
         ("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [white, COLOR_ROW_ALT]),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -2788,56 +2793,126 @@ def av_detail_table(headers, rows, widths, styles):
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
         ("TOPPADDING", (0, 0), (-1, -1), 5),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-    ]))
+    ]
+    if qualifications:
+        commands[0] = ("BACKGROUND", (0, 0), (-1, 0), COLOR_LIGHT)
+        backgrounds = {"threat": COLOR_DANGER_BG, "suspicious": HexColor("#faf1db"),
+                       "uninspected": HexColor("#eaf3fb"), "informational": COLOR_LIGHT}
+        for row, qualification in enumerate(qualifications, 1):
+            commands.append(("BACKGROUND", (0, row), (0, row), backgrounds.get(qualification, COLOR_LIGHT)))
+    table.setStyle(TableStyle(commands))
     return table
 
 
-def build_antivirus_report(path, run, summary, started, user, project):
+def append_file_findings(story, styles, summary, parsed_logs, tr):
+    """Project existing scan results into a single, split-capable card per file."""
+    signatures = {}
+    enrichment = summary.get("enrichment") or {}
+    for match in enrichment.get("yara_matches") or []:
+        signatures.setdefault((match.get("path"), match.get("rule")), []).append(match)
+    files = {}
+    for log in parsed_logs:
+        for record in log["infected_files"]:
+            signature = record["signature"]
+            encrypted = signature.startswith("Heuristics.Encrypted.")
+            files.setdefault(record["path"], []).append(
+                ("ClamAV", "uninspected" if encrypted else "threat", signature,
+                 _display(clamav_signature_category(signature))))
+    for record in summary.get("findings") or []:
+        tool = record.get("tool", "")
+        code = str(record.get("code", ""))
+        path = str(record.get("path", ""))
+        detail = str(record.get("detail", ""))
+        if tool == "yara":
+            matches = signatures.get((path, code), [])
+            if matches:
+                labels = (("collection", tr("Collection", "Collection")),
+                          ("source_sha256", tr("SHA-256 de la source", "Source SHA-256")),
+                          ("qualification_reason", tr("Explication", "Explanation")),
+                          ("format", tr("Format détecté", "Detected format")))
+                detail = " | ".join(" · ".join(f"{label}: {match[key]}" for key, label in labels
+                                              if match.get(key)) for match in matches)
+            else:
+                detail = re.sub(r" \[[a-zA-Z0-9_]+_[0-9a-f]{64}\]$", "", detail)
+        elif tool == "format":
+            apparent = os.path.splitext(path)[1] or tr("sans extension", "no extension")
+            detected = {"hidden_pe": "PE", "hidden_zip": "ZIP"}.get(code)
+            prefix = "Forensic magic signature: "
+            if code == "magic_mismatch" and detail.startswith(prefix):
+                detected = detail.removeprefix(prefix)
+            if detected:
+                detail = f"{apparent} → {detected}"
+        files.setdefault(path, []).append((tool, record.get("severity"), code, detail))
+    story.append(Paragraph(tr("Détections par fichier", "Findings by file"), styles["SectionTitle"]))
+    if not files:
+        story.append(Paragraph(tr("Aucune fiche de détection disponible.",
+                                   "No file-level findings available."), styles["StatusDesc"]))
+        return
+    badges = {
+        "threat": ("!", tr("Menace", "Threat")),
+        "suspicious": ("?", tr("Suspect", "Suspicious")),
+        "informational": ("i", tr("Information", "Information")),
+        "uninspected": ("–", tr("Non inspecté", "Uninspected")),
+    }
+    missing = tr("Non renseigné", "Not available")
+    heading = ParagraphStyle("FindingFile", parent=styles["TableValueBold"],
+                             keepWithNext=True, spaceBefore=9, spaceAfter=2)
+    for path, records in sorted(files.items()):
+        records = list(dict.fromkeys(records))
+        engines = ", ".join(sorted({engine.upper() if engine == "yara" else engine for engine, *_ in records if engine})) or missing
+        story.append(_ReportParagraph(esc(path.rsplit("/", 1)[-1] or missing), heading))
+        story.append(_ReportParagraph(esc(path or missing),
+                                      ParagraphStyle("FindingPath", parent=styles["ThreatPath"],
+                                                     keepWithNext=True, spaceAfter=2)))
+        story.append(av_detail_table([tr("Qualification", "Classification"), engines,
+                                      tr("Résultat et contexte", "Result and context")],
+            [(f"[{badges.get(severity, ('i', missing))[0]}] {badges.get(severity, ('i', missing))[1]}",
+              "YARA" if tool == "yara" else tool, code + (" — " + detail if detail else ""))
+             for tool, severity, code, detail in records], [37, 31, 97], styles,
+            qualifications=[severity for _, severity, _, _ in records]))
+
+
+def build_antivirus_report(path, run, summary, started, user, project, *, sys_config=None):
     """Reuse the Vigil cover, USB and ClamAV sections for a single workflow PDF."""
-    english = os.environ.get("VIGIL_LANG") == "en"
+    english = _english()
 
     def tr(fr, en):
         return en if english else fr
 
-    config = load_system_config(os.environ.get("VIGIL_DATA_DIR"))
+    config = sys_config if sys_config is not None else load_system_config(os.environ.get("VIGIL_DATA_DIR"))
     meta = _report_meta("clamav")
     styles = build_styles()
     styles["SectionTitle"].keepWithNext = 1
     story = []
-    cover_title = ParagraphStyle("VigilCoverTitle", parent=styles["ReportTitle"],
-                                 alignment=TA_CENTER)
-    story.append(Paragraph(tr("Rapport Vigil consolidé", "Consolidated Vigil report"), cover_title))
-    build_front_page(story, styles, config, user, project, started)
-    story.pop()  # Move the cover page break after the handwritten comment and verdict.
-    story.append(Spacer(1, 12))
-    story.append(Paragraph(tr("Titre du rapport", "Report title"), styles["SectionTitle"]))
-    report_name = str(summary.get("report_name") or path.name)
-    report_title = re.sub(r"\.pdf$", "", report_name, flags=re.I).replace("_", " ")
-    title_style = ParagraphStyle("CustomReportTitle", fontName="Helvetica-Bold",
-                                 fontSize=18, leading=22, textColor=COLOR_DARK,
-                                 splitLongWords=1)
-    story.append(Paragraph(esc(report_title), title_style))
-    story.append(Paragraph(tr("Commentaire", "Comment"), styles["SectionTitle"]))
-    lines = Table([[""]] * 5, colWidths=[165 * mm], rowHeights=[9 * mm] * 5)
-    lines.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, COLOR_BORDER)]))
-    story.append(lines)
-    story.append(Spacer(1, 14))
-    story.append(Paragraph(tr("État du périphérique", "Device status"), styles["SectionTitle"]))
     verdict = summary.get("verdict")
     try:
         from vigil.antivirus_reports import VERDICT_LABELS, EXECUTION_LABELS, COVERAGE_LABELS
     except ModuleNotFoundError:
         from antivirus_reports import VERDICT_LABELS, EXECUTION_LABELS, COVERAGE_LABELS
     verdict_text = tr(*VERDICT_LABELS.get(verdict, VERDICT_LABELS["indeterminate"]))
-    verdict_style = ParagraphStyle("AntivirusVerdict", parent=styles["StatusBig"],
-                                   textColor={"threat": COLOR_DANGER, "clean": COLOR_SUCCESS}.get(
-                                       verdict, HexColor("#9a5b05") if verdict in {"suspicious", "clean_reserves"}
-                                       else HexColor("#525d66")))
-    story.append(Paragraph(verdict_text.upper(), verdict_style))
+    tone = {"threat": "danger", "blocked": "danger", "clean": "success"}.get(verdict, "warning")
+    coverage = tr(*COVERAGE_LABELS.get(summary.get("coverage"), COVERAGE_LABELS["not_evaluated"]))
+    scope = tr("Couverture : ", "Coverage: ") + coverage
     if summary.get("status") != "complete" or summary.get("coverage") != "complete":
-        story.append(Paragraph(tr("Couverture limitée : consulter les limites du rapport.", "Limited coverage: see report limitations."), styles["StatusDesc"]))
-    story.append(PageBreak())
+        scope += tr(". Voir les limites du rapport.", ". See report limitations.")
+    else:
+        scope += tr(". Le résultat porte sur les contrôles exécutés.",
+                    ". The result applies to the checks performed.")
+    report_name = re.sub(r"\.pdf$", "", str(summary.get("report_name") or path.name), flags=re.I)
+    build_front_page(story, styles, config, user, project, started,
+                     title=tr("Rapport Vigil consolidé", "Consolidated Vigil report"),
+                     report_name=report_name, result=(verdict_text, scope, tone))
     toc_position = len(story)
+    story.append(Paragraph(tr("Synthèse exécutive", "Executive summary"), styles["SectionTitle"]))
+    story.append(info_table([
+        (tr("Fichiers recensés", "Files inventoried"), str(summary.get("expected")) if summary.get("expected") is not None else "—"),
+        (tr("Fichiers analysés", "Files scanned"), str(summary.get("scanned")) if summary.get("scanned") is not None else "—"),
+        (tr("Menaces recensées", "Threats recorded"), str(summary.get("threats")) if summary.get("threats") is not None else "—"),
+    ]))
+    story.append(Paragraph(tr("Méthodologie", "Methodology"), styles["SectionTitle"]))
+    story.append(Paragraph(tr("Le rapport distingue le triage USB, l’exécution des moteurs, les détections et la couverture.",
+                               "The report records USB triage, engine execution, detections and coverage separately."),
+                           styles["StatusDesc"]))
     story.append(Paragraph(tr("Identification du support", "Media identification"), styles["SectionTitle"]))
     support = run / "support.txt"
     import shlex
@@ -2915,9 +2990,15 @@ def build_antivirus_report(path, run, summary, started, user, project):
     states = {"ok": tr("Opérationnel", "Operational"), "unavailable": tr("Indisponible", "Unavailable"),
               "not_configured": tr("Non configuré", "Not configured")}
     parsed_logs = [_parse_clamav_log(str(log)) for log in summary["logs"]]
-    rows = [("ClamAV", "clamscan", tr("Exécution constatée", "Execution recorded")
-             if any(item.get("engine") for item in parsed_logs) else tr("Non vérifié", "Not verified"))]
-    for tool, state in sorted(engines.items()):
+    unknown = tr("Non documenté", "Not documented")
+    def engine_state(assessment):
+        return (tr(*EXECUTION_LABELS[assessment["execution"]]) if assessment.get("execution") in EXECUTION_LABELS else unknown,
+                tr(*COVERAGE_LABELS[assessment["coverage"]]) if assessment.get("coverage") in COVERAGE_LABELS else unknown)
+
+    rows = [("ClamAV", "clamscan", tr("Disponible", "Available")
+             if any(item.get("engine") for item in parsed_logs) else unknown,
+             *engine_state(summary.get("clamav", {})))]
+    for tool, state in sorted({"yara": None, **engines}.items()):
         provider = providers.get(tool, "Vigil av_enrichment.py" if tool in internal else tr("Non documenté", "Not documented"))
         names = {"archive": tr("Archives", "Archives"), "autorun": "Autorun",
                  "forensic_signatures": tr("Signatures forensiques", "Forensic signatures"),
@@ -2925,9 +3006,23 @@ def build_antivirus_report(path, run, summary, started, user, project):
                  "office": tr("Macros Office", "Office macros"), "pdf": tr("Analyse statique PDF", "Static PDF analysis"),
                  "pdfid": "PDFiD", "scripts": "Scripts", "yara": "YARA", "entropy": tr("Entropie", "Entropy"),
                  "reputation": tr("Réputation locale", "Local reputation"), "signatures": "Authenticode"}
-        rows.append((names.get(tool, tool), provider, states.get(state, state)))
-    story.append(av_detail_table([tr("Analyse", "Analysis"), tr("Application / module", "Application / module"),
-                                  tr("Disponibilité", "Availability")], rows, [50, 70, 45], styles))
+        assessment = summary.get("yara", {}) if tool == "yara" else {}
+        rows.append((names.get(tool, tool), provider, states.get(state, state or unknown), *engine_state(assessment)))
+    story.append(av_detail_table([tr("Analyse", "Analysis"), tr("Module", "Module"),
+                                  tr("Disponibilité", "Availability"), tr("Exécution", "Execution"),
+                                  tr("Couverture", "Coverage")], rows, [38, 35, 29, 34, 29], styles))
+    append_file_findings(story, styles, summary, parsed_logs, tr)
+    annex = []
+    signatures_by_name = {}
+    for parsed in parsed_logs:
+        for record in parsed["infected_files"]:
+            name = record["signature"]
+            signatures_by_name[name] = signatures_by_name.get(name, 0) + 1
+    if signatures_by_name:
+        annex.append(av_detail_table(
+            ["ClamAV", tr("Qualification", "Classification"), tr("Occurrences", "Occurrences")],
+            [(name, _display(clamav_signature_category(name)), str(count))
+             for name, count in sorted(signatures_by_name.items())], [87, 48, 30], styles))
     story.append(Spacer(1, 8))
     story.append(Paragraph(tr("ClamAV — moteur et signatures", "ClamAV — engine and signatures"), styles["SectionTitle"]))
     details = []
@@ -2946,7 +3041,6 @@ def build_antivirus_report(path, run, summary, started, user, project):
                 details.append((label + (f" #{index}" if len(parsed_logs) > 1 else ""), item[key]))
     if details:
         story.append(av_detail_table([tr("Paramètre", "Parameter"), tr("Valeur", "Value")], details, [55, 110], styles))
-    story.append(PageBreak())
     story.append(Paragraph(tr("Analyse antivirus ClamAV", "ClamAV antivirus analysis"), styles["SectionTitle"]))
     clamav = summary.get("clamav", {})
     if clamav:
@@ -3021,17 +3115,17 @@ def build_antivirus_report(path, run, summary, started, user, project):
         story.append(info_table([
             (tr("Profil du scan", "Scan profile"), profile_label.get(summary.get("profile"), "—")),
             (tr("Couverture", "Coverage"), coverage_label),
-            (tr("Fichiers parcourus", "Files enumerated"), str(counts.get("files", 0))),
-            (tr("Fichiers scannés par YARA", "Files scanned by YARA"), str(counts.get("yara_files", 0))),
+            (tr("Fichiers parcourus", "Files enumerated"), str(counts.get("files", "—"))),
+            (tr("Fichiers scannés par YARA", "Files scanned by YARA"), str(counts.get("yara_files", "—"))),
             (tr("Durée des contrôles", "Additional checks duration"),
-             f"{enrichment.get('duration_seconds', 0)} s"),
+             f"{enrichment['duration_seconds']} s" if enrichment.get('duration_seconds') is not None else "—"),
             (tr("Empreinte SHA-256 des règles YARA", "YARA rules SHA-256"), str(enrichment.get("yara_rules_sha256") or "—")),
-            (tr("Scripts", "Scripts"), str(counts.get("scripts", 0))),
-            (tr("Fichiers PDF", "PDF files"), str(counts.get("pdf", 0))),
-            (tr("Documents Office", "Office documents"), str(counts.get("office", 0))),
-            (tr("Raccourcis LNK", "LNK shortcuts"), str(counts.get("lnk", 0))),
-            (tr("Exécutables", "Executables"), str(counts.get("executables", 0))),
-            (tr("Fichiers cachés", "Hidden files"), str(counts.get("hidden", 0))),
+            (tr("Scripts", "Scripts"), str(counts.get("scripts", "—"))),
+            (tr("Fichiers PDF", "PDF files"), str(counts.get("pdf", "—"))),
+            (tr("Documents Office", "Office documents"), str(counts.get("office", "—"))),
+            (tr("Raccourcis LNK", "LNK shortcuts"), str(counts.get("lnk", "—"))),
+            (tr("Exécutables", "Executables"), str(counts.get("executables", "—"))),
+            (tr("Fichiers cachés", "Hidden files"), str(counts.get("hidden", "—"))),
         ]))
         correlated = {str(row["path"]): set(row["engines"]) for row in enrichment.get("correlations", [])}
         for finding in enrichment.get("findings", []):
@@ -3050,7 +3144,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
             story.append(Paragraph(tr("Plusieurs moteurs ont signalé le même fichier. Cette concordance ne prouve pas une infection.",
                                        "Multiple engines flagged the same file. This does not prove infection."), styles["StatusDesc"]))
             story.append(av_detail_table([tr("Fichier", "File"), tr("Moteurs", "Engines")],
-                [(str(row["path"]), ", ".join(row["engines"])) for row in correlations[:30]], [115, 50], styles))
+                [(str(row["path"]), ", ".join(row["engines"])) for row in correlations], [115, 50], styles))
         informational = enrichment.get("informational_summary") or {}
         if informational:
             story.append(Paragraph(tr("Indicateurs informatifs", "Informational indicators"), styles["SectionTitle"]))
@@ -3060,6 +3154,11 @@ def build_antivirus_report(path, run, summary, started, user, project):
                                          [(key, str(value)) for key, value in sorted(informational.items(), key=lambda item: (-item[1], item[0]))[:10]] + ([(tr("Autres indicateurs (détail JSON)", "Other indicators (JSON detail)"), str(sum(value for _, value in sorted(informational.items(), key=lambda item: (-item[1], item[0]))[10:])))] if len(informational) > 10 else []),
                                          [135, 30], styles))
         findings = [r for r in summary.get("findings", []) if isinstance(r, dict)]
+        omitted = max(0, len(enrichment.get("findings") or []) - len(findings))
+        if omitted:
+            story.append(Paragraph(tr(f"Résultats absents du PDF : {omitted}. Voir le JSON technique.",
+                                      f"Results omitted from the PDF: {omitted}. See the technical JSON."),
+                                   styles["StatusDesc"]))
         groups = [
             (tr("Détections YARA", "YARA detections"), {"yara"}),
             (tr("Analyse des macros Office", "Office macro analysis"), {"oletools"}),
@@ -3073,7 +3172,8 @@ def build_antivirus_report(path, run, summary, started, user, project):
         known = set().union(*(tools for _, tools in groups))
         severities = {"threat": tr("Menace", "Threat"),
                       "suspicious": tr("Suspect", "Suspicious"),
-                      "uninspected": tr("Non inspecté", "Uninspected")}
+                      "uninspected": tr("Non inspecté", "Uninspected"),
+                      "informational": tr("Information", "Information")}
         story.append(Spacer(1, 12))
         story.append(Paragraph(tr("Indicateurs relevés", "Recorded indicators"), styles["SectionTitle"]))
         if not findings:
@@ -3082,9 +3182,10 @@ def build_antivirus_report(path, run, summary, started, user, project):
                                    styles["StatusDesc"]))
         palette = {"threat": ("#F3D0D0", "#922B35", "!"),
                    "suspicious": ("#FFF0B3", "#785600", "A"),
-                   "uninspected": ("#DCEBFA", "#24558A", "?")}
-        legend_style = ParagraphStyle("IndicatorLegend", fontName="Helvetica-Bold",
-                                      fontSize=8, leading=10)
+                   "uninspected": ("#DCEBFA", "#24558A", "–"),
+                   "informational": ("#EFF5F6", "#374151", "i")}
+        legend_style = ParagraphStyle("IndicatorLegend", fontName=BOLD_FONT,
+                                      fontSize=9, leading=10)
         legend_cells = []
         legend_commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
         for col, (severity, (bg, ink, symbol)) in enumerate(palette.items()):
@@ -3092,23 +3193,23 @@ def build_antivirus_report(path, run, summary, started, user, project):
                 '<font color="' + ink + '">[' + symbol + '] ' +
                 esc(severities[severity]) + '</font>', legend_style))
             legend_commands.append(("BACKGROUND", (col, 0), (col, 0), HexColor(bg)))
-        legend = Table([legend_cells], colWidths=[25 * mm, 27 * mm, 34 * mm], hAlign="LEFT")
+        legend = Table([legend_cells], colWidths=[25 * mm, 29 * mm, 34 * mm, 30 * mm], hAlign="LEFT")
         legend.setStyle(TableStyle(legend_commands + [("LEFTPADDING", (0, 0), (-1, -1), 5),
                                                        ("RIGHTPADDING", (0, 0), (-1, -1), 5)]))
         if findings:
             legend.keepWithNext = True
-            story.append(legend)
-            story.append(Spacer(1, 5))
+            annex.append(legend)
+            annex.append(Spacer(1, 5))
         for title, tools in groups:
             records = [r for r in findings if (r.get("tool") in tools if tools
                                                else r.get("tool") not in known)]
             if not records:
                 continue
             from reportlab.graphics.shapes import Drawing, Line, Polygon
-            path_style = ParagraphStyle("IndicatorPath", fontName="Helvetica-Bold",
-                                        fontSize=8, leading=11, splitLongWords=1)
-            detail_style = ParagraphStyle("IndicatorDetail", fontName="Helvetica",
-                                          fontSize=8, leading=11, splitLongWords=1)
+            path_style = ParagraphStyle("IndicatorPath", fontName=BOLD_FONT,
+                                        fontSize=9, leading=11, splitLongWords=1)
+            detail_style = ParagraphStyle("IndicatorDetail", fontName=BODY_FONT,
+                                          fontSize=9, leading=11, splitLongWords=1)
             category = _ReportParagraph(esc(tr("Indicateurs relevés", "Recorded indicators") +
                                               " — " + title), legend_style)
             rows = [[category, ""]]
@@ -3172,20 +3273,17 @@ def build_antivirus_report(path, run, summary, started, user, project):
                     arrow.add(Polygon([7, 7, 11, 4, 7, 1], fillColor=HexColor(ink), strokeColor=HexColor(ink)))
                     row = len(rows)
                     if index % 4 == 0:
-                        group_start = row
                         rows.append([_ReportParagraph(esc(filename + (tr(" (suite)", " (continued)") if index else "")), path_style), ""])
                         commands.append(("SPAN", (0, row), (1, row)))
                         row += 1
                     rows.append([arrow, _ReportParagraph(esc(label).replace("\\n", "<br/>"), detail_style)])
                     commands.extend([("BACKGROUND", (0, row), (-1, row), HexColor(bg)),
                                      ("LINEBELOW", (0, row), (-1, row), 0.4, COLOR_BORDER)])
-                    if index % 4 == 3 or index == len(indicators) - 1:
-                        commands.append(("NOSPLIT", (0, group_start), (1, row)))
             block = Table(rows, colWidths=[8 * mm, 157 * mm], repeatRows=1,
-                          splitByRow=1, splitInRow=0)
+                          splitByRow=1, splitInRow=1)
             block.setStyle(TableStyle(commands))
-            story.append(block)
-            story.append(Spacer(1, 5))
+            annex.append(block)
+            annex.append(Spacer(1, 5))
         if summary.get("coverage") != "complete":
             story.append(Paragraph(
                 tr("Couverture incomplète : certaines analyses sont indisponibles ou limitées. "
@@ -3193,7 +3291,6 @@ def build_antivirus_report(path, run, summary, started, user, project):
                    "Incomplete coverage: some analyses were unavailable or limited. "
                    "This report does not certify the absence of malware."),
                 styles["StatusDesc"]))
-    story.append(PageBreak())
     story.append(Paragraph(tr("Fichiers ignorés, erreurs et limites", "Skipped files, errors and limitations"), styles["SectionTitle"]))
     expected = summary["expected"]
     story.append(info_table([
@@ -3212,7 +3309,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
     if diagnostics:
         story.append(Paragraph(tr("Diagnostics des parseurs", "Parser diagnostics"), styles["SectionTitle"]))
         story.append(av_detail_table([tr("Moteur", "Engine"), tr("Fichier et cause", "File and cause")],
-            [(str(d.get("engine", "")), str(d.get("path", "")) + " — " + str(d.get("message", ""))) for d in diagnostics[:100]], [30, 135], styles))
+            [(str(d.get("engine", "")), str(d.get("path", "")) + " — " + str(d.get("message", ""))) for d in diagnostics], [30, 135], styles))
     if summary["issues"]:
         story.append(av_detail_table([tr("Limite ou erreur", "Limitation or error")],
                                      [(issue,) for issue in summary["issues"]], [165], styles))
@@ -3222,11 +3319,15 @@ def build_antivirus_report(path, run, summary, started, user, project):
         (tr("Couverture globale", "Overall coverage"), tr(*COVERAGE_LABELS.get(
             summary.get("coverage"), COVERAGE_LABELS["incomplete"]))),
     ]))
+    if annex:
+        story.append(Paragraph(tr("Annexe technique par moteur", "Technical appendix by engine"),
+                               styles["SectionTitle"]))
+        story.extend(annex)
     build_signature_page(story, styles, user, meta["title"])
     header_footer = make_header_footer(config, meta["header"])
     insert_report_toc(story, styles, toc_position)
     VigilTOCDoc(str(path), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
-                      topMargin=22 * mm, bottomMargin=18 * mm, title=meta["doc_title"],
+                      topMargin=25 * mm, bottomMargin=18 * mm, title=meta["doc_title"],
                       author="Vigil", subject=meta["doc_subject"]).multiBuild(
                           story, onFirstPage=header_footer, onLaterPages=header_footer,
                           canvasmaker=NumberedCanvas)
@@ -3303,7 +3404,7 @@ def main():
 
     out = build_report(args.kind, source_path, args.user, args.project,
                        args.dir, sys_config=sys_config, action=args.action,
-                       options=args.options, comment=args.comment)
+                       options=args.options, comment=args.comment, report_name=args.fname_prefix)
     print(out)
 
 
