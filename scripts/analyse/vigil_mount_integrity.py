@@ -8,10 +8,11 @@ import stat
 import sys
 import tempfile
 import time
-import threading
 from pathlib import Path
 
 from vigil_census_mount_guard import decode
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from vigil.progress import LiveActivity, duration
 
 
 def mount_identity(target):
@@ -118,40 +119,21 @@ def check(operation, target, directory):
     else:
         path.unlink(missing_ok=True)
 
-    started = time.monotonic()
-    stop = threading.Event()
-    state = [0, 0, -1, ""]
-    lock = threading.Lock()
+    def format_frame(state, elapsed, dots):
+        files, done, total, current = state
+        rate = done / max(elapsed, 0.001)
+        eta = duration((total - done) / rate) if total > done and rate else "unknown"
+        phase = "Enumerating" if total < 0 else "Hashing"
+        pct = min(99.9, 100 * done / total) if total > 0 else None
+        percent_text = f"{pct:.1f}%" if pct is not None else "unknown"
+        return pct, (f"SHA-256 {phase}{dots} {percent_text} | {done / 2**30:.2f} GiB"
+                     f" | {rate / 2**20:.1f} MiB/s | {files} files | elapsed {duration(elapsed)}"
+                     f" | ETA {eta} | {current!r}")
 
-    def progress(files, done, total, current):
-        with lock:
-            state[:] = files, done, total, current
-
-    def heartbeat():
-        tick = 0
-        while not stop.is_set():
-            with lock:
-                files, done, total, current = state
-            elapsed = time.monotonic() - started
-            rate = done / max(elapsed, 0.001)
-            eta = (total - done) / rate if total > done and rate else None
-            dots = "." * (1 + tick % 3)
-            phase = "Enumerating" if total < 0 else "Hashing"
-            pct = f"{min(100, 100 * done / total):.1f}%" if total > 0 else "unknown"
-            print(f"SHA-256 {phase}{dots} {pct} | {done / 2**30:.2f} GiB"
-                  f" | {rate / 2**20:.1f} MiB/s | {files} files | elapsed {elapsed:.0f}s"
-                  f" | ETA {f'{eta:.0f}s' if eta is not None else 'unknown'} | {current!r}",
-                  file=sys.stderr, flush=True)
-            tick += 1
-            stop.wait(1)
-
-    worker = threading.Thread(target=heartbeat, daemon=True)
-    worker.start()
-    try:
-        digest, count = tree_digest(target, identity[1], progress=progress)
-    finally:
-        stop.set()
-        worker.join()
+    activity = LiveActivity("integrity", interval=1, formatter=format_frame, plain=True)
+    activity.set_state(0, 0, -1, "")
+    with activity:
+        digest, count = tree_digest(target, identity[1], progress=activity.set_state)
     if mount_identity(target) != identity:
         raise ValueError("le montage a changé pendant la lecture")
     if operation == "record":

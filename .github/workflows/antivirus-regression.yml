@@ -51,7 +51,7 @@ jobs:
           python -m pip install -e ".[security]" reportlab pypdf
       - name: Check Python syntax
         run: |
-          python -m py_compile vigil/av_enrichment.py vigil/antivirus_reports.py vigil/quick_actions.py vigil/adapters.py vigil/tui.py vigil/desktop.py scripts/analyse/vigil_mount_integrity.py scripts/pdf/vigil_pdf.py scripts/clamav/vigil_scan_progress.py
+          python -m py_compile vigil/progress.py vigil/av_enrichment.py vigil/antivirus_reports.py vigil/quick_actions.py vigil/adapters.py vigil/tui.py vigil/desktop.py scripts/analyse/vigil_mount_integrity.py scripts/pdf/vigil_pdf.py scripts/clamav/vigil_scan_progress.py
       - name: Check shell syntax
         run: |
           bash -n scripts/clamav/vigil_clamav_full_scan.sh
