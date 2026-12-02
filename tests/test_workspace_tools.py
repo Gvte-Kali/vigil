@@ -28,6 +28,7 @@ class WorkspaceToolsTest(unittest.TestCase):
                 self.assertEqual(wrapper.count("VIGIL_CASE_CENSUS=1"), 2 if action == "mount" else 0)
                 if action == "mount":
                     self.assertIn('VIGIL_CASE_CENSUS=1 /usr/bin/bash "$@"', wrapper)
+                    self.assertIn("--no-dedup --no-checksafe", wrapper)
                     self.assertIn("VIGIL_CASE_INTEGRITY=deferred", argv)
                     full = legacy_mount_command("mount", root / "cases.sqlite", case,
                                                 "../case", "Alice", integrity="full")
