@@ -44,7 +44,7 @@ class CompactHelp:
                 description = getattr(parameter, "help", "") or ""
                 if parameter.required:
                     description += " [required]"
-                arguments.append((parameter.human_readable_name, description.strip()))
+                arguments.append(((getattr(parameter, 'metavar', None) or parameter.name.upper()), description.strip()))
             else:
                 record = parameter.get_help_record(ctx)
                 if record:

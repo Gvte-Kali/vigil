@@ -48,6 +48,9 @@ def table(console, title, columns, rows, empty="No records."):
 
 
 def fields(console, title, data, keys=None):
+    if not isinstance(data, dict):
+        table(console, title, ("Value",), ((item,) for item in data) if isinstance(data, list) else [(data,)])
+        return
     if keys is None:
         keys = tuple((k, k.replace("_", " ").capitalize()) for k in data)
     table(console, title, ("Field", "Value"),
@@ -99,7 +102,7 @@ def render_result(kind, data, console=None):
             console.print(status(data["success"], "Operation succeeded", "Operation failed"))
             fields(console, "Operation", data, (("operation", "Action"), ("zone", "Zone"), ("exit_code", "Exit code")))
         if "verified" in data:
-            console.print(status(data["verified"] if data.get("mounts") else None,
+            console.print(status(data["verified"] if data.get("mounts") or data["verified"] is False else None,
                                  "Protection checks passed", "Protection checks failed"))
         mount_table(console, data.get("mounts", []))
     elif kind == "devices.triage":
@@ -143,6 +146,19 @@ def render_result(kind, data, console=None):
         freshness = data.get("freshness")
         console.print(Text("Signature freshness: " + safe(freshness), style="green" if freshness == "current" else "yellow"))
         fields(console, "ClamAV signature database", data)
+    elif kind == "yara.import":
+        fields(console, "Imported YARA rules", data, (("profile", "Profile"), ("custom_path", "Rule file")))
+        profiles = data.get("profiles")
+        if isinstance(profiles, dict):
+            for profile, details in profiles.items():
+                fields(console, "Profile " + safe(profile), details)
+    elif kind == "evidence.migrate":
+        fields(console, "Evidence migration", data, (("migrated", "Migrated"), ("legacy_paths_retained", "Legacy paths retained")))
+        missing = data.get("missing", [])
+        table(console, "Missing evidence", ("Record",), ((item,) for item in missing), empty="No missing evidence reported.")
+    elif kind == "cases.export":
+        fields(console, "Case export", data, (("directory", "Directory"), ("archive", "Archive"), ("coverage", "Coverage")))
+        table(console, "Missing evidence", ("Record",), ((item,) for item in data.get("missing_evidence", [])), empty="No missing evidence reported.")
     elif kind == "error":
         console.print(Text("Error: " + safe(data.get("error")), style="bold red"))
     else:
