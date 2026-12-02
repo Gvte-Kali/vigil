@@ -3167,18 +3167,13 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
             (tr("Exécutables", "Executables"), str(counts.get("executables", "—"))),
             (tr("Fichiers cachés", "Hidden files"), str(counts.get("hidden", "—"))),
         ]))
-        correlated = {str(row["path"]): set(row["engines"]) for row in enrichment.get("correlations", [])}
-        for finding in enrichment.get("findings", []):
-            if finding.get("severity") in {"threat", "suspicious"}:
-                tool = str(finding.get("tool", ""))
-                correlated.setdefault(str(finding.get("path", "")), set()).add(
-                    {"pdfid": "pdf", "lnkparse3": "lnk"}.get(tool, tool))
-        for log in parsed_logs:
-            for finding in log.get("infected_files", []):
-                if not finding["signature"].startswith("Heuristics.Encrypted."):
-                    correlated.setdefault(str(finding["path"]), set()).add("ClamAV")
-        correlations = [{"path": path, "engines": sorted(tools)}
-                        for path, tools in sorted(correlated.items()) if path and len(tools) > 1]
+        try:
+            from vigil.av_correlation import correlated_files, recorded_indicators
+        except ModuleNotFoundError:
+            from av_correlation import correlated_files, recorded_indicators
+        correlations = summary.get("correlations")
+        if correlations is None:
+            correlations = correlated_files(recorded_indicators(summary["logs"], enrichment))
         if correlations:
             story.append(Paragraph(tr("Indicateurs concordants", "Correlated indicators"), styles["SectionTitle"]))
             story.append(Paragraph(tr("Plusieurs moteurs ont signalé le même fichier. Cette concordance ne prouve pas une infection.",

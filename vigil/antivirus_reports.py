@@ -10,6 +10,11 @@ import re
 import tempfile
 
 
+try:
+    from .av_correlation import correlated_files, recorded_indicators
+except ImportError:
+    from av_correlation import correlated_files, recorded_indicators
+
 METADATA = "antivirus-report.json"
 
 
@@ -230,11 +235,13 @@ def publish_report(run, name, started, user, project, generator, scan_status, op
     summary = scan_summary(run, scan_status, operation_status, requires_triage=requires_triage)
     name = report_name(name, started)
     summary["report_name"] = name
+    summary["correlations"] = correlated_files(recorded_indicators(summary["logs"], summary["enrichment"]))
     target = run / name
     metadata = {"schema_version": summary["schema_version"], "clamav": summary["clamav"],
                 "yara": summary["yara"], "additional": summary["additional"], "name": name, "started": started, "status": summary["status"],
                 "verdict": summary["verdict"], "profile": summary["profile"],
-                "coverage": summary["coverage"], "threats": summary["threats"], "suspicions": summary["suspicions"]}
+                "coverage": summary["coverage"], "threats": summary["threats"], "suspicions": summary["suspicions"],
+                "correlations": summary["correlations"]}
     with tempfile.TemporaryDirectory(prefix=".antivirus-", dir=run) as directory:
         staged = Path(directory)
         pdf, index = staged / "report.pdf", staged / METADATA
@@ -417,7 +424,14 @@ def main():
         ("Verdict", VERDICT_LABELS[summary["verdict"]][en]),
         ("Report" if en else "Rapport", str(target)),
     ])
+    correlations = summary.get("correlations", [])
+    rows.append(("Correlated files" if en else "Fichiers avec concordances", len(correlations)))
     result_panel("VIGIL / RESULT", rows)
+    if correlations:
+        result_panel("VIGIL / CORRELATION", [(row["path"], ", ".join(row["engines"]))
+                                            for row in correlations[:10]])
+        if len(correlations) > 10:
+            print(f"{len(correlations) - 10} " + ("additional entries in report metadata" if en else "entrées supplémentaires dans les métadonnées du rapport"))
     return 0 if status == "complete" else 2
 
 
