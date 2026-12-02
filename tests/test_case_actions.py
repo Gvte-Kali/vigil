@@ -48,18 +48,44 @@ class CaseActionsTest(unittest.TestCase):
                 self.assertIn("VIGIL_LEGACY_PROJECT=Fixture", argv)
                 self.assertIn("VIGIL_ACTIVE_USER=Alice", argv)
                 self.assertIn("VIGIL_CASE_ANALYSIS=1", argv)
-                script = Path(argv[argv.index("--json-out") - 1])
-                self.assertEqual(script.name, Path(manifest.entrypoint).name)
-                output = Path(argv[argv.index("--json-out") + 1])
+                if name == "vigil.clamav":
+                    script = Path(argv[argv.index("--mounted-only") - 1])
+                    self.assertEqual(script.name, "vigil_clamav_full_scan.sh")
+                    self.assertEqual(argv[argv.index("--profile") + 1], "standard")
+                    output = Path(next(item.split("=", 1)[1] for item in argv
+                                       if item.startswith("VIGIL_LEGACY_SCAN_DIR=")))
+                    self.assertIn(f"VIGIL_LEGACY_SCAN_DIR={output}", argv)
+                    self.assertNotIn("--all", argv)
+                    self.assertNotIn("/usr/bin/sudo", argv)
+                else:
+                    script = Path(argv[argv.index("--json-out") - 1])
+                    self.assertEqual(script.name, Path(manifest.entrypoint).name)
+                    output = Path(argv[argv.index("--json-out") + 1])
                 self.assertEqual(output.parent.name, "analyses")
                 paths.add(output)
-                if name == "vigil.clamav":
-                    self.assertIn(f"VIGIL_LEGACY_SCAN_DIR={output}", argv)
-                    self.assertIn("--all", argv)
-                    self.assertNotIn("/usr/bin/sudo", argv)
             self.assertEqual(len(paths), len(manifests))
             with self.assertRaises(ValueError):
                 analysis_command(state, case, "Alice", "vigil.unknown")
+
+    def test_case_antivirus_profiles_use_existing_mounts_and_are_audited(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as db:
+                case = storage.create_case(db, "Fixture", "Alice")
+            for profile in ("standard", "deep"):
+                argv = analysis_command(state, case, "Alice", "vigil.clamav", profile=profile)
+                self.assertIn("--mounted-only", argv)
+                self.assertIn(profile, argv)
+                self.assertEqual(argv[argv.index("--profile") + 1], profile)
+                self.assertNotIn("vigil_usb_mount.sh", argv)
+                self.assertNotIn("vigil_usb_umount.sh", argv)
+            with storage.database(state) as db:
+                records = [json.loads(row[0]) for row in db.execute(
+                    "SELECT details FROM audit WHERE action='analysis.request' ORDER BY rowid")]
+            self.assertEqual([row["profile"] for row in records], ["standard", "deep"])
+            self.assertTrue(all(row["mounted_only"] for row in records))
+            with self.assertRaisesRegex(ValueError, "profile"):
+                analysis_command(state, case, "Alice", "vigil.clamav", profile="bad")
 
     def test_legacy_archives_adapter_uses_validated_fixture_and_writes_json(self):
         with tempfile.TemporaryDirectory() as tmp:

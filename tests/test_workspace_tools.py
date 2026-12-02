@@ -28,6 +28,12 @@ class WorkspaceToolsTest(unittest.TestCase):
                 self.assertEqual(wrapper.count("VIGIL_CASE_CENSUS=1"), 2 if action == "mount" else 0)
                 if action == "mount":
                     self.assertIn('VIGIL_CASE_CENSUS=1 /usr/bin/bash "$@"', wrapper)
+                    self.assertIn("VIGIL_CASE_INTEGRITY=deferred", argv)
+                    full = legacy_mount_command("mount", root / "cases.sqlite", case,
+                                                "../case", "Alice", integrity="full")
+                    self.assertIn("VIGIL_CASE_INTEGRITY=1", full)
+                else:
+                    self.assertIn("VIGIL_CASE_INTEGRITY=auto", argv)
             self.assertFalse((root / "active_project").exists())
 
     def test_storage_commands_use_legacy_scripts_with_qt_operator_and_log(self):
