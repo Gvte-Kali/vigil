@@ -26,3 +26,8 @@ Exporter l'affaire vers une destination distincte et vérifier l'archive avant t
 ## Résultat et précautions
 
 Conserver le PDF **avec** JSON, TSV, journaux et autres sorties, lorsqu'ils existent. Un PDF seul ne certifie ni l'origine ni l'intégrité de la preuve. [Lire un rapport]({{ '/fr/premiers-pas/rapports/' | relative_url }}).
+
+
+## Présentation des dossiers et des détections
+
+Les rapports PDF affichent les dossiers de recensement et les volumes scannés par ClamAV sous forme d'**arborescence imprimable** : la hiérarchie est visible sans répéter chaque chemin complet. Les tableaux d'extensions trompeuses et d'audit de formats utilisent des cellules à retour automatique à la ligne. Les indicateurs YARA distinguent la règle et son origine ; les chemins et données détaillés restent disponibles dans les résultats structurés de l'analyse.

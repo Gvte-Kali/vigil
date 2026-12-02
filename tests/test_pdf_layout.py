@@ -47,6 +47,19 @@ class PDFLayoutTest(unittest.TestCase):
         self.assertLessEqual(sum(formatted._colWidths), 170 * self.pdf.mm + 1)
         self.assertIsInstance(formatted._cellvalues[1][0], self.pdf._ReportParagraph)
 
+    def test_antivirus_scan_tree_keeps_counts_and_wraps_long_mount_names(self):
+        styles = self.pdf.build_styles()
+        reports = [
+            {"target": "/investigation/sdb/sdb1/" + "q" * 170,
+             "scanned": "28", "infected": "2"},
+            {"target": "/investigation/sdb/sdb2", "scanned": "13", "infected": "0"},
+        ]
+        table = self.pdf.scan_directory_tree_table(reports, styles)
+        self.assertLessEqual(sum(table._colWidths), 170 * self.pdf.mm + 1)
+        self.assertEqual(len(table._cellvalues), 6)
+        self.assertEqual(table._cellvalues[-1][1].getPlainText(), "13")
+        self.assertEqual(table._cellvalues[-1][2].getPlainText(), "0")
+
     def test_generate_census_pdf_with_deep_tree_and_long_mismatch(self):
         try:
             from pypdf import PdfReader
