@@ -891,6 +891,68 @@ def repartition_table(title, rows, styles):
     return table
 
 
+
+def directory_tree_rows(entries):
+    """Printable hierarchy retaining direct counts, including intermediate parents."""
+    nodes = {"": {"children": set(), "count": 0}}
+    for entry in entries:
+        raw = str(entry.get("dir", ".")).replace("\\", "/").strip("/")
+        parts = [] if raw in ("", ".") else [x for x in raw.split("/") if x and x != "."]
+        parent = ""
+        for part in parts:
+            path = parent + "/" + part if parent else part
+            nodes.setdefault(parent, {"children": set(), "count": 0})["children"].add(path)
+            nodes.setdefault(path, {"children": set(), "count": 0})
+            parent = path
+        nodes[parent]["count"] += int(entry.get("count", 0))
+    result = [(".", nodes[""]["count"], ".")]
+
+    def visit(parent, prefix):
+        children = sorted(nodes[parent]["children"],
+                          key=lambda x: (x.rsplit("/", 1)[-1].casefold(), x))
+        for index, child in enumerate(children):
+            last = index == len(children) - 1
+            branch = "\\-- " if last else "+-- "
+            visual = prefix + branch
+            if len(visual) > 40:
+                visual = "... " + branch
+            result.append((visual + child.rsplit("/", 1)[-1], nodes[child]["count"], child))
+            visit(child, prefix + ("    " if last else "|   "))
+
+    visit("", "")
+    return result
+
+
+def directory_tree_table(entries, styles):
+    """Paginated static tree view; no repeated absolute paths or clipped cells."""
+    headers = [Paragraph(esc(_display("Dossier")), styles["TableLabel"]),
+               Paragraph(esc(_display("Fichiers")), styles["TableLabel"])]
+    label_style = ParagraphStyle("DirectoryTree", fontName="Courier", fontSize=8,
+                                 leading=10.5, splitLongWords=1, textColor=COLOR_DARK)
+    count_style = ParagraphStyle("DirectoryCount", fontName="Helvetica", fontSize=8,
+                                 leading=11, alignment=TA_CENTER, textColor=COLOR_DARK)
+    rows = [headers]
+    for label, count, _path in directory_tree_rows(entries):
+        rows.append([_ReportParagraph(esc(label).replace(" ", "&nbsp;"), label_style),
+                     _ReportParagraph(str(count), count_style)])
+    total = sum(int(e.get("count", 0)) for e in entries)
+    rows.append([_ReportParagraph("<b>" + esc(_display("Total")) + "</b>", label_style),
+                 _ReportParagraph(f"<b>{total}</b>", count_style)])
+    table = Table(rows, colWidths=[145 * mm, 25 * mm], repeatRows=1, splitByRow=1)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -2), [white, COLOR_ROW_ALT]),
+        ("BACKGROUND", (0, -1), (-1, -1), COLOR_LIGHT),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW", (0, 0), (-1, -1), .3, COLOR_BORDER),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    return table
+
+
 def mime_ext_table(rows, styles):
     """Tableau de répartition par couple (type MIME, extension).
 
@@ -1626,36 +1688,25 @@ def _section_formataudit(story, styles, data):
             "l'opérateur.",
             styles["StatusDesc"]))
         story.append(Spacer(1, 6))
-        rows = [tuple(_display(label) for label in ("Chemin relatif", "Ext.", "Format réel",
-                 "Entropie", "Signatures trouvées"))]
+        headers = [_display(x) for x in ("Chemin relatif", "Ext.", "Format réel",
+                                        "Entropie", "Signatures trouvées")]
+        rows = []
         for f in files:
-            rel = f.get("path", "")
+            rel = str(f.get("path", ""))
             if rel.startswith("/investigation/"):
                 rel = rel[len("/investigation/"):]
             ext = os.path.splitext(rel)[1].lstrip(".") if rel else ""
-            sigs = ", ".join(f.get("signatures", []))
+            signatures = ", ".join(str(sig) for sig in f.get("signatures", []))
             marks = []
             if f.get("extension_mismatch"):
                 marks.append(_display("extension trompeuse"))
             if f.get("high_entropy"):
                 marks.append(_display("forte entropie"))
-            if sigs:
-                marks.append(sigs)
-            rows.append((esc(rel), esc(ext), esc(f.get("mime_type", "")),
-                         f"{float(f.get('entropy', 0)):.2f}",
-                         esc(" ; ".join(marks))))
-        col_widths = [62 * mm, 12 * mm, 34 * mm, 16 * mm, 56 * mm]
-        tbl = Table(rows, colWidths=col_widths, repeatRows=1)
-        tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
-            ("TEXTCOLOR", (0, 0), (-1, 0), white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 7.5),
-            ("GRID", (0, 0), (-1, -1), 0.4, COLOR_BORDER),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1),
-             [white, COLOR_ROW_ALT]),
-        ]))
+            if signatures:
+                marks.append(signatures)
+            rows.append((rel, ext, str(f.get("mime_type", "")),
+                         f"{float(f.get('entropy', 0)):.2f}", " ; ".join(marks)))
+        tbl = av_detail_table(headers, rows, [60, 13, 35, 16, 46], styles)
         story.append(tbl)
     else:
         story.append(Paragraph(
@@ -1850,25 +1901,12 @@ def _section_census(story, styles, data):
             "prioritaires pour l'analyse de contenu.",
             styles["StatusDesc"]))
         story.append(Spacer(1, 6))
-        rows = [tuple(_display(label) for label in ("Chemin relatif", "Extension", "Format réel",
-                 "Format attendu"))]
-        for m in mismatch_files:
-            rows.append((esc(m.get("path", "")),
-                         esc(m.get("extension", "")),
-                         esc(m.get("mime_type", "")),
-                         esc(m.get("expected_format", ""))))
-        col_widths = [70 * mm, 18 * mm, 47 * mm, 45 * mm]
-        tbl = Table(rows, colWidths=col_widths, repeatRows=1)
-        tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
-            ("TEXTCOLOR", (0, 0), (-1, 0), white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 7.5),
-            ("GRID", (0, 0), (-1, -1), 0.4, COLOR_BORDER),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1),
-             [white, COLOR_ROW_ALT]),
-        ]))
+        rows = [(m.get("path", ""), m.get("extension", ""),
+                 m.get("mime_type", ""), m.get("expected_format", ""))
+                for m in mismatch_files]
+        tbl = av_detail_table(
+            [_display(x) for x in ("Chemin relatif", "Extension", "Format réel", "Format attendu")],
+            rows, [65, 17, 44, 44], styles)
         story.append(tbl)
         if mismatch_count > len(mismatch_files):
             story.append(Spacer(1, 4))
@@ -1955,62 +1993,18 @@ def _section_census(story, styles, data):
              _format_bytes(int(dup_summary.get("redundant_bytes", 0)))),
         ]))
 
-    # Répartition par dossier : arborescence complète (chemin complet
-    # affiché), tri alphabétique, fichiers cachés inclus (find -type f ne
-    # filtre pas les fichiers commençant par un point).
+    # Static tree view replaces repeated full-path directory table.
     dir_stats = data.get("dir_stats", [])
     if dir_stats:
         story.append(PageBreak())
-        story.append(Paragraph("Fichiers par dossier", styles["SectionTitle"]))
-        story.append(Paragraph(
-            "Arborescence des dossiers contenant au moins un fichier, avec "
-            "le nombre de fichiers de chaque dossier (fichiers cachés "
-            "inclus). Les dossiers sont classés par ordre alphabétique et "
-            "affichés avec leur chemin complet. Le comptage est direct : "
-            "les fichiers des sous-dossiers ne sont pas recomptés dans le "
-            "dossier parent.",
+        story.append(Paragraph(_display("Fichiers par dossier"), styles["SectionTitle"]))
+        story.append(Paragraph(_display(
+            "Arborescence hiérarchique des dossiers. Chaque compteur indique les fichiers "
+            "directement présents dans le dossier, sans inclure les sous-dossiers. "
+            "Les chemins complets restent dans la base SQLite et le TSV."),
             styles["StatusDesc"]))
         story.append(Spacer(1, 6))
-        headers = [
-            Paragraph("Dossier", styles["TableLabel"]),
-            Paragraph("Fichiers", styles["TableLabel"]),
-        ]
-        table_data = [headers]
-        dir_style = ParagraphStyle(
-            name="DirPath", fontName="Courier", fontSize=8,
-            textColor=COLOR_DARK, alignment=TA_LEFT, leading=10)
-        for entry in dir_stats:
-            if entry["dir"] == ".":
-                shown = ". (racine de l'analyse)"
-            else:
-                shown = entry["dir"]
-            table_data.append([
-                Paragraph(esc(shown), dir_style),
-                Paragraph(str(int(entry["count"])), styles["TableValue"]),
-            ])
-        table_data.append([
-            Paragraph("<b>Total</b>", styles["TableValue"]),
-            Paragraph(f"<b>{total_files}</b>", styles["TableValue"]),
-        ])
-        col_widths = [140 * mm, 30 * mm]
-        table = Table(table_data, colWidths=col_widths, repeatRows=1)
-        style_cmds = [
-            ("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LINEBELOW", (0, 0), (-1, 0), 1, COLOR_ACCENT),
-            ("LINEBELOW", (0, 1), (-1, -2), 0.3, COLOR_BORDER),
-            ("BACKGROUND", (0, -1), (-1, -1), COLOR_LIGHT),
-            ("LINEABOVE", (0, -1), (-1, -1), 1, COLOR_ACCENT),
-        ]
-        for i in range(1, len(table_data) - 1):
-            if i % 2 == 0:
-                style_cmds.append(("BACKGROUND", (0, i), (-1, i), COLOR_ROW_ALT))
-        table.setStyle(TableStyle(style_cmds))
-        story.append(table)
+        story.append(directory_tree_table(dir_stats, styles))
 
 
 def _parse_clamav_log(log_path):
@@ -3142,9 +3136,20 @@ def build_antivirus_report(path, run, summary, started, user, project):
                         detail = tr("Indicateur statique de script : ", "Static script indicator: ") + detail.split(": ", 1)[1]
                     elif detail.startswith("Forensic magic signature: "):
                         detail = tr("Signature de format forensique : ", "Forensic magic signature: ") + detail.split(": ", 1)[1]
-                    label = ("[" + symbol + "] " + severities.get(severity, str(severity or "")) + " · " +
-                             (str(record.get("tool", "")) + " · " if len(tools) != 1 else "") +
-                             code + (" — " + detail if detail else ""))
+                    if record.get("tool") == "yara":
+                        # Give the rule its own title, and its origin a separate line.
+                        label = ("[" + symbol + "] " + severities.get(severity, str(severity or "")) +
+                                 " · " + tr("Règle YARA : ", "YARA rule: ") + code)
+                        if detail:
+                            label += "\\n" + tr("Origine / contexte : ", "Origin / context: ") + detail
+                    elif record.get("tool") == "format":
+                        label = ("[" + symbol + "] " + severities.get(severity, str(severity or "")) +
+                                 " · " + tr("Extension / format : ", "Extension / format: ") +
+                                 code + ("\\n" + detail if detail else ""))
+                    else:
+                        label = ("[" + symbol + "] " + severities.get(severity, str(severity or "")) + " · " +
+                                 (str(record.get("tool", "")) + " · " if len(tools) != 1 else "") +
+                                 code + (" — " + detail if detail else ""))
                     arrow = Drawing(12, 10)
                     arrow.add(Line(2, 9, 2, 4, strokeColor=HexColor(ink)))
                     arrow.add(Line(2, 4, 10, 4, strokeColor=HexColor(ink)))
@@ -3155,7 +3160,7 @@ def build_antivirus_report(path, run, summary, started, user, project):
                         rows.append([_ReportParagraph(esc(filename + (tr(" (suite)", " (continued)") if index else "")), path_style), ""])
                         commands.append(("SPAN", (0, row), (1, row)))
                         row += 1
-                    rows.append([arrow, _ReportParagraph(esc(label), detail_style)])
+                    rows.append([arrow, _ReportParagraph(esc(label).replace("\\n", "<br/>"), detail_style)])
                     commands.extend([("BACKGROUND", (0, row), (-1, row), HexColor(bg)),
                                      ("LINEBELOW", (0, row), (-1, row), 0.4, COLOR_BORDER)])
                     if index % 4 == 3 or index == len(indicators) - 1:
