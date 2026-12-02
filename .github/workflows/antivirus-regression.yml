@@ -8,6 +8,13 @@ on:
       - "vigil/desktop.py"
       - "vigil/tui.py"
       - "vigil/quick_actions.py"
+      - "vigil/adapters.py"
+      - "scripts/analyse/vigil_mount_integrity.py"
+      - "scripts/analyse/vigil_usb_mount.sh"
+      - "scripts/analyse/vigil_usb_umount.sh"
+      - "tests/test_case_actions.py"
+      - "tests/test_workspace_tools.py"
+      - "tests/test_mount_integrity.py"
       - "scripts/clamav/**"
       - "scripts/pdf/vigil_pdf.py"
       - "config/yara/**"
@@ -39,10 +46,13 @@ jobs:
           python -m pip install -e ".[security]" reportlab
       - name: Check Python syntax
         run: |
-          python -m py_compile vigil/av_enrichment.py vigil/antivirus_reports.py vigil/quick_actions.py vigil/tui.py vigil/desktop.py scripts/pdf/vigil_pdf.py
+          python -m py_compile vigil/av_enrichment.py vigil/antivirus_reports.py vigil/quick_actions.py vigil/adapters.py vigil/tui.py vigil/desktop.py scripts/analyse/vigil_mount_integrity.py scripts/pdf/vigil_pdf.py
       - name: Check shell syntax
         run: |
           bash -n scripts/clamav/vigil_clamav_full_scan.sh
+          bash -n scripts/analyse/vigil_usb_mount.sh
+          bash -n scripts/analyse/vigil_usb_umount.sh
+          bash -n scripts/analyse/vigil_census.sh
           bash -n scripts/clamav/vigil_clamav_scan.sh
           bash -n scripts/lib/vigil-antivirus-packages.sh
           bash -n scripts/lib/vigil-launchers.sh
@@ -60,6 +70,9 @@ jobs:
       - name: Test antivirus enhancements and reporting
         run: |
           python -m unittest discover -s tests -p test_av_enrichment.py -v
+          python -m unittest discover -s tests -p test_case_actions.py -v
+          python -m unittest discover -s tests -p test_workspace_tools.py -v
+          python -m unittest discover -s tests -p test_mount_integrity.py -v
           python -m unittest discover -s tests -p test_antivirus_reports.py -v
           python -m unittest discover -s tests -p test_antivirus_dependencies.py -v
           python -m unittest discover -s tests -p test_pdf_localization.py -v

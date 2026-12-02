@@ -35,3 +35,8 @@ vigil antivirus scan /authorized/path
 ## Results and limitations
 
 Read the verdict and coverage separately. `yara-python`, `oletools`, `LnkParse3`, PDFiD and `osslsigncode` are optional for different checks; their absence limits coverage. Encrypted archives and large files might not be fully examined. See [five verdicts]({{ '/en/getting-started/antivirus/' | relative_url }}).
+
+
+## Antivirus inside an already mounted case
+
+Under **Investigation → Current case → Analysis**, choose **Antivirus scan**, then **Standard** or **Deep**. Vigil verifies read-only mounts and runs ClamAV, YARA and the additional static checks on already mounted sources. This workflow **does not mount or unmount** anything. Results and the consolidated report are linked to the active case; the media remains mounted and must be unmounted separately. **Quick actions → Antivirus** keeps the standalone mount, scan and unmount workflow.

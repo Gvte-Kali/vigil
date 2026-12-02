@@ -35,3 +35,8 @@ La commande `scan` traite directement un chemin ; elle est distincte du parcours
 ## Résultat et précautions
 
 Lire le verdict et la couverture séparément. `yara-python`, `oletools`, `LnkParse3`, PDFiD et `osslsigncode` sont facultatifs selon les contrôles ; leur absence limite la couverture. Les archives chiffrées et gros fichiers peuvent échapper à une inspection complète. Voir [les cinq verdicts]({{ '/fr/premiers-pas/antivirus/' | relative_url }}).
+
+
+## Antivirus dans une affaire déjà montée
+
+Dans **Investigation → Affaire en cours → Analyses**, sélectionner **Scan antivirus** puis choisir **Standard** ou **Approfondi**. Vigil vérifie les montages en lecture seule et lance ClamAV, YARA et les contrôles complémentaires sur les supports déjà montés. **Aucun montage ni démontage n'est effectué** dans ce parcours. Les résultats et le rapport consolidé sont associés à l'affaire courante ; le support reste monté à la fin et doit être démonté séparément. Le menu **Actions rapides → Antivirus** conserve son parcours autonome de montage, scan et démontage.
