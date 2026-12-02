@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
-import click
+try:
+    from typer import _click as click
+except ImportError:
+    import click
 from typer.core import TyperGroup, TyperCommand
 from typer.main import get_command
 

@@ -1,6 +1,9 @@
 """Non-privileged checks for compact English CLI help."""
 import unittest
-import click
+try:
+    from typer import _click as click
+except ImportError:
+    import click
 from typer.main import get_command
 from typer.testing import CliRunner
 from vigil.cli import app
