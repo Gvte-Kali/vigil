@@ -5,6 +5,8 @@ on:
     paths:
       - "vigil/av_enrichment.py"
       - "vigil/progress.py"
+      - "vigil/terminal_panels.py"
+      - "tests/test_terminal_panels.py"
       - "scripts/imager/**"
       - "tests/test_acquisition.py"
       - "tests/test_live_activity.py"
@@ -80,6 +82,7 @@ jobs:
           python -m unittest discover -s tests -p test_case_actions.py -v
           python -m unittest discover -s tests -p test_scan_progress.py -v
           python -m unittest discover -s tests -p test_live_activity.py -v
+          python -m unittest discover -s tests -p test_terminal_panels.py -v
           python -m unittest discover -s tests -p test_acquisition.py -v
           python -m unittest discover -s tests -p test_device_manager.py -v
           python -m unittest discover -s tests -p test_mount_integrity.py -v

@@ -227,10 +227,12 @@ fmt_duration() {
 }
 
 progress_monitor() {
-    python3 "$VIGIL_BASE/scripts/clamav/vigil_scan_progress.py" "$@"
+    local python="$VIGIL_BASE/.venv/bin/python"
+    [ -x "$python" ] || python=/usr/bin/python3
+    "$python" "$VIGIL_BASE/scripts/clamav/vigil_scan_progress.py" "$@"
 }
 
-if [ "${VIGIL_FULL_SCAN:-}" != 1 ]; then clear; print_banner; fi
+if [ "${VIGIL_FULL_SCAN:-}" != 1 ]; then print_banner; fi
 
 echo -e "${BLUE}============================================${NC}"
 echo -e "${BLUE}  Vigil - Scan antivirus ClamAV               ${NC}"
@@ -434,7 +436,7 @@ if [ "$AUTO_YES" != "1" ]; then
 fi
 
 # --- Tableau récapitulatif des options (après clear + bannière) ---
-if [ "${VIGIL_FULL_SCAN:-}" != 1 ]; then clear; print_banner; fi
+if [ "${VIGIL_FULL_SCAN:-}" != 1 ]; then print_banner; fi
 print_options_table
 
 # --- Scan de chaque dossier ---

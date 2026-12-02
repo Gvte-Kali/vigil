@@ -33,6 +33,11 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
     rate = RecentRate()
     last_path = ""
     recent_events = deque(maxlen=4)
+    event_lock = threading.Lock()
+
+    def snapshot_events():
+        with event_lock:
+            return tuple(recent_events)
     verbose = os.environ.get("VIGIL_SCAN_VERBOSE") == "1"
     context = [(key, os.environ.get(env) or "Not recorded") for key, env in (
         ("Operator", "VIGIL_ACTIVE_USER"), ("Case", "VIGIL_LEGACY_PROJECT"),
@@ -64,7 +69,7 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
                             scan_dashboard(state, elapsed, dots, percent, detail, total=total,
                                            offset=offset, expected=expected, target_index=target_index,
                                            target_count=target_count, elapsed_offset=elapsed_offset,
-                                           rate=rate, context=context, events=tuple(recent_events)))
+                                           rate=rate, context=context, events=snapshot_events()))
     activity.set_state(done, infected, encrypted, errors, last, last_path)
     with activity:
         while True:
@@ -95,8 +100,9 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
             notable = line.endswith((" FOUND", " ERROR")) or line.upper().startswith(
                 ("WARNING:", "ERROR:", "LIBCLAMAV WARNING:", "LIBCLAMAV ERROR:"))
             if notable:
-                recent_events.append(line)
-            if verbose or not (tty or embedded) or (notable and activity.live is None):
+                with event_lock:
+                    recent_events.append(line)
+            if verbose or not (tty or embedded) or notable:
                 if not (line.endswith(": OK") and not verbose and (tty or embedded)):
                     activity.message(line)
     if tty or embedded:
