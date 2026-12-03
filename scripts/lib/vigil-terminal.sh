@@ -256,6 +256,6 @@ vigil_confirmation_panel() {
 # Device choices get their own visual separation without changing the index.
 vigil_device_choice() {
     vigil_menu_row 39 '' ''
-    vigil_menu_row '1;96' "[$1]  " "$2" '1;97'
+    vigil_menu_row '1;96' "[$1] " "$2" '1;97'
     vigil_menu_row 39 '' ''
 }

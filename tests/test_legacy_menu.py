@@ -23,6 +23,12 @@ vigil_confirmation_panel Cloning /dev/sdb /dev/sdc "All data will be lost"
         self.assertIn("/dev/sdc", result.stdout)
         self.assertIn("All data will be lost", result.stdout)
 
+    def test_device_choice_spacing(self):
+        result = subprocess.run(["bash", "-c", '. scripts/lib/vigil-terminal.sh; vigil_device_choice 12 /dev/sdb1'],
+                                cwd=ROOT, text=True, capture_output=True, check=True,
+                                env={**os.environ, "NO_COLOR": "1"})
+        self.assertEqual(result.stdout.splitlines(), ["│ ", "│ [12] /dev/sdb1", "│ "])
+
     def test_modified_scripts_parse(self):
         subprocess.run(["sh", "-n", str(ROOT / "scripts/lib/vigil-terminal.sh")], check=True)
         for path in ("scripts/lib/vigil-terminal.sh", "scripts/lib/vigil-device-triage.sh",

@@ -1347,7 +1347,8 @@ def build_front_page(story, styles, config, user, project, date_scan, *,
                               leading=23, textColor=COLOR_DARK)
     secondary = ParagraphStyle("CoverEntityDetail", fontName=BODY_FONT, fontSize=9,
                                leading=12, textColor=COLOR_GREY)
-    details = [_ReportParagraph(esc(config.get("entity_name") or missing), identity)]
+    details = [_ReportParagraph(tr("Entité", "Organization"), secondary),
+               _ReportParagraph(esc(config.get("entity_name") or missing), identity)]
     for key in ("establishment", "address", "phone", "email"):
         if config.get(key):
             details.append(_ReportParagraph(esc(config[key]), secondary))
@@ -1386,7 +1387,7 @@ def build_front_page(story, styles, config, user, project, date_scan, *,
             display_date = datetime.fromisoformat(date_scan).strftime("%d/%m/%Y · %H:%M:%S %z").strip()
         except ValueError:
             pass
-    story.append(cover_card(tr("Informations générales", "General information"), [
+    story.append(cover_card(tr("Identification · Informations générales", "Identification · General information"), [
         (tr("Opérateur", "Operator"), user or missing),
         (tr("Affaire", "Case"), project_display),
         (tr("Date de l’analyse", "Analysis date"), display_date),
