@@ -114,7 +114,7 @@ class NumberedCanvas(_canvas.Canvas):
 
     def _draw_page_number(self, total):
         width, height = A4
-        self.setFillColor(white if self._pageNumber == 1 else COLOR_GREY)
+        self.setFillColor(white)
         self.setFont(BODY_FONT, 8)
         self.drawRightString(width - 20 * mm, 9 * mm,
                              f"Page {self._pageNumber} / {total}")
@@ -124,9 +124,9 @@ class NumberedCanvas(_canvas.Canvas):
 #  Charte graphique commune
 # --------------------------------------------------------------------------- #
 
-COLOR_ACCENT = HexColor("#126575")
-COLOR_DARK = HexColor("#232e37")
-COLOR_DANGER = HexColor("#982a36")
+COLOR_ACCENT = HexColor("#08758A")
+COLOR_DARK = HexColor("#17232E")
+COLOR_DANGER = HexColor("#A32239")
 COLOR_DANGER_BG = HexColor("#fdf0ee")
 COLOR_SUCCESS = HexColor("#216148")
 COLOR_SUCCESS_BG = HexColor("#eafaf1")
@@ -134,6 +134,11 @@ COLOR_GREY = HexColor("#465562")
 COLOR_LIGHT = HexColor("#eff5f6")
 COLOR_BORDER = HexColor("#bac8ce")
 COLOR_ROW_ALT = HexColor("#f5f8f9")
+QUALIFICATION_COLORS = {"threat": COLOR_DANGER, "suspicious": HexColor("#855600"),
+                        "uninspected": HexColor("#52647A"), "informational": HexColor("#2459A6")}
+QUALIFICATION_BACKGROUNDS = {"threat": HexColor("#FCE7EA"), "suspicious": HexColor("#FFF0D0"),
+                             "uninspected": HexColor("#E8EDF4"), "informational": HexColor("#E6EFFC")}
+QUALIFICATION_ORDER = {"threat": 0, "suspicious": 1, "uninspected": 2, "informational": 3}
 
 
 REPORT_META = {
@@ -767,7 +772,8 @@ def build_styles():
     ))
     styles.add(ParagraphStyle(
         name="SectionTitle", fontName=BOLD_FONT, fontSize=14,
-        textColor=COLOR_ACCENT, spaceBefore=16, spaceAfter=8, keepWithNext=True,
+        textColor=COLOR_ACCENT, spaceBefore=18, spaceAfter=9, keepWithNext=True,
+        borderColor=COLOR_ACCENT, borderWidth=0.7, borderPadding=(4, 6, 4, 6), backColor=COLOR_LIGHT,
         alignment=TA_LEFT,
     ))
     styles.add(ParagraphStyle(
@@ -855,12 +861,11 @@ def make_header_footer(config, header_label):
         canvas_obj.saveState()
         width, height = A4
         cover = canvas_obj.getPageNumber() == 1
-        if cover:
-            canvas_obj.setFillColor(COLOR_DARK)
-            canvas_obj.rect(0, height - 20 * mm, width, 20 * mm, fill=1, stroke=0)
-            canvas_obj.rect(0, 0, width, 14 * mm, fill=1, stroke=0)
-            canvas_obj.setFillColor(white)
-            canvas_obj.roundRect(19 * mm, height - 17 * mm, 13 * mm, 13 * mm, 2 * mm, fill=1, stroke=0)
+        canvas_obj.setFillColor(COLOR_DARK)
+        canvas_obj.rect(0, height - 20 * mm, width, 20 * mm, fill=1, stroke=0)
+        canvas_obj.rect(0, 0, width, 14 * mm, fill=1, stroke=0)
+        canvas_obj.setFillColor(white)
+        canvas_obj.roundRect(19 * mm, height - 17 * mm, 13 * mm, 13 * mm, 2 * mm, fill=1, stroke=0)
         if vigil_logo is not None:
             renderPDF.draw(vigil_logo, canvas_obj, 20 * mm, height - 16 * mm)
         else:
@@ -872,8 +877,7 @@ def make_header_footer(config, header_label):
                                height - 15 * mm)
         # Keep repeating metadata inside its fixed header band. Full values appear on the cover.
         for value, style, baseline in ((header_label, title_style, 12), (entity, entity_style, 17)):
-            if cover:
-                style = ParagraphStyle("CoverMasthead", parent=style, textColor=white)
+            style = ParagraphStyle("Masthead", parent=style, textColor=white)
             paragraph = _ReportParagraph(esc(value), style)
             available = width - 77 * mm
             if paragraph.wrap(available, 11)[1] > 11:
@@ -890,7 +894,7 @@ def make_header_footer(config, header_label):
         canvas_obj.setStrokeColor(COLOR_BORDER)
         canvas_obj.setLineWidth(0.5)
         canvas_obj.line(20 * mm, 14 * mm, width - 20 * mm, 14 * mm)
-        canvas_obj.setFillColor(white if cover else COLOR_GREY)
+        canvas_obj.setFillColor(white)
         canvas_obj.setFont(BODY_FONT, 8)
         canvas_obj.drawString(20 * mm, 9 * mm, "Vigil  /  DFIR")
         canvas_obj.restoreState()
@@ -1319,13 +1323,13 @@ def cover_card(title, rows):
     value = ParagraphStyle("CoverValue", fontName=BODY_FONT, fontSize=9,
                            leading=11, textColor=COLOR_DARK)
     heading = ParagraphStyle("CoverCardTitle", fontName=BOLD_FONT, fontSize=10,
-                             leading=13, textColor=COLOR_ACCENT)
+                             leading=13, textColor=white)
     cells = [[_ReportParagraph(esc(title), heading), ""]]
     cells.extend([[_ReportParagraph(esc(key), label), _ReportParagraph(esc(val), value)]
                   for key, val in rows])
     card = Table(cells, colWidths=[35 * mm, 130 * mm], hAlign="LEFT")
     card.setStyle(TableStyle([
-        ("SPAN", (0, 0), (1, 0)), ("BACKGROUND", (0, 0), (-1, 0), COLOR_LIGHT),
+        ("SPAN", (0, 0), (1, 0)), ("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
         ("BOX", (0, 0), (-1, -1), 0.6, COLOR_BORDER),
         ("LINEBELOW", (0, 0), (-1, -1), 0.3, COLOR_BORDER),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -2906,16 +2910,18 @@ def av_detail_table(headers, rows, widths, styles, *, qualifications=(), split_r
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]
     if qualifications:
-        commands[0] = ("BACKGROUND", (0, 0), (-1, 0), COLOR_LIGHT)
-        backgrounds = {"threat": COLOR_DANGER_BG, "suspicious": HexColor("#faf1db"),
-                       "uninspected": HexColor("#eaf3fb"), "informational": COLOR_LIGHT}
+        commands[0] = ("BACKGROUND", (0, 0), (-1, 0), COLOR_DARK)
+        backgrounds = QUALIFICATION_BACKGROUNDS
+        for header in data[0]:
+            header.style = styles["TableLabel"]
         for row, qualification in enumerate(qualifications, 1):
-            commands.append(("BACKGROUND", (0, row), (0, row), backgrounds.get(qualification, COLOR_LIGHT)))
+            commands.append(("BACKGROUND", (0, row), (-1, row), backgrounds.get(qualification, COLOR_LIGHT)))
+            commands.append(("LINEBEFORE", (0, row), (0, row), 3, QUALIFICATION_COLORS.get(qualification, COLOR_GREY)))
     table.setStyle(TableStyle(commands))
     return table
 
 
-def append_file_findings(story, styles, summary, parsed_logs, tr):
+def collect_file_findings(summary, parsed_logs, tr):
     """Project existing scan results into a single, split-capable card per file."""
     signatures = {}
     enrichment = summary.get("enrichment") or {}
@@ -2957,6 +2963,40 @@ def append_file_findings(story, styles, summary, parsed_logs, tr):
             if detected:
                 detail = f"{apparent} → {detected} | {detail}"
         files.setdefault(path, []).append((tool, record.get("severity"), code, detail))
+    return {path: list(dict.fromkeys(records)) for path, records in files.items()}
+
+
+def finding_priority(records):
+    return min((QUALIFICATION_ORDER.get(record[1], 4) for record in records), default=4)
+
+
+def report_metrics(metrics):
+    """High-contrast two-column metrics; labels and values remain textual."""
+    label = ParagraphStyle("MetricLabel", fontName=BOLD_FONT, fontSize=9,
+                           leading=12, textColor=COLOR_GREY)
+    cells = []
+    for name, value, ink in metrics:
+        number = ParagraphStyle("MetricValue", fontName=BOLD_FONT, fontSize=17,
+                                leading=21, textColor=ink)
+        cells.append([_ReportParagraph(esc(name), label), _ReportParagraph(esc(value), number)])
+    if len(cells) % 2:
+        cells.append("")
+    table = Table([cells[i:i+2] for i in range(0, len(cells), 2)],
+                  colWidths=[CONTENT / 2] * 2, hAlign="LEFT")
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), COLOR_LIGHT),
+        ("GRID", (0, 0), (-1, -1), 1.5, white),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+    ]))
+    return table
+
+
+def append_file_findings(story, styles, summary, parsed_logs, tr, *, files=None):
+    files = collect_file_findings(summary, parsed_logs, tr) if files is None else files
+    enrichment = summary.get("enrichment") or {}
     story.append(Paragraph(tr("Détections par fichier", "Findings by file"), styles["SectionTitle"]))
     if not files:
         story.append(Paragraph(tr("Aucune fiche de détection disponible.",
@@ -2973,38 +3013,53 @@ def append_file_findings(story, styles, summary, parsed_logs, tr):
     if correlations is None:
         correlations = correlated_files(recorded_indicators(summary["logs"], enrichment))
     correlated_paths = {row["path"] for row in correlations}
-    # Full-width file paths retain literal separators and avoid narrow-column
-    # wrapping. Repeat the path every four indicators for page navigation.
+    # Each finding row carries its full path; even an oversized split row
+    # retains its first-row identity. No orphan filename-only header rows.
     cell = ParagraphStyle("CompactFinding", fontName=BODY_FONT, fontSize=9,
-                          leading=11, splitLongWords=1)
-    path_style = ParagraphStyle("CompactFindingPath", parent=cell, fontName=BOLD_FONT)
-    rows = [[Paragraph(tr("Qualification / moteur", "Classification / engine"), styles["TableLabel"]),
-             Paragraph(tr("Résultat et contexte", "Result and context"), styles["TableLabel"])]]
-    commands = [("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
+                          leading=12, splitLongWords=1)
+    path_style = ParagraphStyle("CompactFindingPath", parent=cell, fontName=BOLD_FONT,
+                                textColor=white)
+    labels = [
+        tr("Menaces — priorité haute", "Threats — high priority"),
+        tr("Indicateurs suspects", "Suspicious indicators"),
+        tr("Fichiers non inspectés", "Uninspected files"),
+        tr("Indicateurs informatifs", "Informational indicators"),
+        tr("Qualification non documentée", "Undocumented classification"),
+    ]
+    for priority in range(len(labels)):
+        group = [(path, records) for path, records in files.items() if finding_priority(records) == priority]
+        if not group:
+            continue
+        story.append(Paragraph(labels[priority] + f" ({len(group)})", styles["SectionTitle"]))
+        for path, records in sorted(group, key=lambda item: (item[0] not in correlated_paths, item[0])):
+            records = sorted(records, key=lambda item: QUALIFICATION_ORDER.get(item[1], 4))
+            data = [[_ReportParagraph(esc(path or missing), path_style)]]
+            commands = [
+                ("BACKGROUND", (0, 0), (-1, 0), COLOR_DARK),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("TOPPADDING", (0, 0), (-1, -1), 3),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-                ("LEFTPADDING", (0, 0), (-1, -1), 5),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 5)]
-    for path, records in sorted(files.items()):
-        records = list(dict.fromkeys(records))
-        for index, (tool, severity, code, detail) in enumerate(records):
-            if index % 4 == 0:
-                row = len(rows)
-                rows.append([_ReportParagraph(esc(path or missing), path_style), ""])
-                commands.extend([("SPAN", (0, row), (1, row)),
-                                 ("BACKGROUND", (0, row), (-1, row), COLOR_LIGHT)])
-            marker, label = badges.get(severity, ("i", missing))
-            if path in correlated_paths and index == 0:
-                label += tr(" · concordance", " · correlation")
-            engine = engine_name(tool)
-            row = len(rows)
-            rows.append([_ReportParagraph(esc(f"[{marker}] {label} · {engine}"), cell),
-                         _ReportParagraph(esc(code + (" — " + detail if detail else "")), cell)])
-            commands.append(("LINEBELOW", (0, row), (-1, row), 0.3, COLOR_BORDER))
-    table = Table(rows, colWidths=[43 * mm, 122 * mm], repeatRows=1, splitByRow=1, splitInRow=1)
-    table.setStyle(TableStyle(commands))
-    story.append(table)
+            ]
+            for index, (tool, severity, code, detail) in enumerate(records):
+                marker, label = badges.get(severity, ("i", missing))
+                if path in correlated_paths and index == 0:
+                    label += tr(" · concordance", " · correlation")
+                ink = QUALIFICATION_COLORS.get(severity, COLOR_GREY)
+                label_style = ParagraphStyle("FindingQualification", parent=cell,
+                                             fontName=BOLD_FONT, textColor=ink)
+                data.append([[_ReportParagraph(esc(f"[{marker}] {label} · {engine_name(tool)}"), label_style),
+                              _ReportParagraph(esc(code + (" — " + detail if detail else "")), cell)]])
+                row = len(data) - 1
+                commands.extend([("BACKGROUND", (0, row), (-1, row), QUALIFICATION_BACKGROUNDS.get(severity, COLOR_LIGHT)),
+                                 ("LINEBEFORE", (0, row), (0, row), 3, ink),
+                                 ("LINEBELOW", (0, row), (-1, row), 0.3, COLOR_BORDER)])
+            table = Table(data, colWidths=[CONTENT], repeatRows=1, splitByRow=1,
+                          splitInRow=1, hAlign="LEFT")
+            table.setStyle(TableStyle(commands))
+            story.append(table)
+            story.append(Spacer(1, 5))
     if any(severity == "uninspected" and tool == "ClamAV"
            for records in files.values() for tool, severity, _, _ in records):
         story.append(Paragraph(tr("Archives chiffrées non inspectées : voir les lignes ClamAV non inspectées ci-dessus.",
@@ -3024,8 +3079,8 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
     meta = _report_meta("clamav")
     styles = build_styles()
     styles["SectionTitle"].keepWithNext = 1
-    styles["SectionTitle"].spaceBefore = 9
-    styles["SectionTitle"].spaceAfter = 4
+    styles["SectionTitle"].spaceBefore = 15
+    styles["SectionTitle"].spaceAfter = 8
     story = []
     verdict = summary.get("verdict")
     try:
@@ -3098,12 +3153,41 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
                      report_name=report_name, result=(verdict_text, scope, tone),
                      highlights=cover_rows, comment=summary.get("comment", ""))
     toc_position = len(story)
+    parsed_logs = [_parse_clamav_log(str(log)) for log in summary["logs"]]
+    file_findings = collect_file_findings(summary, parsed_logs, tr)
     story.append(Paragraph(tr("Synthèse exécutive", "Executive summary"), styles["SectionTitle"]))
-    story.append(info_table([
-        (tr("Fichiers recensés", "Files inventoried"), str(summary.get("expected")) if summary.get("expected") is not None else "—"),
-        (tr("Fichiers analysés", "Files scanned"), str(summary.get("scanned")) if summary.get("scanned") is not None else "—"),
-        (tr("Menaces recensées", "Threats recorded"), str(summary.get("threats")) if summary.get("threats") is not None else "—"),
-    ]))
+    story.append(status_panel(verdict_text, scope, styles, tone=tone, cover=True))
+    story.append(Spacer(1, 8))
+    def metric(value):
+        return "—" if value is None else str(value)
+    metrics = [
+        (tr("Fichiers recensés", "Files inventoried"), metric(summary.get("expected")), COLOR_ACCENT),
+        (tr("Fichiers analysés par ClamAV", "Files scanned by ClamAV"), metric(summary.get("scanned")), COLOR_ACCENT),
+        (tr("Menaces recensées", "Threats recorded"), metric(summary.get("threats")), COLOR_DANGER if summary.get("threats") else COLOR_DARK),
+        (tr("Fichiers scannés par YARA", "Files scanned by YARA"), metric(((summary.get("enrichment") or {}).get("counts") or {}).get("yara_files")), COLOR_ACCENT),
+        (tr("Indicateurs suspects (occurrences)", "Suspicious indicators (occurrences)"), metric(summary.get("suspicions")), QUALIFICATION_COLORS["suspicious"]),
+        (tr("Couverture globale", "Overall coverage"), coverage, COLOR_SUCCESS if summary.get("coverage") == "complete" else QUALIFICATION_COLORS["suspicious"]),
+    ]
+    story.append(report_metrics(metrics))
+    story.append(Spacer(1, 8))
+    priority_rows = [(path, engine_name(tool), code) for path, records in sorted(file_findings.items())
+                     for tool, severity, code, _ in records if severity == "threat"]
+    if priority_rows:
+        story.append(Paragraph(tr("Découvertes prioritaires", "Priority findings"), styles["SectionTitle"]))
+        story.append(av_detail_table([tr("Fichier", "File"), tr("Moteur", "Engine"), tr("Signature / règle", "Signature / rule")],
+                                     priority_rows, [90, 25, 50], styles,
+                                     qualifications=["threat"] * len(priority_rows)))
+    yara_summary = summary.get("yara") or {}
+    if summary.get("coverage") != "complete":
+        limits = [(tr(fr, en), metric(yara_summary[key])) for key, fr, en in (
+            ("profile_excluded", "YARA — exclusions de profil", "YARA — profile exclusions"),
+            ("size_limit", "YARA — exclusions de taille", "YARA — size exclusions"),
+            ("errors", "YARA — erreurs", "YARA — errors")) if key in yara_summary]
+        limits.append((tr("Diagnostics / limites enregistrés", "Recorded diagnostics / limitations"), str(len(summary.get("issues") or []))))
+        story.append(Spacer(1, 6))
+        story.append(status_panel(tr("Réserves de couverture", "Coverage limitations"), scope, styles, tone="warning"))
+        story.append(info_table(limits))
+    story.append(PageBreak())
     story.append(Paragraph(tr("Méthodologie", "Methodology"), styles["SectionTitle"]))
     story.append(Paragraph(tr("Le rapport distingue le triage USB, l’exécution des moteurs, les détections et la couverture.",
                                "The report records USB triage, engine execution, detections and coverage separately."),
@@ -3144,7 +3228,6 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
     internal = {"autorun", "forensic_signatures", "format", "pdf", "scripts", "entropy", "reputation"}
     states = {"ok": tr("Opérationnel", "Operational"), "unavailable": tr("Indisponible", "Unavailable"),
               "not_configured": tr("Non configuré", "Not configured")}
-    parsed_logs = [_parse_clamav_log(str(log)) for log in summary["logs"]]
     unknown = tr("Non documenté", "Not documented")
     def engine_state(assessment):
         return (tr(*EXECUTION_LABELS[assessment["execution"]]) if assessment.get("execution") in EXECUTION_LABELS else unknown,
@@ -3243,7 +3326,8 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
                         if clamav else summary["status"], show_engine=False, assessment=clamav or None, show_findings=False)
     else:
         story.append(Paragraph(tr("Aucun journal ClamAV exploitable.", "No usable ClamAV log."), styles["StatusDesc"]))
-    append_file_findings(story, styles, summary, parsed_logs, tr)
+    story.append(PageBreak())
+    append_file_findings(story, styles, summary, parsed_logs, tr, files=file_findings)
     enrichment = summary.get("enrichment")
     if enrichment:
         story.append(Spacer(1, 12))
@@ -3256,6 +3340,7 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
                                                   COVERAGE_LABELS["not_evaluated"]))
         yara = summary.get("yara", {})
         if yara:
+            story.append(Paragraph(tr("Analyse YARA", "YARA analysis"), styles["SectionTitle"]))
             story.append(info_table([
                 (tr("Exécution YARA", "YARA execution"), tr(*EXECUTION_LABELS[yara["execution"]])),
                 (tr("Couverture YARA", "YARA coverage"), tr(*COVERAGE_LABELS[yara["coverage"]])),
@@ -3267,6 +3352,7 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
                     ("matches", "Correspondances", "Matches"), ("duration_seconds", "Durée YARA (s)", "YARA duration (s)"))],
             ]))
         counts = enrichment.get("counts") or {}
+        story.append(Paragraph(tr("Inventaire des contrôles complémentaires", "Additional checks inventory"), styles["SectionTitle"]))
         story.append(info_table([
             (tr("Profil du scan", "Scan profile"), profile_label.get(summary.get("profile"), "—")),
             (tr("Couverture", "Coverage"), coverage_label),
@@ -3337,6 +3423,8 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
                                      [(tr(*summary.get("issue_labels", {}).get(index, (issue, issue))),)
                                       for index, issue in enumerate(summary["issues"])], [165], styles))
     story.append(Paragraph(tr("Conclusion et statut final", "Conclusion and final status"), styles["SectionTitle"]))
+    story.append(status_panel(verdict_text, scope, styles, tone=tone, cover=True))
+    story.append(Spacer(1, 8))
     story.append(info_table([
         (tr("Verdict", "Verdict"), verdict_text),
         (tr("Couverture globale", "Overall coverage"), tr(*COVERAGE_LABELS.get(

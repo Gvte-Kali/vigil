@@ -19,6 +19,11 @@ class PDFLayoutTest(unittest.TestCase):
         cls.pdf = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.pdf)
 
+    def test_finding_priority_keeps_mixed_files_together(self):
+        records = [("yara", "uninspected", "limit", ""), ("ClamAV", "threat", "Demo", "")]
+        self.assertEqual(self.pdf.finding_priority(records), 0)
+        self.assertEqual(self.pdf.finding_priority([records[0]]), 2)
+
     def test_tree_preserves_hierarchy_and_direct_counts(self):
         rows = self.pdf.directory_tree_rows([
             {"dir": "alpha/beta", "count": 2},
@@ -134,6 +139,9 @@ class PDFLayoutTest(unittest.TestCase):
                     self.assertIn("ClamAV, YARA", " ".join(all_text.split()))
                     grouped = all_text[all_text.index(findings_title):all_text.index(annex_title)]
                     self.assertLess(grouped.index("Demo.Signature"), grouped.index("Demo_Audit_000"))
+                    priority = "Découvertes prioritaires" if lang == "fr" else "Priority findings"
+                    self.assertIn(priority, titles)
+                    self.assertLess(titles.index(priority), titles.index(clamav_title))
                     multi = PdfReader(root / lang / "multi.pdf")
                     evidence = " ".join(page.extract_text() for page in multi.pages)
                     self.assertIn(f"{7:064x}", evidence)
