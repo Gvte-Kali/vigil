@@ -118,3 +118,15 @@ class TerminalPanelsTest(unittest.TestCase):
             activity.outcome(status)
             activity.__exit__(None, None, None)
             self.assertEqual(activity.message.called, status != "Completed")
+
+    def test_transfer_context_stays_visible(self):
+        from vigil.terminal_panels import transfer_dashboard
+        dashboard = transfer_dashboard("VIGIL / COPY", "Copy", 100, str, lambda: 10,
+                                      context=lambda: [("Source", "/dev/sdb"), ("Destination", "/dev/sdc"), ("Phase", "1/3")])
+        output = io.StringIO()
+        Console(file=output, width=80).print(dashboard((50,), 5, "...", 50, ""))
+        rendered = output.getvalue()
+        self.assertIn("/dev/sdb", rendered)
+        self.assertIn("/dev/sdc", rendered)
+        self.assertIn("1/3", rendered)
+        self.assertIn("50.0%", rendered)

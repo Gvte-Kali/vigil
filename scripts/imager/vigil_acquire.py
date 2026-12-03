@@ -128,10 +128,10 @@ def block_device(row, sequence, *, source):
                     raise ValueError(f"Restauration du mode bloc impossible : {row['name']}")
 
 
-def checksum(stream, size, *, output=None, label):
+def checksum(stream, size, *, output=None, label, context=None):
     digest = hashlib.sha256()
     remaining = size
-    with Progress(label, size) as progress:
+    with Progress(label, size, context=context) as progress:
         while remaining:
             payload = stream.read(min(remaining, CHUNK_SIZE))
             if not payload:
@@ -149,18 +149,37 @@ def checksum(stream, size, *, output=None, label):
     return digest.hexdigest()
 
 
-def transfer(source, target, size, timings=None):
+def transfer(source, target, size, timings=None, *, clone_context=None):
     timings = {} if timings is None else timings
+    def context(phase):
+        if clone_context is None:
+            return None
+        def rows():
+            source_name, target_name, started = clone_context
+            return [
+                ("Source", source_name),
+                ("Destination", target_name),
+                (tr("Phase", "Phase"), phase),
+                (tr("Durée totale", "Total elapsed"), duration(time.monotonic() - started)),
+                *[(tr(fr, en), tr("Terminée", "Completed") + " · " + duration(timings[key]))
+                  for key, fr, en in (("copy", "Copie", "Copy"), ("sync", "Synchronisation", "Sync"))
+                  if key in timings],
+            ]
+        return rows
+
     start = time.monotonic()
-    reference = checksum(source, size, output=target, label=tr("Copie", "Copy"))
+    reference = checksum(source, size, output=target, label=tr("Copie", "Copy"),
+                         context=context(tr("1/3 · Copie bit à bit", "1/3 · Bit-for-bit copy")))
     timings["copy"] = time.monotonic() - start
     start = time.monotonic()
-    with indeterminate(tr("Synchronisation des écritures sur la destination", "Synchronizing writes to destination"), notice=sync_notice()):
+    with indeterminate(tr("Synchronisation des écritures sur la destination", "Synchronizing writes to destination"), notice=sync_notice(),
+                       context=context(tr("2/3 · Synchronisation", "2/3 · Sync"))):
         target.flush()
         os.fsync(target.fileno())
     timings["sync"] = time.monotonic() - start
     if hasattr(os, "posix_fadvise"):
-        with indeterminate("Préparation de la relecture (cache de la destination)"):
+        with indeterminate(tr("Préparation de la relecture (cache de la destination)", "Preparing destination readback (cache)"),
+                           context=context(tr("3/3 · Préparation de la vérification", "3/3 · Preparing verification"))):
             try:
                 os.posix_fadvise(target.fileno(), 0, size, os.POSIX_FADV_DONTNEED)
             except OSError:
@@ -169,7 +188,8 @@ def transfer(source, target, size, timings=None):
     if not graphical_acquisition():
         print(tr("\nRelecture de la destination et calcul du SHA-256", "\nReading back the destination and calculating SHA-256"), flush=True)
     start = time.monotonic()
-    actual = checksum(target, size, label=tr("Vérification SHA-256", "SHA-256 verification"))
+    actual = checksum(target, size, label=tr("Vérification SHA-256", "SHA-256 verification"),
+                      context=context(tr("3/3 · Relecture SHA-256", "3/3 · SHA-256 readback")))
     timings["verify"] = time.monotonic() - start
     if actual != reference:
         raise ValueError(f"Écart SHA-256 : source {reference}, relecture {actual}")
@@ -410,7 +430,8 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
         with block_device(source, sequence, source=True) as origin:
             with writable_target(target, target_sequence):
                 with block_device(target, target_sequence, source=False) as output:
-                    digest = transfer(origin, output, size, timings)
+                    digest = transfer(origin, output, size, timings,
+                                      clone_context=(source["name"], target["name"], started))
         acquisition_summary(tr("Clonage bloc", "Block clone"), source["name"], target["name"], size, digest, timings, started)
         return
 

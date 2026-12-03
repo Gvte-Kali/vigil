@@ -193,11 +193,12 @@ def scan_dashboard(state, elapsed, dots, percent, detail, *, total, offset, expe
         events,
     )
 
-def transfer_dashboard(title, label, total, human_size, rate):
+def transfer_dashboard(title, label, total, human_size, rate, *, context=None):
     """Keep the animated status separate from stable transfer metrics."""
     def render(state, elapsed, dots, percent, detail):
         from rich.console import Group
         from rich.progress_bar import ProgressBar
+        from rich.text import Text
         done, = state
         speed = rate()
         unknown = ui("Unknown")
@@ -211,7 +212,8 @@ def transfer_dashboard(title, label, total, human_size, rate):
             ("ETA", eta),
             *workflow_elapsed(detail),
         ])
-        parts = [rows]
+        parts = [key_values(context()), Text("")] if context else []
+        parts.append(rows)
         if percent is not None:
             parts.append(ProgressBar(total=100, completed=percent, complete_style="cyan", finished_style="green"))
         return operation_frame(workflow_title(title), Group(*parts))

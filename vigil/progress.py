@@ -242,7 +242,8 @@ def progress_bar(processed, total):
 
 
 class TransferProgress:
-    def __init__(self, label, total, human_size, *, stream=None, dashboard=None, quiet_success=False):
+    def __init__(self, label, total, human_size, *, stream=None, dashboard=None, quiet_success=False, context=None):
+        self.context = context
         self.human_size = human_size
         self.label = label
         self.total = total
@@ -280,7 +281,8 @@ class TransferProgress:
                 try:
                     from vigil.terminal_panels import transfer_dashboard
                     dashboard = transfer_dashboard("VIGIL / " + self.label.upper(), self.label,
-                                                  self.total, self.human_size, self.samples.rate)
+                                                  self.total, self.human_size, self.samples.rate,
+                                                  context=self.context)
                 except ImportError:
                     pass
             self.activity = LiveActivity(self.label, stream=self.stream, tty=self.tty,

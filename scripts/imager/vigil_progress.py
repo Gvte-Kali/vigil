@@ -64,12 +64,12 @@ def human_size(value):
 
 
 class Progress(TransferProgress):
-    def __init__(self, label, total):
-        super().__init__(label, total, human_size, quiet_success=graphical_acquisition())
+    def __init__(self, label, total, *, context=None):
+        super().__init__(label, total, human_size, quiet_success=graphical_acquisition(), context=context)
 
 
 @contextmanager
-def indeterminate(label, *, clock=time.monotonic, notice=None):
+def indeterminate(label, *, clock=time.monotonic, notice=None, context=None):
     heading = f"{label}…"
     graphical = graphical_acquisition()
     dashboard = None
@@ -80,6 +80,8 @@ def indeterminate(label, *, clock=time.monotonic, notice=None):
         def dashboard(state, elapsed, dots, percent, detail):
             rows = key_values([(tr("Statut", "Status"), label + dots),
                                ("Elapsed", duration(elapsed))])
+            if context:
+                rows = Group(key_values(context()), Text(""), rows)
             if notice:
                 rows = Group(rows, information_panel(tr("Informations complémentaires", "Additional information"), Text(notice)))
             return operation_frame("VIGIL / " + label.upper(), rows)
