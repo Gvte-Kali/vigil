@@ -132,10 +132,13 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                     # Critical warnings remain permanent; routine diagnostics share a bounded panel.
                     critical = bool(re.search(r"❌|⚠|🚨|\b(?:error|failed|refused|warning|erreur|échec|refusé|found)\b", message, re.I))
                     detection = message.endswith(" FOUND") and ": " in message
-                    if detection and live is not None:
+                    if detection:
                         finding_count += 1
                         findings.append(message)
-                        live.update(composed(), refresh=True)
+                        if live is not None:
+                            live.update(composed(), refresh=True)
+                        else:
+                            console.print(Text(message, style="bright_red"))
                     elif critical or live is None:
                         console.print(Text(message, style="yellow" if critical else None))
                     else:

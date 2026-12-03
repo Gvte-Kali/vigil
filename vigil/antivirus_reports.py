@@ -441,7 +441,7 @@ def main():
         ("Report" if en else "Rapport", str(target)),
     ])
     correlations = summary.get("correlations", [])
-    rows.append(("Correlated files" if en else "Fichiers avec concordances", len(correlations)))
+    rows.append(("Cross-engine correlated files" if en else "Fichiers avec concordances inter-moteurs", len(correlations)))
     result_panel("VIGIL / RESULT", rows)
     if correlations:
         result_panel("VIGIL / CORRELATION", [(row["path"], ", ".join(row["engines"]))

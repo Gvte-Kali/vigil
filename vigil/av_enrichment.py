@@ -332,7 +332,9 @@ def isolated_parser(kind: str, target: Path, timeout: int) -> dict[str, Any]:
     result = subprocess.run(worker, capture_output=True, timeout=timeout + 2,
                             check=False, preexec_fn=limits)
     if result.returncode:
-        raise RuntimeError(result.stderr[:250].decode("utf-8", "replace") or f"exit {result.returncode}")
+        diagnostic = result.stderr.decode("utf-8", "replace").strip().splitlines()
+        # The exception is normally on the last line, not at the start of the traceback.
+        raise RuntimeError(f"exit {result.returncode}: " + (diagnostic[-1][-500:] if diagnostic else "no diagnostic"))
     if len(result.stdout) > MAX_RESULT_BYTES:
         raise RuntimeError("parser output exceeds limit")
     value = json.loads(result.stdout)

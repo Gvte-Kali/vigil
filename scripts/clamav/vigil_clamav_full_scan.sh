@@ -309,7 +309,7 @@ if [ "$GEN_PDF" = 1 ]; then
         workflow_run python3 "$report_tool" publish "$VIGIL_ANTIVIRUS_REPORT_RUN" "$report_name" "$report_started" \
             "$ACTIVE_USER" "${VIGIL_LEGACY_PROJECT:-}" "$_scan_rc" "$workflow_status" || report_status=$?
         if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
-            jq -cn --arg title "$(vigil_text 'VIGIL / RÉSULTAT FINAL' 'VIGIL / FINAL RESULT')" --arg scan "$_scan_rc" --arg workflow "$workflow_status" --arg report "$report_status" '{type:"result",title:$title,rows:[["ClamAV", $scan],["Workflow exit code",$workflow],["PDF exit code",$report]]}' | python3 "$VIGIL_RENDER_CLIENT" || true
+            jq -cn --arg title "$(vigil_text 'VIGIL / RÉSULTAT FINAL' 'VIGIL / FINAL RESULT')" --arg scan "$_scan_rc" --arg workflow "$workflow_status" --arg report "$report_status" '{type:"result",title:$title,rows:[["ClamAV script exit code", $scan],["Workflow exit code",$workflow],["Report coverage code",$report]]}' | python3 "$VIGIL_RENDER_CLIENT" || true
         fi
         workflow_render_close
         if [ "$workflow_status" -eq 0 ]; then exit "$report_status"; fi
