@@ -334,7 +334,7 @@ if [ "${VIGIL_TRIAGE_REQUIRE_NEW:-0}" = 1 ]; then
     while IFS='|' read -r busdev port vid pid mfr prod ser; do
         if [ -n "${eligible_ports[$port]:-}" ]; then
             detail="$port · $mfr $prod · ${ser:-—} · ${supported_paths[$port]}"
-            TRIAGE_DEVICE_DETAILS+="$detail"
+            TRIAGE_DEVICE_DETAILS+="$detail"$'\n'
             continue
         fi
         reason=$(vigil_text 'Accès compatible non confirmé' 'No verified supported access')
@@ -351,7 +351,7 @@ if [ "${VIGIL_TRIAGE_REQUIRE_NEW:-0}" = 1 ]; then
             unsupported_count=$((unsupported_count + 1))
         fi
         detail="$port · $mfr $prod · ${ser:-—} · $reason"
-        TRIAGE_DEVICE_DETAILS+="$detail"
+        TRIAGE_DEVICE_DETAILS+="$detail"$'\n'
         record_triage_choice "$port" "$state" ""
         log_action "usb_selection" "" "$port" "excluded" "$reason"
     done < "$TRIAGE_DIR/usb_new.txt"
@@ -535,13 +535,17 @@ fi
     IFS='|' read -r kind name _ <<< "${USB_DEVICES[$SELECTED_INDEX]}"
     mount_events=()
     mount_capture=0
-    # Keep interactive sudo and the full SHA-256 dashboard on the real terminal.
-    # Compact capture is used only with cached privileges and deferred integrity.
-    if vigil_triage_live && [ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ] && { [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null; }; then
+    # Capture both deferred and full-integrity modes when sudo is already authenticated.
+    # Never capture an interactive password prompt.
+    if vigil_triage_live && { [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null; }; then
         mount_capture=1
     fi
     vigil_triage_render 6/7 "$(vigil_text 'Montage en lecture seule' 'Read-only mounting')" mount_stage_panel
     mount_one() (
+        # Avoid interactive pauses inside the captured worker.
+        if [ "$mount_capture" -eq 1 ]; then
+            final_pause() { :; }
+        fi
 
         IFS='|' read -r SELECTED_KIND SELECTED_DEVICE SELECTED_SIZE SELECTED_MODEL SELECTED_FSTYPE SELECTED_LABEL SELECTED_PARTTYPE SELECTED_PKNAME <<< "${USB_DEVICES[$SELECTED_INDEX]}"
 
@@ -656,23 +660,28 @@ fi
         exit 0
     )
     if [ "$mount_capture" -eq 1 ]; then
-        # The parent owns the panel coordinates; child output cannot change them.
-        # Save raw diagnostics in the protected run directory before rendering.
+        # A foreground pipeline with lastpipe keeps frame ownership in this shell.
+        # The worker's exact exit code is retained independently of the renderer.
         mount_log="$TRIAGE_DIR/mount-$SELECTED_INDEX.log"
-        result=0
-        mount_one > "$mount_log" 2>&1 || result=$?
-        while IFS= read -r entry || [ -n "$entry" ]; do
-            [ -z "$entry" ] || mount_events+=("$entry")
-        done < "$mount_log"
-        # Preserve all diagnostics on failure; do not silently hide a warning.
-        if [ "$result" -ne 0 ]; then
-            vigil_triage_erase
-            cat -- "$mount_log"
-            vigil_triage_release
-        else
-            # Retain diagnostic text in the final panel, not as scrolling output.
-            for entry in "${mount_events[@]}"; do mount_diagnostics+=("$entry"); done
+        : > "$mount_log" || fail "$(vigil_text 'Impossible de créer le journal de montage.' 'Cannot create mount log.')"
+        lastpipe_was_set=0
+        shopt -q lastpipe && lastpipe_was_set=1
+        monitor_was_set=0
+        [[ $- == *m* ]] && monitor_was_set=1
+        set +m
+        shopt -s lastpipe
+        mount_one 2>&1 | vigil_triage_mount_stream "$mount_log"
+        mount_pipeline_status=("${PIPESTATUS[@]}")
+        [ "$lastpipe_was_set" -eq 1 ] || shopt -u lastpipe
+        [ "$monitor_was_set" -eq 0 ] || set -m
+        result=${mount_pipeline_status[0]}
+        if [ "${mount_pipeline_status[1]}" -ne 0 ]; then
+            [ "$result" -ne 0 ] || result=3
         fi
+        # Keep every diagnostic in the final summary (not only the live tail).
+        while IFS= read -r entry || [ -n "$entry" ]; do
+            [ -z "$entry" ] || mount_diagnostics+=("$entry")
+        done < "$mount_log"
     else
         vigil_triage_release
         mount_one

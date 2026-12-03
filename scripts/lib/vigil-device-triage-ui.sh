@@ -77,6 +77,22 @@ vigil_triage_prompt_consumed() {
         TRIAGE_UI_LINES=$((TRIAGE_UI_LINES + 1))
     fi
 }
+# A single owner consumes child diagnostics and refreshes the current frame.
+# Callers must acquire interactive privileges before entering this noninteractive region.
+# The caller drains and waits for its producer before proceeding to the next device.
+vigil_triage_mount_stream() {
+    local logfile=$1 line
+    shift
+    while IFS= read -r line || [ -n "$line" ]; do
+        printf '%s\n' "$line" >> "$logfile"
+        # Keep the latest activity on screen; the complete log remains available.
+        mount_events+=("$line")
+        if [ "${#mount_events[@]}" -gt 6 ]; then
+            mount_events=("${mount_events[@]:1}")
+        fi
+        vigil_triage_render 6/7 "$(vigil_text 'Montage en lecture seule' 'Read-only mounting')" mount_stage_panel
+    done
+}
 vigil_triage_wait_panel() {
     local elapsed=$1 total=$2 fill='' i
     for ((i=0; i<elapsed; i++)); do fill+="━"; done

@@ -103,7 +103,8 @@ def main():
         if step in {"1/7", "2/7"} and ("appuyez sur Entrée" in line.plain or "press Enter" in line.plain):
             continue
         if destination is info:
-            destination.append(Text(line.plain, style="grey70"))
+            warning = bool(re.search(r"❌|⚠|\b(?:échec|refusé|failed|refused|error|erreur)\b", line.plain, re.IGNORECASE))
+            destination.append(Text(line.plain, style="bold bright_yellow" if step == "7/7" and warning else "grey70"))
         elif destination is actions:
             destination.append(Text(line.plain, style="bright_white"))
         else:
@@ -112,7 +113,7 @@ def main():
     console.print(panel(("VIGIL / TRIAGE USB" if french else "VIGIL / USB TRIAGE") + " · " + step,
                         Group(*parts)))
     if info:
-        console.print(Panel(Group(*info), title=Text("Informations de triage" if french else "Triage information", style="grey70"),
+        console.print(Panel(Group(*info), title=Text(("Informations de montage" if french else "Mount information") if step == "7/7" else ("Informations de triage" if french else "Triage information"), style="grey70"),
                             title_align="left", border_style="grey50", box=ROUNDED, padding=(0, 1)))
     for action in actions:
         console.print(action)

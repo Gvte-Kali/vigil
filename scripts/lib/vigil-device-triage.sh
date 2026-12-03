@@ -157,9 +157,8 @@ run_usb_triage() {
     new_count=$(grep -cve '^[[:space:]]*$' "$new_file" 2>/dev/null)
     new_count=${new_count:-0}
     vigil_triage_render 4/7 "$(vigil_text 'Contrôles de sécurité' 'Security checks')" vigil_triage_security_panel "$after_count" "$new_count"
-    # Subsequent HID/denylist warnings are permanent, never overwritten.
-    # Remove the transient waiting frame before emitting any security events.
-    vigil_triage_erase
+    # Security notices must remain visible; release only when a notice is emitted.
+    # The ordinary no-alert path retains the stage-4 frame until selection.
     HID_NEW_COUNT=$new_count
     HID_ALERT_COUNT=0
     HID_PROTECTED_COUNT=0
@@ -201,9 +200,11 @@ run_usb_triage() {
                 echo "$ifname" | triage_tee "/sys/bus/usb/drivers/usbhid/unbind" >/dev/null 2>&1 || true
             done < <(usb_hid_keyboard_ifaces "$devdir")
             if echo 0 | triage_tee "$devdir/authorized" >/dev/null 2>&1; then
+                vigil_triage_release
                 vigil_menu_badge '1;93' '!' "$(vigil_text 'Périphérique bloqué · liste d’exclusion' 'Denylisted device blocked') · ${mfr:-?} ${prod:-?} · $vid:$pid"
             else
                 unblockable=$((unblockable + 1))
+                vigil_triage_release
                 vigil_menu_badge '1;91' '!' "$(vigil_text 'Échec du blocage · débranchez le périphérique' 'Blocking failed · disconnect the device') · ${mfr:-?} ${prod:-?} · $vid:$pid"
             fi
             log_action "usb_triage_hid" "" "$devdir" "alert" "Périphérique blacklisté : ${mfr:-?} ${prod:-?} ($vid:$pid) — blocage appliqué"
@@ -216,12 +217,15 @@ run_usb_triage() {
             if usb_is_listed "$devdir" "$USB_WHITELIST_FILE"; then
                 protected=$((protected + 1))
                 echo "$busdev" >> "$prot_file"
+                vigil_triage_release
                 vigil_menu_badge '1;92' '!' "$(vigil_text 'Clavier autorisé · frappes actives' 'Allowlisted keyboard · keystrokes enabled') · ${mfr:-?} ${prod:-?} · $vid:$pid"
                 log_action "usb_triage_hid" "" "$devdir" "warning" "Clavier HID whitelisté (non bloqué) : ${mfr:-?} ${prod:-?} ($vid:$pid)"
                 continue
             fi
+            vigil_triage_release
             vigil_menu_heading "$(vigil_text 'Périphérique suspect' 'Suspicious device')"
             vigil_menu_emphasis "${mfr:-?} ${prod:-?} · $vid:$pid"
+            vigil_triage_release
             vigil_menu_badge '1;93' HID "$(vigil_text 'Interface clavier détectée. Vigil tente de bloquer les frappes.' 'Keyboard interface detected. Vigil is attempting to block keystrokes.')"
             vigil_menu_end
             HID_ALERT_COUNT=$((HID_ALERT_COUNT + 1))
@@ -242,10 +246,12 @@ run_usb_triage() {
             done < <(usb_hid_keyboard_ifaces "$devdir")
             if [ "$one_blocked" -gt 0 ] && [ "$interface_failures" -eq 0 ]; then
                 blocked=$((blocked + 1))
+                vigil_triage_release
                 vigil_menu_badge '1;93' '!' "$(vigil_text 'Frappes bloquées · montage exclu' 'Keystrokes blocked · mounting excluded') · ${mfr:-?} ${prod:-?} · $vid:$pid"
                 log_action "usb_triage_hid" "" "$devdir" "alert" "Clavier HID détecté et bloqué : ${mfr:-?} ${prod:-?} ($vid:$pid, série $ser)"
             else
                 unblockable=$((unblockable + 1))
+                vigil_triage_release
                 vigil_menu_badge '1;91' '!' "$(vigil_text 'Échec du blocage · débranchez le clavier' 'Blocking failed · disconnect the keyboard') · ${mfr:-?} ${prod:-?} · $vid:$pid"
                 log_action "usb_triage_hid" "" "$devdir" "alert" "Clavier HID détecté, ÉCHEC du blocage : ${mfr:-?} ${prod:-?} ($vid:$pid)"
             fi
@@ -258,6 +264,7 @@ run_usb_triage() {
     TRIAGE_BLOCKED=$blocked
     TRIAGE_UNBLOCKABLE=$unblockable
     if ! vigil_triage_live || [ "$unblockable" -gt 0 ] || [ "$HID_ALERT_COUNT" -gt 0 ] || [ "$BL_COUNT" -gt 0 ] || [ "$protected" -gt 0 ]; then
+    vigil_triage_release
     vigil_menu_heading "$(vigil_text 'Résumé du triage USB' 'USB triage summary')"
     vigil_menu_field "$(vigil_text 'Détectés après branchement' 'Detected after connection')" "$after_count"
     vigil_menu_field "$(vigil_text 'Nouveaux périphériques' 'New devices')" "$new_count"
@@ -282,6 +289,7 @@ run_usb_triage() {
     vigil_menu_end
     fi
     if declare -F report_usb_triage >/dev/null; then
+        vigil_triage_release
         report_usb_triage "$new_file" "$hid_file" "$prot_file" "$baseline_count" \
             "$after_count" "$new_count" "$protected" "$blocked" "$unblockable"
     fi
