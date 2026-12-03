@@ -115,6 +115,12 @@ list_mounts_under_stockage() {
 
 final_pause() {
     echo ""
+    if [ "${VIGIL_FULL_SCAN:-0}" != 1 ] && [ "${VIGIL_QT_STORAGE:-0}" != 1 ]; then
+        vigil_operation_result "$(vigil_text 'VIGIL / DÉMONTAGE' 'VIGIL / UNMOUNT')" \
+            "$(vigil_text Zone Zone)" "$STOCKAGE_DIR" \
+            "$(vigil_text Erreurs Errors)" "$ERRORS" \
+            "$(vigil_text Résultat Result)" "$([ "$ERRORS" -eq 0 ] && vigil_text 'Terminé sans erreur' 'Completed without errors' || vigil_text 'Incomplet ou refusé' 'Incomplete or refused')"
+    fi
     if [ "$ERRORS" -gt 0 ]; then
         [ "${VIGIL_QT_STORAGE:-}" = "1" ] && exit 1
         echo -e "$(vigil_text "${RED}\u274c Script termine avec $ERRORS erreur(s).${NC}" "${RED}❌ Script finished with $ERRORS error(s).${NC}")"
@@ -127,7 +133,7 @@ final_pause() {
 }
 
 # --- Nettoyer l'ecran ---
-clear
+if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ]; then clear; fi
 print_banner
 if [ "$ACTIVE_PROJECT" = "(no-project)" ]; then
     echo -e "${BLUE}$(vigil_text "Projet :" "Project:") $(vigil_text "(aucun)" "(none)")${NC}"

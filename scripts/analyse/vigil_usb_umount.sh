@@ -151,6 +151,12 @@ list_mounts_under_investigation() {
 # --- Pause finale : ne jamais fermer sans que l'utilisateur ait vu ---
 final_pause() {
     echo ""
+    if [ "${VIGIL_FULL_SCAN:-0}" != 1 ] && [ "${VIGIL_QT_STORAGE:-0}" != 1 ]; then
+        vigil_operation_result "$(vigil_text 'VIGIL / DÉMONTAGE' 'VIGIL / UNMOUNT')" \
+            "$(vigil_text Zone Zone)" "/investigation" \
+            "$(vigil_text Erreurs Errors)" "$ERRORS" \
+            "$(vigil_text Résultat Result)" "$([ "$ERRORS" -eq 0 ] && vigil_text 'Terminé sans erreur' 'Completed without errors' || vigil_text 'Incomplet ou refusé' 'Incomplete or refused')"
+    fi
     if [ "$ERRORS" -gt 0 ]; then
         echo -e "$(vigil_text "${RED}❌ Script terminé avec $ERRORS erreur(s).${NC}" "${RED}❌ Script finished with $ERRORS error(s).${NC}")"
         echo -e "${YELLOW}$(vigil_text "Appuyez sur Entrée pour fermer ce terminal..." "Press Enter to close this terminal...")${NC}"

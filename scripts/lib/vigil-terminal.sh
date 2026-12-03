@@ -259,3 +259,21 @@ vigil_device_choice() {
     vigil_menu_row '1;96' "[$1] " "$2" '1;97'
     vigil_menu_row 39 '' ''
 }
+
+# Static common result panel. No terminal ownership, no input consumption.
+vigil_operation_result() {
+    local title=$1 root python
+    shift
+    if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] &&
+       [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ] && [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ]; then
+        root="${VIGIL_BASE:-/opt/vigil}"
+        python="$root/.venv/bin/python"
+        [ -x "$python" ] || python=python3
+        if "$python" -c 'import sys; sys.path.insert(0, sys.argv[1]); from vigil.terminal_panels import result_panel; result_panel(sys.argv[2], list(zip(sys.argv[3::2], sys.argv[4::2])))' "$root" "$title" "$@"; then
+            return 0
+        fi
+    fi
+    vigil_menu_heading "$title"
+    while [ "$#" -ge 2 ]; do vigil_menu_field "$1" "$2"; shift 2; done
+    vigil_menu_end
+}

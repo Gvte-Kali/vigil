@@ -7,7 +7,7 @@ import sqlite3
 import stat
 import tempfile
 import unicodedata
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -338,13 +338,13 @@ def read_legacy_project(path):
     return parsed.get("name", path.name), raw
 
 
-def fingerprint(path, *, mount=None, copy_to=None):
+def fingerprint(path, *, mount=None, copy_to=None, progress_factory=None):
     flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
     if mount is None:
-        return fingerprint_descriptor(os.open(path, flags), lambda: path.stat(follow_symlinks=False), copy_to)
+        return fingerprint_descriptor(os.open(path, flags), lambda: path.stat(follow_symlinks=False), copy_to, progress_factory)
     with open_evidence_path(path, *mount) as source:
         descriptor = os.open(f"/proc/self/fd/{source}", os.O_RDONLY | os.O_CLOEXEC)
-        return fingerprint_descriptor(descriptor, lambda: mounted_file_stat(path, mount), copy_to)
+        return fingerprint_descriptor(descriptor, lambda: mounted_file_stat(path, mount), copy_to, progress_factory)
 
 
 def mounted_file_stat(path, mount):
@@ -352,7 +352,7 @@ def mounted_file_stat(path, mount):
         return os.fstat(descriptor)
 
 
-def fingerprint_descriptor(descriptor, current_stat, copy_to):
+def fingerprint_descriptor(descriptor, current_stat, copy_to, progress_factory=None):
     with os.fdopen(descriptor, "rb") as stream:
         before = os.fstat(stream.fileno())
         if not stat.S_ISREG(before.st_mode):
@@ -361,10 +361,15 @@ def fingerprint_descriptor(descriptor, current_stat, copy_to):
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         else:
             sha = hashlib.sha256()
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                copy_to.write(chunk)
-                sha.update(chunk)
-            digest = sha.hexdigest()
+            copied = 0
+            with (progress_factory(before.st_size) if progress_factory else nullcontext()) as progress:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    copy_to.write(chunk)
+                    sha.update(chunk)
+                    copied += len(chunk)
+                    if progress is not None:
+                        progress.update(copied)
+                digest = sha.hexdigest()
         after = os.fstat(stream.fileno())
         if not (file_identity(before) == file_identity(after) == file_identity(current_stat())):
             raise ValueError("evidence changed during hashing")
@@ -506,7 +511,7 @@ def find_evidence_copy(state, case_id, original, digest=None):
     return None
 
 
-def register_file(state, case_id, path, operator, *, mount=None):
+def register_file(state, case_id, path, operator, *, mount=None, progress_factory=None):
     path = path.absolute()
     if state.exists() and state.samefile(path):
         raise ValueError("database and evidence must be separate files")
@@ -528,7 +533,7 @@ def register_file(state, case_id, path, operator, *, mount=None):
         with tempfile.TemporaryDirectory(dir=custody) as staging:
             with tempfile.NamedTemporaryFile(dir=staging, delete=False) as stream:
                 staged = Path(stream.name)
-                size, digest = fingerprint(path, mount=mount, copy_to=stream)
+                size, digest = fingerprint(path, mount=mount, copy_to=stream, progress_factory=progress_factory)
                 stream.flush()
                 os.fchmod(stream.fileno(), 0o400)
                 if stat.S_IMODE(os.fstat(stream.fileno()).st_mode) != 0o400:

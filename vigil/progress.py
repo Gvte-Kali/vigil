@@ -240,12 +240,13 @@ def progress_bar(processed, total):
 
 
 class TransferProgress:
-    def __init__(self, label, total, human_size):
+    def __init__(self, label, total, human_size, *, stream=None, dashboard=None):
         self.human_size = human_size
         self.label = label
         self.total = total
         self.start = self.last = time.monotonic()
-        self.stream = sys.stdout
+        self.stream = sys.stdout if stream is None else stream
+        self.dashboard = dashboard
         self.tty = interactive(self.stream)
         self.drawn = False
         self.embedded = embedded_progress()
@@ -271,7 +272,7 @@ class TransferProgress:
                                  f" | elapsed {duration(elapsed)} | rate {speed} | ETA {eta}")
 
             self.activity = LiveActivity(self.label, stream=self.stream, tty=self.tty,
-                                         embedded=self.embedded, formatter=format_frame)
+                                         embedded=self.embedded, formatter=format_frame, dashboard=self.dashboard)
             self.activity.set_state(0)
             self.activity.__enter__()
         return self

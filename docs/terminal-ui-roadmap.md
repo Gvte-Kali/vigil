@@ -16,7 +16,9 @@ Device policy, custody logs, exit codes and raw output remain independent of pre
 - [ ] Validate real Konsole workflow, prompt boundaries and full-integrity mode; migrate other modules.
 - [ ] Migrate investigation and storage mount/unmount and all selectors.
 - [ ] Migrate ClamAV, enrichment, signature maintenance and offline import.
-- [ ] Migrate acquisition, clone, SHA-256 and census/MIME.
+- [x] Shared Rich panels for acquisition and clone (physical validation pending).
+- [x] Interactive CLI evidence copy progress and common standalone unmount result panels.
+- [ ] Complete mount/unmount live phases, SHA-256 and census/MIME.
 - [ ] Persistent workflow context across modules; preserve observed counters and outcomes.
 - [ ] Verify GUI/TUI/CLI, narrow terminals, resize, NO_COLOR, FR/EN, interrupted and failed operations.
 - [ ] Physical device validation.

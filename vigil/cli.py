@@ -545,7 +545,16 @@ def export(case_id: Annotated[str, typer.Argument(help="Case identifier.")], des
 def add(case_id: Annotated[str, typer.Argument(help="Case identifier.")], path: Annotated[Path, typer.Argument(help="Input file or directory path.")], operator: str = typer.Option(..., help="Operator name."),
         db: DatabaseOption = None):
     with command():
-        emit(storage.register_file(db or storage.default_database(), case_id, path, operator), "evidence.add")
+        options = {}
+        if OUTPUT_MODE.get() != "json" and sys.stdout.isatty() and sys.stderr.isatty():
+            from .progress import TransferProgress, embedded_progress, interactive
+            from .terminal_panels import activity_dashboard
+            from .cli_output import size
+            if interactive(sys.stderr) and not embedded_progress() and os.environ.get("VIGIL_SCAN_VERBOSE") != "1":
+                options["progress_factory"] = lambda total: TransferProgress(
+                    "Copying evidence and hashing", total, size, stream=sys.stderr,
+                    dashboard=activity_dashboard("VIGIL / EVIDENCE COPY"))
+        emit(storage.register_file(db or storage.default_database(), case_id, path, operator, **options), "evidence.add")
 
 
 @evidence.command("migrate", cls=CompactCommand, help="Migrate and verify legacy local evidence copies.",
