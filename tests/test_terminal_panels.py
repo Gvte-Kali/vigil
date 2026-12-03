@@ -32,7 +32,8 @@ class TerminalPanelsTest(unittest.TestCase):
                 self.assertIn(phase, rendered)
                 self.assertIn(label, rendered)
                 self.assertIn("[5] PDF", rendered)
-                self.assertLessEqual(len(rendered.splitlines()), 12)
+                self.assertLessEqual(len(rendered.splitlines()), 14)
+                self.assertLess(rendered.index(label), rendered.index("Analyst"))
 
     def test_semantic_styles(self):
         from vigil.terminal_panels import value_style
@@ -72,3 +73,17 @@ class TerminalPanelsTest(unittest.TestCase):
         self.assertLess(output.index("/dev/sdc1"), output.index("Informations de triage"))
         self.assertLess(output.index("Informations de triage"), output.index("[all]"))
         self.assertNotIn("VIGIL_TRIAGE_DISK", output)
+
+    def test_common_frame_order_and_literal_actions(self):
+        from rich.text import Text
+        from vigil.terminal_panels import operation_frame
+        for width in (40, 80, 120):
+            stream = io.StringIO()
+            Console(file=stream, width=width, force_terminal=False).print(
+                operation_frame("VIGIL", Text("Active operation"),
+                                information=[("Context", Text("[literal] device"))],
+                                actions=["[Q] Cancel"]))
+            output = stream.getvalue()
+            self.assertLess(output.index("Active operation"), output.index("Context"))
+            self.assertLess(output.index("[literal] device"), output.index("[Q] Cancel"))
+            self.assertTrue(all(len(line) <= width for line in output.splitlines()))

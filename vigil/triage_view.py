@@ -14,7 +14,7 @@ from rich.rule import Rule
 from rich.panel import Panel
 from rich.box import ROUNDED
 from rich.text import Text
-from vigil.terminal_panels import panel, workflow_overview
+from vigil.terminal_panels import operation_frame, workflow_overview
 
 def main():
     step, title, columns = sys.argv[1:]
@@ -110,12 +110,10 @@ def main():
         else:
             destination.append(line)
     close_disk()
-    console.print(panel(("VIGIL / TRIAGE USB" if french else "VIGIL / USB TRIAGE") + " · " + step,
-                        Group(*parts)))
-    if info:
-        console.print(Panel(Group(*info), title=Text(("Informations de montage" if french else "Mount information") if step == "7/7" else ("Informations de triage" if french else "Triage information"), style="grey70"),
-                            title_align="left", border_style="grey50", box=ROUNDED, padding=(0, 1)))
-    for action in actions:
-        console.print(action)
+    heading = ("Informations de montage" if french else "Mount information") if step == "7/7" else ("Informations de triage" if french else "Triage information")
+    console.print(operation_frame(
+        ("VIGIL / TRIAGE USB" if french else "VIGIL / USB TRIAGE") + " · " + step,
+        Group(*parts), information=[(heading, Group(*info))] if info else [],
+        actions=actions))
 if __name__ == "__main__":
     main()

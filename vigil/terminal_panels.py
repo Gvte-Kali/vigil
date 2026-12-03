@@ -91,14 +91,17 @@ def value_style(key, value):
     return "bright_white"
 
 
-def key_values(rows):
+def key_values(rows, *, neutral=False):
     from rich.table import Table
     from rich.text import Text
     table = Table.grid(padding=(0, 1))
-    table.add_column(style="cyan")
+    table.add_column(style="grey70" if neutral else "cyan")
     table.add_column(ratio=1, overflow="fold")
     for key, value in rows:
-        table.add_row(Text(safe(ui(key))), Text(safe(value), style=value_style(key, value)))
+        style = value_style(key, value)
+        if neutral and style == "bright_white":
+            style = "grey70"
+        table.add_row(Text(safe(ui(key))), Text(safe(value), style=style))
     return table
 
 
@@ -110,15 +113,46 @@ def panel(title, content):
                  border_style="cyan", box=ROUNDED, padding=(0, 1))
 
 
-def operation_dashboard(title, context, metrics, status, events=()):
+def information_panel(title, content):
+    """Neutral secondary information, outside the active operation frame."""
+    from rich.panel import Panel
+    from rich.box import ROUNDED
+    from rich.text import Text
+    return Panel(content, title=Text(safe(title), style="grey70"), title_align="left",
+                 border_style="grey50", box=ROUNDED, padding=(0, 1))
+
+
+def operation_frame(title, content, *, information=(), actions=()):
+    """Common composition for both interactive triage and live operations.
+
+    Renderables are built by the caller from literal text or trusted widgets.
+    The caller owns lifecycle, input, and operation status; this function never
+    starts a second Live session or modifies the terminal.
+    """
+    from rich.console import Group
+    from rich.text import Text
+    blocks = [panel(title, content)]
+    for heading, body in information:
+        blocks.append(information_panel(heading, body))
+    blocks.extend(Text(safe(action), style="bright_white") if isinstance(action, str)
+                  else action for action in actions)
+    return Group(*blocks)
+
+
+def operation_dashboard(title, context, metrics, status, events=(), *, separate_information=True):
     from rich.console import Group
     from rich.text import Text
     from rich.progress_bar import ProgressBar
     percent, detail, rows = status
     overview = workflow_overview()
     components = [overview] if overview is not None else []
+    secondary = []
     if context:
-        components.append(key_values(context))
+        if separate_information:
+            secondary.append((phrase("Informations complémentaires", "Additional information"),
+                              key_values(context, neutral=True)))
+        else:
+            components.append(key_values(context))
     if metrics:
         components.append(key_values(metrics))
     components.append(Text(safe(detail), style="bold bright_yellow" if detail.startswith(ui("Waiting for engine output")) else "bold bright_cyan"))
@@ -129,7 +163,7 @@ def operation_dashboard(title, context, metrics, status, events=()):
     if events:
         components.append(Text(ui("Recent events"), style="bold cyan"))
         components.extend(Text(safe(event), style="yellow") for event in events)
-    return panel(workflow_title(ui(title)), Group(*components))
+    return operation_frame(workflow_title(ui(title)), Group(*components), information=secondary)
 
 
 def workflow_elapsed(detail):
@@ -167,7 +201,7 @@ def activity_dashboard(title):
         rows = key_values([("Activity", detail), *workflow_elapsed(detail),
                            ("Elapsed", duration(elapsed)),
                            ("Progress", f"{percent:.1f}%" if percent is not None else ui("Unknown"))])
-        return panel(workflow_title(ui(title)), Group(overview, rows) if overview is not None else rows)
+        return operation_frame(workflow_title(ui(title)), Group(overview, rows) if overview is not None else rows)
     return render
 
 
