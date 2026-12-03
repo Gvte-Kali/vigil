@@ -20,7 +20,8 @@ def triage_frame(step, title, lines, *, french):
     """Build a renderable without owning a terminal or starting Live."""
     overview = workflow_overview()
     parts = [overview] if overview is not None else []
-    parts.extend([Rule(style="cyan"), Text(title, style="bold bright_cyan"), Text("")])
+    if step not in {"confirmation", "destination"}:
+        parts.extend([Rule(style="cyan"), Text(title, style="bold bright_cyan"), Text("")])
     instructions = {
         "1/7": ("Débranchez les supports à examiner, puis appuyez sur Entrée.", "Disconnect the media to examine, then press Enter."),
         "2/7": ("Branchez les supports à examiner, puis appuyez sur Entrée.", "Connect the media to examine, then press Enter."),
@@ -107,8 +108,11 @@ def triage_frame(step, title, lines, *, french):
             destination.append(line)
     close_disk()
     heading = ("Informations de montage" if french else "Mount information") if step == "7/7" else ("Informations de triage" if french else "Triage information")
+    frame_title = ("VIGIL / TRIAGE USB" if french else "VIGIL / USB TRIAGE") + " · " + step
+    if step in {"confirmation", "destination"}:
+        frame_title = "VIGIL / " + title
     return operation_frame(
-        ("VIGIL / TRIAGE USB" if french else "VIGIL / USB TRIAGE") + " · " + step,
+        frame_title,
         Group(*parts), information=[(heading, Group(*info))] if info else [],
         actions=actions)
 

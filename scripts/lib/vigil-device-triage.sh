@@ -381,6 +381,7 @@ display_usb_devices_body() {
 # Return 2 for refresh and 1 for cancellation. The caller owns the inventory.
 select_usb_device() {
     local number
+    if [ "${VIGIL_SELECTION_MENU_SHOWN:-0}" != 1 ]; then
     vigil_menu_heading "$(vigil_text 'Sélection' 'Selection') · $1"
     if [ "$DEVICE_NUM" -gt 0 ]; then
         vigil_menu_item "1–$DEVICE_NUM" "$(vigil_text 'Choisir une entrée' 'Choose an entry')"
@@ -388,6 +389,7 @@ select_usb_device() {
     vigil_menu_item R "$(vigil_text Actualiser Refresh)"
     vigil_menu_item Q "$(vigil_text Annuler Cancel)"
     vigil_menu_end
+    fi
     while true; do
         vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
         if ! read -r number || [[ "$number" == [qQ] ]]; then

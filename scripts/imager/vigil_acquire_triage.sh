@@ -19,6 +19,45 @@ exec 3>&1 1>&2
 action="$1"
 TRIAGE_DIR="$2"
 shift 2
+# Each bridge invocation owns its renderer. Finish it before returning to Python.
+trap 'vigil_render_release; vigil_render_service_close' EXIT
+
+acquisition_selection_panel() {
+    TRIAGE_COMPACT_SELECTION=1 display_usb_devices_body "$1"
+    printf '\036VIGIL_TRIAGE_ACTIONS\n'
+    printf '%s\n' "$(vigil_text '[R] Actualiser · [Q] Annuler' '[R] Refresh · [Q] Cancel')"
+}
+
+acquisition_menu() {
+    local title=$1
+    shift
+    if vigil_triage_live; then
+        local dimensions rows cols root python frame
+        dimensions=$(vigil_render_dimensions) || dimensions=''
+        read -r rows cols <<< "$dimensions"
+        if [[ "$cols" =~ ^[0-9]+$ ]] && (( cols >= 32 )); then
+            root="$base/.."
+            python="$root/.venv/bin/python"
+            [ -x "$python" ] || python=python3
+            # The common static panel has no live cursor during input.
+            if frame=$(export _VIGIL_RENDER_COLOR=1 COLUMNS="$cols"
+                "$@" | "$python" "$root/vigil/triage_view.py" "${ACQUISITION_MENU_STEP:-5/7}" "$title" "$cols"); then
+                vigil_render_release
+                printf '%s\n' "$frame"
+                return 0
+            fi
+        fi
+    fi
+    return 1
+}
+
+destination_panel() {
+    vigil_menu_heading "$(vigil_text 'Destination de l’image' 'Image destination')"
+    vigil_menu_item 1 "$(vigil_text 'Dossier local' 'Local folder')"
+    vigil_menu_item 2 "$(vigil_text 'Partition USB externe' 'External USB partition')"
+    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
+    vigil_menu_end
+}
 
 case "$action" in
     triage)
@@ -56,19 +95,21 @@ case "$action" in
         if [ "$DEVICE_NUM" -eq 0 ]; then
             vigil_style 93 "$(vigil_text 'Aucun périphérique admissible.' 'No eligible device.')"
         fi
-        display_usb_devices "$title"
-        select_usb_device "$prompt" || exit "$?"
+        if acquisition_menu "$title" acquisition_selection_panel "$title"; then
+            # Reuse the same input validation, but avoid the redundant legacy menu.
+            VIGIL_SELECTION_MENU_SHOWN=1 select_usb_device "$prompt" || exit "$?"
+        else
+            display_usb_devices "$title"
+            select_usb_device "$prompt" || exit "$?"
+        fi
         printf '%s\n' "$SELECTED_INDEX" >&3
         ;;
     confirm)
-        vigil_confirmation_panel "$1" "$2" "$3" "$4" "$5"
+        ACQUISITION_MENU_STEP=confirmation acquisition_menu "$1" vigil_confirmation_panel "$@" ||
+            vigil_confirmation_panel "$1" "$2" "$3" "$4" "$5"
         ;;
     destinations)
-        vigil_menu_heading "$(vigil_text 'Destination de l’image' 'Image destination')"
-        vigil_menu_item 1 "$(vigil_text 'Dossier local' 'Local folder')"
-        vigil_menu_item 2 "$(vigil_text 'Partition USB externe' 'External USB partition')"
-        vigil_menu_item Q "$(vigil_text Annuler Cancel)"
-        vigil_menu_end
+        ACQUISITION_MENU_STEP=destination acquisition_menu "$(vigil_text 'Destination de l’image' 'Image destination')" destination_panel || destination_panel
         ;;
     *) exit 4 ;;
 esac

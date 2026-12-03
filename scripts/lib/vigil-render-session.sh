@@ -113,7 +113,7 @@ vigil_render_service_boundary() {
 vigil_render_service_triage() {
     local step=$1 title=$2 body=$3 event
     if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then vigil_render_service_start || return 1; fi
-    event=$(printf '%s' "$body" | jq -Rs --arg step "$step" --arg title "$title" --arg language "${VIGIL_LANG:-fr}"         '{version:1,type:"triage",step:$step,title:$title,language:$language,lines:split("\n")}') || return 1
+    event=$(printf '%s' "$body" | jq -cRs --arg step "$step" --arg title "$title" --arg language "${VIGIL_LANG:-fr}"         '{version:1,type:"triage",step:$step,title:$title,language:$language,lines:split("\n")}') || return 1
     if [ -z "${VIGIL_RENDER_SOCKET:-}" ] && [ "${VIGIL_RENDER_SERVICE_ACTIVE:-0}" != 1 ]; then
         vigil_render_erase
     fi

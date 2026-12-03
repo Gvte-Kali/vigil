@@ -76,6 +76,65 @@ class RenderSessionTest(unittest.TestCase):
         self.assertIn("/media/archive", rendered)
         self.assertNotIn("/media/file0", rendered)
 
+    def test_shell_triage_event_is_one_json_line(self):
+        import shutil
+        import subprocess
+        from pathlib import Path
+        if not shutil.which("jq"):
+            self.skipTest("jq unavailable")
+        library = Path(__file__).resolve().parents[1] / "scripts/lib/vigil-render-session.sh"
+        script = r'''
+            . "$1"
+            vigil_render_service_start() { :; }
+            vigil_render_erase() { :; }
+            vigil_render_service_send() { printf '%s\n' "$1"; }
+            vigil_render_service_triage 4/7 "Security" 
+        frame = event_frame({"version": 1, "type": "result", "title": "Result",
+                             "rows": [["Target", "[bold]name[/bold]"]]})
+        output = io.StringIO()
+        Console(file=output, width=80).print(frame)
+        self.assertIn("[bold]name[/bold]", output.getvalue())
+
+
+class SocketRenderTest(unittest.TestCase):
+    def test_multiple_clients_one_session(self):
+        import tempfile
+        import threading
+        import time
+        from pathlib import Path
+        from vigil.render_session import serve_socket
+        from vigil.render_client import send
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "render.sock")
+            output = io.StringIO()
+            thread = threading.Thread(target=serve_socket,
+                                      args=(path, Console(file=output, force_terminal=False)), daemon=True)
+            thread.start()
+            for _ in range(100):
+                if Path(path).exists():
+                    break
+                time.sleep(.01)
+            self.assertTrue(send({"type": "activity", "title": "ClamAV", "percent": 25}, path))
+            self.assertTrue(send({"type": "notice", "text": "literal [test]"}, path))
+            self.assertTrue(send({"type": "result", "title": "Final", "rows": [["Status", "Complete"]]}, path))
+            self.assertTrue(send({"type": "close"}, path))
+            thread.join(3)
+            self.assertFalse(thread.is_alive())
+            self.assertIn("Final", output.getvalue())
+            self.assertIn("literal [test]", output.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
+first\nsecond'
+        '''
+        completed = subprocess.run(["bash", "-c", script, "test", str(library)],
+                                   capture_output=True, text=True, check=True)
+        self.assertEqual(len(completed.stdout.splitlines()), 1)
+        event = json.loads(completed.stdout)
+        self.assertEqual(event["lines"], ["first", "second"])
+        event_frame(event)
+
     def test_literal_values(self):
         frame = event_frame({"version": 1, "type": "result", "title": "Result",
                              "rows": [["Target", "[bold]name[/bold]"]]})

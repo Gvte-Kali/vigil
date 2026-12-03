@@ -438,7 +438,12 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
         f"{menu_text(source['name'])} · {menu_size(size)}", menu_text(destination),
         tr("Une image sera écrite sur la destination.", "An image will be written to the destination."), "1;93",
     )
-    filename = filename or input(terminal_style(tr("Nom de l’image [acquisition.raw] : ", "Image filename [acquisition.raw] : "), "1;96")).strip() or "acquisition.raw"
+    if filename is None:
+        filename = input(terminal_style(tr("Nom de l’image [acquisition.raw] : ", "Image filename [acquisition.raw] : "), "1;96")).strip() or "acquisition.raw"
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,170}", filename):
+            filename += ".raw"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,170}\.raw", filename):
+        raise ValueError(tr("Nom attendu : nom-image.raw (lettres, chiffres, points, tirets).", "Expected image-name.raw (letters, digits, dots and hyphens)."))
     if input(terminal_style(tr("Saisissez COPIER pour lancer l’acquisition : ", "Type COPIER to start acquisition : "), "1;96")).strip() != "COPIER":
         raise InterruptedError(tr("Imagerie annulée.", "Imaging cancelled."))
     begin_acquisition()
