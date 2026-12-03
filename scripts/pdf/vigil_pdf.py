@@ -3270,7 +3270,8 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
             [(str(d.get("engine", "")), str(d.get("path", "")) + " — " + str(d.get("message", ""))) for d in diagnostics], [30, 135], styles))
     if summary["issues"]:
         story.append(av_detail_table([tr("Limite ou erreur", "Limitation or error")],
-                                     [(issue,) for issue in summary["issues"]], [165], styles))
+                                     [(tr(*summary.get("issue_labels", {}).get(index, (issue, issue))),)
+                                      for index, issue in enumerate(summary["issues"])], [165], styles))
     story.append(Paragraph(tr("Conclusion et statut final", "Conclusion and final status"), styles["SectionTitle"]))
     story.append(info_table([
         (tr("Verdict", "Verdict"), verdict_text),

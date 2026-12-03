@@ -110,7 +110,11 @@ class ReportRenderingTest(unittest.TestCase):
             run.mkdir()
             path, _ = publish_report(run, "Atlas", "2026-12-03T10:00:00+00:00", "Camille", "",
                                      vigil_pdf.build_antivirus_report, 2, 1, report_language="en")
-            self.assertEqual(PdfReader(path).trailer["/Root"]["/Lang"], "en")
+            document = PdfReader(path)
+            self.assertEqual(document.trailer["/Root"]["/Lang"], "en")
+            content = " ".join(page.extract_text() for page in document.pages)
+            self.assertIn("ClamAV script exit: 2", content)
+            self.assertNotIn("Code du script ClamAV", content)
             self.assertEqual(json.loads((run / METADATA).read_text())["report_language"], "en")
             self.assertEqual(settings.get_report_language(), "fr")
             self.assertEqual(os.environ["VIGIL_LANG"], "fr")

@@ -83,6 +83,13 @@ def clamav_signal(signature):
 def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
     logs = sorted(path for path in run.glob("clamav_*.log") if path.is_file() and not path.is_symlink())
     issues = []
+    issue_labels = {}
+
+    def issue(french, english, count=None):
+        suffix = "" if count is None else f": {count}"
+        issue_labels[len(issues)] = (french + suffix, english + suffix)
+        issues.append(f"{french} / {english}{suffix}")
+
     execution_ok = False
     empty_files = set()
     threat_paths = set()
@@ -130,30 +137,30 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
             completed += 1
             scanned += scanned_count
     if encrypted_alerts:
-        issues.append(f"Archives chiffrées non inspectées / Encrypted archive alerts: {encrypted_alerts}")
+        issue("Archives chiffrées non inspectées", "Encrypted archive alerts", encrypted_alerts)
     try:
         counts = [tuple(map(int, line.split())) for line in (run / "scan-coverage.tsv").read_text().splitlines()]
         expected = None if any(total < 0 for total, _ in counts) else sum(total for total, _ in counts)
         if expected is None:
-            issues.append("Inventaire partiel / Incomplete file inventory.")
+            issue("Inventaire partiel", "Incomplete file inventory.")
         codes = [code for _, code in counts]
         execution_ok = bool(logs) and completed == len(logs) == len(counts) and all(code in {0, 1} for _, code in counts)
         if len(counts) != len(logs) or any(code not in {0, 1} for _, code in counts):
-            issues.append("Sortie ClamAV incomplète ou en erreur / Incomplete or failed ClamAV output.")
+            issue("Sortie ClamAV incomplète ou en erreur", "Incomplete or failed ClamAV output.")
         unexplained = expected - scanned - len(empty_files) if expected is not None else None
         if unexplained is not None and unexplained > 0:
-            issues.append(f"Écart inexpliqué inventaire/scan / Unexplained inventory to scan gap: {unexplained}")
+            issue("Écart inexpliqué inventaire/scan", "Unexplained inventory to scan gap", unexplained)
         if any(code == 1 for _, code in counts) and not (threats or encrypted_alerts or test_alerts or tool_alerts):
-            issues.append("Menace signalée sans total cohérent / Threat reported without a consistent count.")
+            issue("Menace signalée sans total cohérent", "Threat reported without a consistent count.")
     except (OSError, ValueError):
         expected = None
-        issues.append("Comptage de couverture indisponible / Coverage counts unavailable.")
+        issue("Comptage de couverture indisponible", "Coverage counts unavailable.")
     try:
         options = (run / "scan-options.txt").read_text()
     except OSError:
         options = ""
     if "--scan-archive=no" in options:
-        issues.append("Contenu des archives exclu / Archive contents excluded.")
+        issue("Contenu des archives exclu", "Archive contents excluded.")
     clamav = {
         "execution": ("warnings" if engine_warnings else "success") if execution_ok else
                      ("failed" if logs or codes or scan_status not in {0, 125} else "not_run"),
@@ -168,41 +175,41 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
         type(triage.get(key)) is int for key in ("baseline_count", "after_count", "new_count", "hid_count")
     )
     if requires_triage and (not counts_present or triage.get("block_fail_count")):
-        issues.append("Triage USB incomplet / Incomplete USB triage.")
+        issue("Triage USB incomplet", "Incomplete USB triage.")
     if not counts_present:
         triage = None
     if scan_status:
-        issues.append(f"Code du script ClamAV / ClamAV script exit: {scan_status}")
+        issue("Code du script ClamAV", "ClamAV script exit", scan_status)
     if operation_status:
-        issues.append(f"Code de l’opération / Workflow exit: {operation_status}")
+        issue("Code de l’opération", "Workflow exit", operation_status)
     if completed != len(logs):
-        issues.append("Résumé ClamAV manquant / Missing ClamAV summary.")
+        issue("Résumé ClamAV manquant", "Missing ClamAV summary.")
     enrichment = read_json(run / "scan-enrichment.json")
     profile_file = run / "scan-profile.txt"
     profile = (profile_file.read_text(encoding="utf-8").strip()
                if profile_file.is_file() and not profile_file.is_symlink() else "legacy")
     if profile != "legacy" and enrichment is None:
-        issues.append("Analyse complémentaire absente / Additional analysis missing.")
+        issue("Analyse complémentaire absente", "Additional analysis missing.")
     findings = []
     coverage = "complete"
     if enrichment:
         if enrichment.get("profile") not in {"standard", "deep"}:
-            issues.append("Profil antivirus invalide / Invalid antivirus profile.")
+            issue("Profil antivirus invalide", "Invalid antivirus profile.")
         else:
             profile = enrichment["profile"]
         findings = enrichment.get("findings", [])
         if not isinstance(findings, list):
             findings = []
-            issues.append("Résultats complémentaires invalides / Invalid enrichment results.")
+            issue("Résultats complémentaires invalides", "Invalid enrichment results.")
         else:
             findings = [item for item in findings[:250] if isinstance(item, dict)]
         coverage = enrichment.get("coverage", "partial")
         if coverage != "complete":
             issues.extend(str(item)[:200] for item in enrichment.get("coverage_issues", [])[:40])
             if not enrichment.get("coverage_issues"):
-                issues.append("Couverture antivirus complémentaire incomplète / Incomplete additional scan coverage.")
+                issue("Couverture antivirus complémentaire incomplète", "Incomplete additional scan coverage.")
     if any(item.get("severity") == "uninspected" for item in findings):
-        issues.append("Fichiers chiffrés ou non inspectés / Encrypted or uninspected files.")
+        issue("Fichiers chiffrés ou non inspectés", "Encrypted or uninspected files.")
     yara = (enrichment or {}).get("yara_status")
     if not yara:
         engine = ((enrichment or {}).get("engines") or {}).get("yara")
@@ -231,7 +238,7 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
             "enrichment": enrichment, "findings": findings,
             "threats": total_threats if completed or total_threats else None, "scanned": scanned,
             "expected": expected, "empty_files": len(empty_files), "encrypted_alerts": encrypted_alerts,
-            "issues": issues, "logs": logs, "triage": triage}
+            "issues": issues, "issue_labels": issue_labels, "logs": logs, "triage": triage}
 
 
 def publish_report(run, name, started, user, project, generator, scan_status, operation_status, *,
