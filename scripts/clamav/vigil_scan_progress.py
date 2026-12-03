@@ -12,7 +12,7 @@ from collections import deque
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vigil.av_correlation import clamav_detection
 from vigil.progress import LiveActivity, RecentRate, duration, safe
-from vigil.terminal_panels import scan_dashboard
+from vigil.terminal_panels import scan_dashboard, ui, phrase
 
 
 def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0.5, offset=0, global_total=None, elapsed_offset=0, target_index=1, target_count=1):
@@ -39,9 +39,10 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
         with event_lock:
             return tuple(recent_events)
     verbose = os.environ.get("VIGIL_SCAN_VERBOSE") == "1"
-    context = [(key, os.environ.get(env) or "Not recorded") for key, env in (
+    context = [(key, ui(os.environ.get(env) or "Not recorded") if key == "Profile" else os.environ.get(env) or ui("Not recorded")) for key, env in (
         ("Operator", "VIGIL_ACTIVE_USER"), ("Case", "VIGIL_LEGACY_PROJECT"),
-        ("Profile", "VIGIL_SCAN_PROFILE"), ("Target", "VIGIL_SCAN_TARGET"))]
+        ("Profile", "VIGIL_SCAN_PROFILE"), ("Target", "VIGIL_SCAN_TARGET"),
+        ("Engine", "VIGIL_SCAN_ENGINE"), ("Signatures", "VIGIL_SCAN_SIGNATURES"), ("Options", "VIGIL_SCAN_OPTIONS")) if os.environ.get(env) or key in {"Operator", "Case", "Profile", "Target"}]
 
     def format_frame(state, elapsed, dots):
         completed, alerts, locked, errors, last_output, latest = state
@@ -52,7 +53,11 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
         recent = rate.rate()
         eta = "~" + duration((expected - cumulative) / recent) if recent and 0 < cumulative < expected and quiet < 15 else "unknown"
         activity.waiting = quiet >= 15
-        label = "Scanning" if quiet < 15 else "Waiting"
+        label = phrase("Analyse" if quiet < 15 else "Attente", "Scanning" if quiet < 15 else "Waiting")
+        if os.environ.get("VIGIL_LANG") == "fr":
+            return pct, (f"{label}{dots} | cible {target_index}/{target_count} | {cumulative}/{expected if expected >= 0 else '?'} résultats | "
+                         f"durée {duration(global_elapsed)} | reste {eta if eta != 'unknown' else 'inconnu'} | alertes {alerts} | chiffrés {locked} | erreurs {errors} | "
+                         f"silence {int(quiet)}s | dernier résultat {latest!r}")
         if tty and not embedded:
             name = safe(os.path.basename(latest)) or "—"
             return pct, (f"{target_index}/{target_count} {label}{dots} {cumulative}/{expected if expected >= 0 else '?'} "
@@ -104,10 +109,10 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
             if notable:
                 with event_lock:
                     recent_events.append(line)
-            if verbose or not ok or not (tty or embedded):
+            if verbose or not (tty or embedded) or notable or (not ok and activity.live is None):
                 activity.message(line)
     if tty or embedded:
-        activity.message(f"Engine output closed | {done} results | elapsed {duration(time.monotonic()-activity.started)}")
+        activity.message(phrase(f"Sortie moteur terminée | {done} résultats | durée {duration(time.monotonic()-activity.started)}", f"Engine output closed | {done} results | elapsed {duration(time.monotonic()-activity.started)}"))
     return 2 if failed else 0
 
 
@@ -156,7 +161,7 @@ def main():
     if args.count:
         try:
             with LiveActivity("inventory", formatter=lambda state, elapsed, dots:
-                              (None, "Enumerating files" + dots + " | elapsed " + duration(elapsed))):
+                              (None, phrase("Recensement des fichiers", "Enumerating files") + dots + phrase(" | durée ", " | elapsed ") + duration(elapsed))):
                 count, readable = inventory(args.count, check_access=args.check_access)
                 print(f"{count} {int(readable)}" if args.check_access else count)
             return 0

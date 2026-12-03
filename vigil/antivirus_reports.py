@@ -416,13 +416,13 @@ def main():
     spec.loader.exec_module(module)
     if __package__:
         from .progress import LiveActivity, duration
-        from .terminal_panels import activity_dashboard, result_panel
+        from .terminal_panels import activity_dashboard, result_panel, phrase
     else:
         from progress import LiveActivity, duration
         from terminal_panels import activity_dashboard, result_panel
 
     with LiveActivity("report", dashboard=activity_dashboard("VIGIL / PDF"), formatter=lambda state, elapsed, dots: (
-            None, f"PDF report{dots} | elapsed {duration(elapsed)}")) as progress:
+            None, f"{phrase('Rapport PDF', 'PDF report')}{dots} | {phrase('durée', 'elapsed')} {duration(elapsed)}")) as progress:
         target, status = publish_report(args.run, args.name, args.started, args.operator, args.project,
                                         module.build_antivirus_report, args.scan_status, args.operation_status,
                                         requires_triage=not args.no_triage, report_language=args.report_language)

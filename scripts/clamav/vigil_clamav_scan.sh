@@ -235,11 +235,14 @@ progress_monitor() {
 
 if [ "${VIGIL_FULL_SCAN:-}" != 1 ]; then print_banner; fi
 
+if [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then
 echo -e "${BLUE}============================================${NC}"
 echo -e "${BLUE}  Vigil - Scan antivirus ClamAV               ${NC}"
 echo -e "${BLUE}============================================${NC}"
 echo -e "${BLUE}$(vigil_text "Entité :" "Entity:") ${ACTIVE_ENTITY} | $(vigil_text "Utilisateur :" "Operator:") ${ACTIVE_USER}${NC}"
 echo ""
+
+fi
 
 # Resolve the same Vigil profile regardless of operator or scan mode.
 clamav_core="$(dirname -- "$0")/../../vigil/clamav.py"
@@ -251,6 +254,11 @@ if [ -n "${VIGIL_LEGACY_SCAN_DIR:-}" ]; then
     signature_log="$RAPPORTS_DIR/clamav-signatures.json"
 fi
 python3 "$clamav_core" prepare "${SIGNATURE_ARGS[@]}" --log "$signature_log" || exit 1
+# Metadata is already recorded; show a concise engine/signature summary in the live panel.
+if [ -f "$signature_log" ]; then
+    export VIGIL_SCAN_ENGINE="$(jq -r '.engine // "—"' "$signature_log") · $(jq -r '.engine_update // "unknown"' "$signature_log")"
+    export VIGIL_SCAN_SIGNATURES="$(jq -r '.daily_version // "—"' "$signature_log") · $(jq -r '.age_hours // "—"' "$signature_log") h"
+fi
 signature_lock=$(python3 "$clamav_core" lock-path) || exit 1
 exec {signature_fd}<>"$signature_lock" || exit 1
 flock -sn "$signature_fd" || { echo "ClamAV update in progress / Mise à jour ClamAV en cours." >&2; exit 1; }
@@ -260,7 +268,7 @@ echo ""
 
 # --- Lister les dossiers disponibles dans /investigation ---
 echo ""
-echo -e "${BOLD}Dossiers disponibles dans $INVESTIGATION_DIR :${NC}"
+[ "${VIGIL_COMPACT_SCAN:-0}" = 1 ] || echo -e "${BOLD}Dossiers disponibles dans $INVESTIGATION_DIR :${NC}"
 echo ""
 if [ ! -d "$INVESTIGATION_DIR" ]; then
     echo -e "${RED}❌ ${BOLD}Le dossier $INVESTIGATION_DIR n'existe pas.${NC}"
@@ -320,7 +328,7 @@ fi
 TARGETS=()
 if [ "$SCAN_ALL" = "1" ]; then
     # Mode non-interactif : scanner tous les dossiers disponibles.
-    echo -e "${GREY}--all : sélection automatique de tous les dossiers.${NC}"
+    [ "${VIGIL_COMPACT_SCAN:-0}" = 1 ] || echo -e "${GREY}--all : sélection automatique de tous les dossiers.${NC}"
     TARGETS=("${SCAN_DIRS[@]}")
 else
 while true; do
@@ -359,8 +367,10 @@ done
 fi
 
 echo ""
-echo -e "${GREEN}Dossiers à scanner :${NC} ${BOLD}${#TARGETS[@]}${NC}"
-for t in "${TARGETS[@]}"; do printf '  %b•%b %b%q%b\n' "$BLUE" "$NC" "$BOLD" "$t" "$NC"; done
+if [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then
+    echo -e "${GREEN}Dossiers à scanner :${NC} ${BOLD}${#TARGETS[@]}${NC}"
+    for t in "${TARGETS[@]}"; do printf '  %b•%b %b%q%b\n' "$BLUE" "$NC" "$BOLD" "$t" "$NC"; done
+fi
 echo ""
 
 # --- Options de scan ---
@@ -440,7 +450,8 @@ fi
 
 # --- Tableau récapitulatif des options (après clear + bannière) ---
 if [ "${VIGIL_FULL_SCAN:-}" != 1 ]; then print_banner; fi
-print_options_table
+if [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then print_options_table; fi
+export VIGIL_SCAN_OPTIONS="$(vigil_text Archives Archives): $([ "$SCAN_ARCHIVES" = 1 ] && vigil_text oui yes || vigil_text non no) · $(vigil_text Chiffrement Encryption): $([ "$ALERT_ENC" = 1 ] && vigil_text signalé reported || vigil_text ignoré ignored) · $([ "$SIZE_MODE" = unlimited ] && echo 2047 || echo 512) MiB"
 
 # --- Scan de chaque dossier ---
 # Par défaut, aucun fichier journal n'est conservé sur disque. La sortie
@@ -467,7 +478,7 @@ inventory_flags=()
 if [ "${VIGIL_CASE_ANALYSIS:-}" != 1 ]; then inventory_flags+=(--check-access); fi
 for target in "${TARGETS[@]}"; do
     [ -z "${target_counts[$target]+present}" ] || continue
-    echo "Enumerating $target..."
+    [ "${VIGIL_COMPACT_SCAN:-0}" = 1 ] || printf "%s %q\n" "$(vigil_text Recensement Enumerating)" "$target"
     if inventory=$(python3 "$VIGIL_BASE/scripts/clamav/vigil_scan_progress.py" --count "$target" "${inventory_flags[@]}"); then
         read -r count readable <<< "$inventory"
         target_counts["$target"]="$count"
@@ -493,7 +504,7 @@ for target in "${TARGETS[@]}"; do
 
     target_index=$((target_index + 1))
     TOTAL_FILES=${target_counts[$target]}
-    printf 'Target %s/%s | %s expected files | %s total expected\n' "$target_index" "${#TARGETS[@]}" "$TOTAL_FILES" "$global_total"
+    if [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then printf "%s %s/%s | %s %s | %s %s\n" "$(vigil_text Cible Target)" "$target_index" "${#TARGETS[@]}" "$TOTAL_FILES" "$(vigil_text "fichiers attendus" "expected files")" "$global_total" "$(vigil_text "au total" "total expected")"; fi
 
     # Fichier journal : persistant (--log) ou temporaire (PDF seulement).
     if [ "$GEN_LOG" -eq 1 ]; then

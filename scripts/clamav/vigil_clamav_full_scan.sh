@@ -63,10 +63,15 @@ trap 'trap - EXIT; exit 130' INT
 trap 'trap - EXIT; exit 143' TERM
 export VIGIL_FULL_SCAN=1
 phase() {
-    printf "\n%b========================================%b\n" "$BLUE" "$NC"
-    printf "%b%s%b\n" "$BOLD$BLUE" "$1" "$NC"
-    printf "%b========================================%b\n" "$BLUE" "$NC"
-    printf "Workflow elapsed: %02d:%02d:%02d\n" "$(((SECONDS-workflow_started)/3600))" "$(((SECONDS-workflow_started)/60%60))" "$(((SECONDS-workflow_started)%60))"
+    export VIGIL_WORKFLOW_PHASE="$1"
+    if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ] &&
+       [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ] && [[ "$1" == "[2/5]"* ]]; then
+        printf '\033[2J\033[H'
+        export VIGIL_COMPACT_SCAN=1
+    fi
+    vigil_menu_heading "$1"
+    vigil_menu_field "$(vigil_text 'Durée totale' 'Workflow elapsed')" "$(printf '%02d:%02d:%02d' "$(((SECONDS-workflow_started)/3600))" "$(((SECONDS-workflow_started)/60%60))" "$(((SECONDS-workflow_started)%60))")"
+    vigil_menu_end
 }
 # --- Parsing des arguments (transmis au scan ClamAV) ---
 # --pdf/--no-pdf : activer/désactiver le rapport PDF consolidé

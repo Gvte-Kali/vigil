@@ -761,18 +761,18 @@ def main(argv: list[str] | None = None) -> int:
     # publishes progress, on a separate stream from the result.
     if __package__:
         from .progress import LiveActivity, duration
-        from .terminal_panels import enrichment_dashboard
+        from .terminal_panels import enrichment_dashboard, ui, phrase
     else:
         from progress import LiveActivity, duration
         from terminal_panels import enrichment_dashboard
     from collections import deque
     recent = deque(maxlen=4)
-    latest = ["Preparing rules", 0]
+    latest = [ui("Preparing rules"), 0]
     metrics = {}
     def publish():
         activity.set_state(*latest, tuple(metrics.items()), tuple(recent))
     def update(label, count):
-        latest[:] = label, count
+        latest[:] = ui(label), count
         publish()
     def observed(tool, path, code, severity, counts):
         metrics.update({label: counts.get(key, 0) for key, label in (
@@ -783,14 +783,14 @@ def main(argv: list[str] | None = None) -> int:
         publish()
     activity = LiveActivity("enrichment", dashboard=enrichment_dashboard,
                       formatter=lambda state, elapsed, dots: (
-                          None, f"{state[0]}{dots} | files {state[1]} | elapsed {duration(elapsed)} | " +
-                          " | ".join(f"{key}: {value}" for key, value in state[2])))
+                          None, f"{state[0]}{dots} | {phrase('fichiers', 'files')} {state[1]} | {phrase('durée', 'elapsed')} {duration(elapsed)} | " +
+                          " | ".join(f"{ui(key)}: {value}" for key, value in state[2])))
     update(*latest)
     with activity:
         result = run_scan(roots, args.profile, language=os.environ.get("VIGIL_LANG", "fr"),
                           progress=update, finding_progress=observed)
         activity.outcome("Completed" if result["coverage"] == "complete" else "Partial",
-                         "Additional checks")
+                         phrase("Contrôles complémentaires", "Additional checks"))
     dest = args.output.absolute()
     if dest.is_symlink() or dest.is_relative_to(Path("/investigation")):
         parser.error("result output cannot be on the evidence volume")
