@@ -31,6 +31,8 @@ LABELS = {
     "Engine": "Moteur", "Signatures": "Signatures", "Options": "Options",
     "VIGIL / RESULT": "VIGIL / RÉSULTAT", "VIGIL / CORRELATION": "VIGIL / CORRÉLATION",
     "deep": "Approfondi", "standard": "Standard",
+    "threat": "menace", "suspicious": "suspect", "uninspected": "non inspecté",
+    "outdated": "obsolète", "current": "à jour", "unknown": "non vérifié",
 }
 
 
@@ -45,6 +47,29 @@ def phrase(fr, en):
 def workflow_title(title):
     phase = os.environ.get("VIGIL_WORKFLOW_PHASE", "")
     return phase + " · " + title if phase else title
+
+
+def workflow_overview():
+    """Stage navigation, not a fabricated whole-workflow percentage."""
+    import re
+    from rich.text import Text
+    match = re.match(r"^\[(\d+)/5\]", os.environ.get("VIGIL_WORKFLOW_PHASE", ""))
+    if not match:
+        return None
+    current = int(match[1])
+    stages = [
+        phrase("Triage / montage", "Triage / mount"),
+        "ClamAV",
+        phrase("Contrôles", "Additional checks"),
+        phrase("Finalisation", "Finalization"),
+        "PDF",
+    ]
+    text = Text()
+    for index, name in enumerate(stages, 1):
+        if index > 1:
+            text.append("  ·  ", style="dim")
+        text.append(f"[{index}] {name}", style="bold cyan" if index == current else "white" if index < current else "dim")
+    return text
 
 
 def key_values(rows):
@@ -71,7 +96,10 @@ def operation_dashboard(title, context, metrics, status, events=()):
     from rich.text import Text
     from rich.progress_bar import ProgressBar
     percent, detail, rows = status
-    components = [key_values(context)] if context else []
+    overview = workflow_overview()
+    components = [overview] if overview is not None else []
+    if context:
+        components.append(key_values(context))
     if metrics:
         components.append(key_values(metrics))
     components.append(Text(safe(detail), style="bold cyan"))
@@ -102,11 +130,9 @@ def scan_dashboard(state, elapsed, dots, percent, detail, *, total, offset, expe
     return operation_dashboard(
         "VIGIL / CLAMAV", context,
         [("Results received", f"{cumulative}/{expected if expected >= 0 else '?'}"),
-         ("Current target", f"{completed}/{total if total >= 0 else '?'}"),
-         ("Non-encryption alerts (target)", alerts), ("Encrypted alerts (target)", encrypted),
-         ("Errors (target)", errors)],
+         (phrase("Alertes / chiffrés / erreurs (cible)", "Alerts / encrypted / errors (target)"), f"{alerts} / {encrypted} / {errors}")],
         (percent, ui("Waiting for engine output" if quiet >= 15 else "Scanning") + dots,
-         [("Target", f"{target_index}/{target_count}"),
+         [(phrase("Partition", "Partition"), f"{target_index}/{target_count}"),
           ("Progress", f"{percent}%" if percent is not None else ui("Unknown")),
           ("Elapsed", duration(elapsed + elapsed_offset)), *workflow_elapsed(detail), ("ETA", eta),
           ("Engine silence", f"{int(quiet)} s"), ("Last result", latest or "—")]),
@@ -116,9 +142,11 @@ def scan_dashboard(state, elapsed, dots, percent, detail, *, total, offset, expe
 def activity_dashboard(title):
     """Generic indeterminate/determinate operation view using the existing heartbeat."""
     def render(state, elapsed, dots, percent, detail):
-        return panel(workflow_title(ui(title)), key_values([("Activity", detail),
-                                        ("Elapsed", duration(elapsed)),
-                                        ("Progress", f"{percent:.1f}%" if percent is not None else "Unknown")]))
+        from rich.console import Group
+        overview = workflow_overview()
+        rows = key_values([("Activity", detail), ("Elapsed", duration(elapsed)),
+                           ("Progress", f"{percent:.1f}%" if percent is not None else ui("Unknown"))])
+        return panel(workflow_title(ui(title)), Group(overview, rows) if overview is not None else rows)
     return render
 
 

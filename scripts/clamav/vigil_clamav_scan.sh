@@ -256,8 +256,20 @@ fi
 python3 "$clamav_core" prepare "${SIGNATURE_ARGS[@]}" --log "$signature_log" || exit 1
 # Metadata is already recorded; show a concise engine/signature summary in the live panel.
 if [ -f "$signature_log" ]; then
-    export VIGIL_SCAN_ENGINE="$(jq -r '.engine // "—"' "$signature_log") · $(jq -r '.engine_update // "unknown"' "$signature_log")"
-    export VIGIL_SCAN_SIGNATURES="$(jq -r '.daily_version // "—"' "$signature_log") · $(jq -r '.age_hours // "—"' "$signature_log") h"
+    engine_state=$(jq -r '.engine_update // "unknown"' "$signature_log")
+    case "$engine_state" in
+        outdated) engine_state=$(vigil_text obsolète outdated) ;;
+        current) engine_state=$(vigil_text "à jour" current) ;;
+        *) engine_state=$(vigil_text "non vérifié" "not verified") ;;
+    esac
+    export VIGIL_SCAN_ENGINE="$(jq -r '.engine // "—"' "$signature_log") · $engine_state"
+    signature_state=$(jq -r '.freshness // "unknown"' "$signature_log")
+    case "$signature_state" in
+        stale) signature_state=$(vigil_text "obsolètes" stale) ;;
+        current|fresh) signature_state=$(vigil_text "à jour" current) ;;
+        *) signature_state=$(vigil_text "non vérifiées" "not verified") ;;
+    esac
+    export VIGIL_SCAN_SIGNATURES="$(jq -r '.daily_version // "—"' "$signature_log") · $(jq -r '.age_hours // "—"' "$signature_log") h · $signature_state"
 fi
 signature_lock=$(python3 "$clamav_core" lock-path) || exit 1
 exec {signature_fd}<>"$signature_lock" || exit 1
@@ -488,7 +500,7 @@ for target in "${TARGETS[@]}"; do
         target_counts["$target"]=-1
         target_readable["$target"]=0
         global_total=-1
-        echo "File enumeration incomplete: $target" >&2
+        echo "$(vigil_text "Recensement incomplet" "File enumeration incomplete"): $target" >&2
         ERRORS=$((ERRORS + 1))
     fi
     valid_targets+=("$target")
@@ -498,8 +510,9 @@ target_index=0
 for target in "${TARGETS[@]}"; do
     target_name=$(basename "$target")
     SCANNED_DIRS+=("$target_name")
-    printf '%bScan de %q :%b %q\n' "$BOLD" "$target_name" "$NC" "$target"
-    echo ""
+    if [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then
+        printf '%s %q : %q\n' "$(vigil_text "Scan de" "Scanning")" "$target_name" "$target"
+    fi
     mkdir -p "$RAPPORTS_DIR" 2>/dev/null || true
 
     target_index=$((target_index + 1))
@@ -555,9 +568,9 @@ for target in "${TARGETS[@]}"; do
     CLAM_RC=${scan_statuses[0]:-2}
     if [ "${scan_statuses[1]:-2}" -ne 0 ]; then CLAM_RC=2; fi
     if [ "$CLAM_RC" -eq 0 ] || [ "$CLAM_RC" -eq 1 ]; then
-        echo "ClamAV process completed (code $CLAM_RC)."
+        echo "$(vigil_text "ClamAV terminé (code $CLAM_RC)." "ClamAV process completed (code $CLAM_RC).")"
     else
-        echo "ClamAV process failed (code $CLAM_RC)."
+        echo "$(vigil_text "Échec ClamAV (code $CLAM_RC)." "ClamAV process failed (code $CLAM_RC).")"
     fi
     if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
         printf '%s %s\n' "$TOTAL_FILES" "$CLAM_RC" >> "$VIGIL_ANTIVIRUS_REPORT_RUN/scan-coverage.tsv"

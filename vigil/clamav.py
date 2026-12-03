@@ -109,10 +109,10 @@ def describe(status):
     en = os.environ.get("VIGIL_LANG") == "en"
     freshness = ("stale (> 7 days)" if en else "obsolètes (> 7 jours)") if status["freshness"] == "stale" else (
         "current" if en else "à jour")
-    engine_update = {"outdated": "obsolète / outdated", "current": "à jour / current",
-                     "unknown": "non vérifié / not verified"}[status["engine_update"]]
-    print(f"Moteur / Engine: {status['engine']} ({engine_update})")
-    print(f"Base Vigil / Vigil database: {status['directory']}")
+    engine_update = {"outdated": tr("obsolète", "outdated"), "current": tr("à jour", "current"),
+                     "unknown": tr("non vérifié", "not verified")}[status["engine_update"]]
+    print(f"{tr('Moteur', 'Engine')}: {status['engine']} ({engine_update})")
+    print(f"{tr('Base Vigil', 'Vigil database')}: {status['directory']}")
     print(f"Daily: {status['daily_version']} · {status['daily_published']} · {status['daily_file']}")
     print(f"Signatures: {status['age_hours']} h · {freshness}", flush=True)
 
@@ -160,7 +160,8 @@ def update_signatures(directory, command):
 
 def prepare_scan(directory, *, offline=False, log=None):
     status = signature_status(directory)
-    describe(status)
+    if os.environ.get("VIGIL_COMPACT_SCAN") != "1" or status["freshness"] == "stale":
+        describe(status)
     status["offline"] = offline
     if log:
         log.write_text(json.dumps(status, ensure_ascii=False) + "\n", encoding="utf-8")

@@ -764,7 +764,7 @@ def main(argv: list[str] | None = None) -> int:
         from .terminal_panels import enrichment_dashboard, ui, phrase
     else:
         from progress import LiveActivity, duration
-        from terminal_panels import enrichment_dashboard
+        from terminal_panels import enrichment_dashboard, ui, phrase
     from collections import deque
     recent = deque(maxlen=4)
     latest = [ui("Preparing rules"), 0]
@@ -779,7 +779,7 @@ def main(argv: list[str] | None = None) -> int:
             ("threat", "Threat indicators"), ("suspicious", "Suspicious indicators"),
             ("uninspected", "Uninspected indicators"), ("informational", "Informational indicators"))})
         if severity != "informational":
-            recent.append(f"[{severity}] {tool}: {code} | {path}")
+            recent.append(f"[{ui(severity)}] {tool}: {code} | {path}")
         publish()
     activity = LiveActivity("enrichment", dashboard=enrichment_dashboard,
                       formatter=lambda state, elapsed, dots: (
@@ -808,7 +808,7 @@ def main(argv: list[str] | None = None) -> int:
     language = os.environ.get("VIGIL_LANG", "fr")
     status = localize("Couverture", "Coverage", language)
     print(f"{status}: {result['coverage']} · {result['verdict']} · "
-          f"{result['counts'].get('files', 0)} files · {len(result['findings'])} findings")
+          f"{result['counts'].get('files', 0)} {phrase('fichiers', 'files')} · {len(result['findings'])} {phrase('indicateurs', 'findings')}")
     return 0 if result["coverage"] == "complete" else 2
 
 

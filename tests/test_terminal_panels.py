@@ -17,3 +17,19 @@ class TerminalPanelsTest(unittest.TestCase):
             self.assertIn("12/24", text)
             self.assertIn("Scanning...", text)
             self.assertTrue(all(len(line) <= width for line in text.splitlines()))
+
+    def test_localized_compact_workflow(self):
+        from unittest.mock import patch
+        import os
+        for language, phase, label in (("fr", "[2/5] Analyse ClamAV", "Résultats reçus"),
+                                       ("en", "[2/5] ClamAV analysis", "Results received")):
+            with patch.dict(os.environ, {"VIGIL_LANG": language, "VIGIL_WORKFLOW_PHASE": phase}):
+                stream = io.StringIO()
+                Console(file=stream, width=100, force_terminal=False).print(
+                    operation_dashboard("VIGIL", [("Operator", "Analyst")],
+                        [("Results received", "12/24")], (50, "Working", [("ETA", "—")])))
+                rendered = stream.getvalue()
+                self.assertIn(phase, rendered)
+                self.assertIn(label, rendered)
+                self.assertIn("[5] PDF", rendered)
+                self.assertLessEqual(len(rendered.splitlines()), 12)

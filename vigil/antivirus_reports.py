@@ -419,7 +419,7 @@ def main():
         from .terminal_panels import activity_dashboard, result_panel, phrase
     else:
         from progress import LiveActivity, duration
-        from terminal_panels import activity_dashboard, result_panel
+        from terminal_panels import activity_dashboard, result_panel, phrase
 
     with LiveActivity("report", dashboard=activity_dashboard("VIGIL / PDF"), formatter=lambda state, elapsed, dots: (
             None, f"{phrase('Rapport PDF', 'PDF report')}{dots} | {phrase('durée', 'elapsed')} {duration(elapsed)}")) as progress:
