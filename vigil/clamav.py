@@ -232,6 +232,20 @@ def previous_status(directory):
 
 
 def print_transition(previous, current):
+    if sys.stdout.isatty() and os.environ.get("TERM", "dumb") != "dumb" and os.environ.get("VIGIL_EMBEDDED_TERMINAL") != "1":
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from .terminal_panels import session_panel
+        output = StringIO()
+        with redirect_stdout(output):
+            _print_transition(previous, current)
+        session_panel(tr("VIGIL / SIGNATURES CLAMAV", "VIGIL / CLAMAV SIGNATURES"),
+                      output.getvalue().splitlines())
+        return
+    _print_transition(previous, current)
+
+
+def _print_transition(previous, current):
     for title, left, right in (
         (tr("Moteur", "Engine"), previous.get("engine"), current.get("engine")),
         ("Daily", previous.get("daily_version"), current.get("daily_version")),

@@ -18,9 +18,11 @@ Device policy, custody logs, exit codes and raw output remain independent of pre
 - [ ] Migrate ClamAV, enrichment, signature maintenance and offline import.
 - [x] Shared Rich panels for acquisition and clone (operator validated).
 - [x] Automated antivirus workflow validated by operator.
-- [x] Startup USB protection and shutdown/recovery terminal reports use shared frames (operator validation pending).
+- [x] Startup USB protection and shutdown/recovery terminal reports use shared frames (operator accepted for now).
 - [x] Interactive CLI evidence copy progress and common standalone unmount result panels.
-- [ ] Complete mount/unmount live phases, SHA-256 and census/MIME.
+- [x] Storage selection, confirmation and result use shared frames in standalone terminal.
+- [x] ClamAV signature transition uses shared frame on direct interactive terminal.
+- [ ] Complete mount/unmount live phases, logged antivirus updates, SHA-256 and census/MIME.
 - [ ] Persistent workflow context across modules; preserve observed counters and outcomes.
 - [ ] Verify GUI/TUI/CLI, narrow terminals, resize, NO_COLOR, FR/EN, interrupted and failed operations.
 - [ ] Physical device validation.

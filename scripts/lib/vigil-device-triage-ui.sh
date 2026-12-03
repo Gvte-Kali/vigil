@@ -155,3 +155,10 @@ vigil_triage_read_selection() {
         esac
     done
 }
+
+# Single-choice inventory, with the existing validation and plain fallback.
+vigil_single_selection_panel() {
+    TRIAGE_COMPACT_SELECTION=1 display_usb_devices_body "$1"
+    printf '\036VIGIL_TRIAGE_ACTIONS\n'
+    printf '%s\n' "$(vigil_text '[R] Actualiser · [Q] Annuler' '[R] Refresh · [Q] Cancel')"
+}

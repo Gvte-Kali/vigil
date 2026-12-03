@@ -345,8 +345,14 @@ if [ -n "${VIGIL_DEVICE_SELECTION:-}" ]; then
     select_device_path "$VIGIL_DEVICE_SELECTION" || fail "$(vigil_text 'Périphérique sélectionné indisponible.' 'Selected device unavailable.')"
 else
     while true; do
-        display_usb_devices
-        select_usb_device "$(vigil_text 'à monter' 'to mount')" && break
+        if vigil_triage_live; then
+            vigil_triage_render 5/7 "$(vigil_text 'Sélection du stockage' 'Storage selection')" vigil_single_selection_panel "$(vigil_text 'Supports disponibles' 'Available media')"
+            vigil_render_release
+            VIGIL_SELECTION_MENU_SHOWN=1 select_usb_device "$(vigil_text 'à monter' 'to mount')" && break
+        else
+            display_usb_devices
+            select_usb_device "$(vigil_text 'à monter' 'to mount')" && break
+        fi
         case $? in
             2) detect_usb_devices || fail "$(vigil_text 'Impossible de relever les périphériques de stockage.' 'Unable to inventory storage devices.')" ;;
             *) exit 0 ;;
@@ -358,9 +364,9 @@ VIGIL_DEVICE_IDENTITY=$(vigil_device_check capture /stockage "/dev/$SELECTED_DEV
 export VIGIL_DEVICE_IDENTITY
 
 if [ "${VIGIL_DEVICE_NONINTERACTIVE:-}" != 1 ]; then
-    vigil_confirmation_panel "$(vigil_text 'Montage en lecture/écriture' 'Read/write mount')" \
-        "/dev/$SELECTED_DEVICE" /stockage \
-        "$(vigil_text 'Confirmez que ce périphérique est un support de travail.' 'Confirm that this device is a work drive.')"
+    vigil_operation_result "$(vigil_text 'VIGIL / MONTAGE EN LECTURE-ÉCRITURE' 'VIGIL / READ-WRITE MOUNT')" \
+        Source "/dev/$SELECTED_DEVICE" Destination /stockage \
+        "$(vigil_text Attention Warning)" "$(vigil_text 'Confirmez que ce périphérique est un support de travail.' 'Confirm that this device is a work drive.')"
     vigil_prompt "$(vigil_text 'Saisissez OUI ou YES ›' 'Type YES or OUI ›')"
     read -r confirmation || exit 0
     case "$confirmation" in OUI|YES) ;; *) exit 0 ;; esac
@@ -390,7 +396,9 @@ case "$disk_ro" in
 esac
 
 # --- 4. Montage selon le kind d'entrée sélectionnée ---
-echo -e "\n${YELLOW}$(vigil_text "Montage en lecture/écriture..." "Mounting read/write...")${NC}"
+vigil_operation_result "$(vigil_text 'VIGIL / MONTAGE STOCKAGE' 'VIGIL / STORAGE MOUNT')" \
+    Source "$selected" Destination /stockage \
+    "$(vigil_text Statut Status)" "$(vigil_text 'Montage en cours' 'Mounting')"
 if [ "$SELECTED_KIND" = "whole" ]; then
     # Monter toutes les partitions du disque sous /stockage/<disk>/<part>
     echo -e "$(vigil_text "${YELLOW}Montage de toutes les partitions de /dev/$SELECTED_DEVICE...${NC}" "${YELLOW}Mounting all partitions on /dev/$SELECTED_DEVICE...${NC}")"
@@ -455,5 +463,12 @@ if command -v lsblk >/dev/null 2>&1; then
     fi
 fi
 
+if [ "${VIGIL_QT_STORAGE:-0}" != 1 ]; then
+    vigil_operation_result "$(vigil_text 'VIGIL / BILAN STOCKAGE' 'VIGIL / STORAGE RESULT')" \
+        Source "$selected" Destination /stockage \
+        "$(vigil_text 'Échecs de partition' 'Partition failures')" "${_fail:-0}" \
+        "$(vigil_text 'Indicateur bloc RO' 'Block RO flag')" "${RO_CHECK:-—}" \
+        "$(vigil_text Erreurs Errors)" "$ERRORS"
+fi
 final_pause
 exit 0
