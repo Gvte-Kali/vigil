@@ -13,6 +13,7 @@ from pathlib import Path
 from vigil_census_mount_guard import decode
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vigil.progress import LiveActivity, RecentRate, duration
+from vigil.terminal_panels import operation_dashboard, phrase
 
 BLOCK_SIZE = 4 * 1024 * 1024
 
@@ -159,15 +160,28 @@ def check(operation, target, directory):
     def format_frame(state, elapsed, dots):
         files, done, total, current = state
         rate = rate_samples.rate() or 0
-        eta = duration((total - done) / rate) if total > done and rate else "unknown"
-        phase = "Hashing"
+        eta = duration((total - done) / rate) if total > done and rate else phrase("inconnu", "unknown")
+        phase = phrase("Calcul", "Hashing")
         pct = min(99.9, 100 * done / total) if total > 0 else None
-        percent_text = f"{pct:.1f}%" if pct is not None else "unknown"
+        percent_text = f"{pct:.1f}%" if pct is not None else phrase("inconnu", "unknown")
         return pct, (f"SHA-256 {phase}{dots} {percent_text} | {done / 2**30:.2f} GiB"
-                     f" | {rate / 2**20:.1f} MiB/s | {files} files | elapsed {duration(elapsed)}"
+                     f" | {rate / 2**20:.1f} MiB/s | {files} {phrase('fichiers', 'files')} | {phrase('durée', 'elapsed')} {duration(elapsed)}"
                      f" | ETA {eta} | {current!r}")
 
-    activity = LiveActivity("integrity", interval=1, formatter=format_frame, plain=True)
+    def dashboard(state, elapsed, dots, percent, detail):
+        files, done, total, current = state
+        rate = rate_samples.rate() or 0
+        eta = duration((total - done) / rate) if total > done and rate else phrase("Inconnu", "Unknown")
+        return operation_dashboard(
+            phrase("VIGIL / INTÉGRITÉ SHA-256", "VIGIL / SHA-256 INTEGRITY"),
+            [("Target", target)], [(phrase("Fichiers lus", "Files read"), files),
+             (phrase("Volume lu", "Bytes read"), f"{done / 2**30:.2f} GiB"),
+             (phrase("Débit", "Rate"), f"{rate / 2**20:.1f} MiB/s")],
+            (percent, phrase("Calcul SHA-256", "SHA-256 hashing") + dots,
+             [("Elapsed", duration(elapsed)), ("ETA", eta),
+              (phrase("Fichier courant", "Current file"), current or "—")]))
+    activity = LiveActivity("integrity", interval=1, formatter=format_frame, plain=True,
+                            dashboard=dashboard if os.environ.get("VIGIL_SCAN_VERBOSE") != "1" else None)
     activity.set_state(0, 0, -1, "")
     def update(files, done, total, current):
         rate_samples.observe(done)

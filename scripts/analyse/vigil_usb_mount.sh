@@ -472,8 +472,16 @@ fi
             echo "$(vigil_text "SHA-256 complet : progression dans ce terminal." "Full SHA-256: progress displayed in this terminal.")"
             local progress_log status=0
             progress_log=$(mktemp) || return 1
-            python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" record "$mnt" "$INTEGRITY_DIR" 2>&1 | tee "$progress_log"
-            status=${PIPESTATUS[0]}
+            local python="$VIGIL_BASE/.venv/bin/python"
+            [ -x "$python" ] || python=python3
+            # Keep live stderr on the terminal; preserve the result separately for custody.
+            if [ -t 2 ] && [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ]; then
+                "$python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" record "$mnt" "$INTEGRITY_DIR" > "$progress_log" || status=$?
+                cat -- "$progress_log"
+            else
+                "$python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" record "$mnt" "$INTEGRITY_DIR" 2>&1 | tee "$progress_log"
+                status=${PIPESTATUS[0]}
+            fi
             result=$(tail -n 1 "$progress_log")
             rm -f -- "$progress_log"
             if [ "$status" -eq 0 ]; then
@@ -525,9 +533,10 @@ fi
 
         # --- 5/6. Montage selon le kind d'entrée sélectionnée ---
         vigil_triage_header 6/7 "$(vigil_text 'Montage en lecture seule' 'Read-only mounting')"
-        vigil_menu_heading "$(vigil_text 'Montage en lecture seule' 'Read-only mount')"
+        vigil_menu_heading "$(vigil_text 'Montage du support' 'Mounting media')"
         vigil_menu_emphasis "/dev/$SELECTED_DEVICE"
         vigil_menu_field "$(vigil_text Destination Destination)" /investigation
+        vigil_menu_field "$(vigil_text Intégrité Integrity)" "$([ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ] && vigil_text Différée Deferred || vigil_text "SHA-256 complet" "Full SHA-256")"
         vigil_menu_end
 
         if [ "$SELECTED_KIND" = "whole" ]; then

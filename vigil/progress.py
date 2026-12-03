@@ -147,7 +147,8 @@ class LiveActivity:
         else:
             label, count = state
             percent = None
-            detail = f"{label}{dots} | files visited {count} | elapsed {duration(elapsed)}"
+            fr = os.environ.get("VIGIL_LANG") == "fr"
+            detail = f"{label}{dots} | {'fichiers parcourus' if fr else 'files visited'} {count} | {'durée' if fr else 'elapsed'} {duration(elapsed)}"
         if self.workflow_started is not None:
             detail = f"Total {duration(self.clock() - self.workflow_started)} | {detail}"
         with self.output_lock:
@@ -322,7 +323,7 @@ def main():
     args = parser.parse_args()
     with open(args.error_log, "wb") as errors:
         with LiveActivity(args.label, formatter=lambda state, elapsed, dots: (
-                None, f"{args.label}{dots} | elapsed {duration(elapsed)}")) as activity:
+                None, f"{args.label}{dots} | {'durée' if os.environ.get('VIGIL_LANG') == 'fr' else 'elapsed'} {duration(elapsed)}")) as activity:
             try:
                 child = subprocess.Popen(args.command, stderr=errors)
                 try:

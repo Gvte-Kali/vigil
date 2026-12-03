@@ -200,7 +200,8 @@ for cmd in file find python3; do
 done
 [ "$MISSING" -gt 0 ] && fail "Dépendances obligatoires manquantes ($MISSING)."
 
-clear
+# Preserve the preceding triage and security diagnostics.
+export VIGIL_VISUAL_PANELS=1
 print_banner
 
 echo -e "${BLUE}============================================${NC}"
@@ -255,11 +256,11 @@ echo -e "${GREEN}✅ ${MOUNTED_DIRS} périphérique(s) monté(s) dans /investiga
 echo ""
 
 # --- Etape 1 : recensement des fichiers ---
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${BLUE}  Étape 1 : $(vigil_text "Recensement des fichiers" "File inventory")        ${NC}"
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${YELLOW}Inventaire intégral des fichiers dans /investigation/...${NC}"
-echo ""
+CENSUS_PROGRESS_PYTHON="$VIGIL_BASE/.venv/bin/python"
+[ -x "$CENSUS_PROGRESS_PYTHON" ] || CENSUS_PROGRESS_PYTHON=python3
+vigil_menu_heading "$(vigil_text "[1/3] Recensement des fichiers" "[1/3] File inventory")"
+vigil_menu_field "$(vigil_text Cible Target)" /investigation
+vigil_menu_end
 
 # Format TSV : chemin \t taille \t atime \t mtime \t ctime \t btime \t mode \t uid \t gid
 # Dates au format find (%Y%m%d%H%M) puis normalisees en UTC par la suite.
@@ -273,9 +274,9 @@ FIND_FORMAT="%p\t%s\t%AY%Am%Ad%AH%AM\t%TY%Tm%Td%TH%TM\t%CY%Cm%Cd%CH%CM\t\t%m\t%u
 FIND_LOG="$WORK_DIR/find-errors.log"
 FIND_STATUS=0
 if [ "${VIGIL_CASE_CENSUS:-}" = "1" ]; then
-    python3 "$VIGIL_BASE/vigil/progress.py" "File inventory" "$FIND_LOG" find "${CENSUS_ROOTS[@]}" -xdev -type f -printf "$FIND_FORMAT" > "$RAW_LIST" || FIND_STATUS=$?
+    "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" "$(vigil_text "Recensement des fichiers" "File inventory")" "$FIND_LOG" find "${CENSUS_ROOTS[@]}" -xdev -type f -printf "$FIND_FORMAT" > "$RAW_LIST" || FIND_STATUS=$?
 else
-    python3 "$VIGIL_BASE/vigil/progress.py" "File inventory" "$FIND_LOG" find "$INVESTIGATION_DIR" -type f -printf "$FIND_FORMAT" > "$RAW_LIST" || FIND_STATUS=$?
+    "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" "$(vigil_text "Recensement des fichiers" "File inventory")" "$FIND_LOG" find "$INVESTIGATION_DIR" -type f -printf "$FIND_FORMAT" > "$RAW_LIST" || FIND_STATUS=$?
 fi
 if [ "$FIND_STATUS" -gt 1 ]; then
     cat "$FIND_LOG" >&2
@@ -332,11 +333,9 @@ EOFJSON
 fi
 
 # --- Etape 2 : detection MIME + normalisation ---
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${BLUE}  Étape 2 : Détection des types MIME         ${NC}"
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${YELLOW}Analyse des types MIME via file...${NC}"
-echo ""
+vigil_menu_heading "$(vigil_text "[2/3] Détection MIME" "[2/3] MIME detection")"
+vigil_menu_field "$(vigil_text Fichiers Files)" "$TOTAL_FILES"
+vigil_menu_end
 
 MIME_LIST="$WORK_DIR/mime_list.tsv"
 cut -f 1 "$RAW_LIST" | LC_ALL=C file --mime-type -b -e compress -e tar -e elf -f - 2>/dev/null \
@@ -360,9 +359,9 @@ echo -e "${GREEN}✅ ${MIME_COUNT} type(s) MIME déterminé(s).${NC}"
 echo ""
 
 # --- Etape 3 : dedoublonnage + checksafe + stockage SQLite (Python) ---
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${BLUE}  Étape 3 : Dédoublonnage + checksafe + base ${NC}"
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+vigil_menu_heading "$(vigil_text "[3/3] Construction de l’index" "[3/3] Building the index")"
+vigil_menu_field "$(vigil_text Fichiers Files)" "$TOTAL_FILES"
+vigil_menu_end
 
 JSON_FILE="$WORK_DIR/resultat.json"
 DATE_ANALYSIS=$(date +"%d/%m/%Y à %H:%M:%S")
@@ -392,6 +391,7 @@ from vigil_checksafe import is_safe, load_database
 from pathlib import Path
 sys.path.insert(0, str(Path(script_dir).resolve().parents[1]))
 from vigil.progress import LiveActivity
+from vigil.terminal_panels import phrase, result_panel
 do_dedup = do_dedup == "1"
 do_checksafe = do_checksafe == "1"
 find_status = int(find_status)
@@ -582,7 +582,7 @@ if do_dedup:
     with LiveActivity("census SHA-256") as activity:
         for index, rec in enumerate(records, 1):
             rec["content_hash"] = content_hash(rec["path"])
-            activity.update("Hashing census files", index)
+            activity.update(phrase("Calcul SHA-256 des fichiers", "Hashing census files"), index)
 else:
     for rec in records:
         rec["content_hash"] = ""
@@ -884,13 +884,15 @@ result = {
 with open(out_json, "w", encoding="utf-8") as fh:
     json.dump(result, fh, ensure_ascii=False, indent=2)
 
-print(f"  Fichiers recensés : {len(records)}")
-if inventory_errors:
-    print(f"  ⚠️ Index partiel : {len(inventory_errors)} diagnostic(s) dans inventory_errors.")
-print(f"  Extensions trompeuses : {mismatch_count}")
-print(f"  Doublons marqués : {duplicate_count} (dans "
-      f"{result['duplicate_groups']} groupe(s))")
-print(f"  Fichiers sains filtrés : {safe_filtered_count}")
+result_panel(phrase("VIGIL / RECENSEMENT", "VIGIL / INVENTORY"), [
+    (phrase("Fichiers recensés", "Files inventoried"), len(records)),
+    (phrase("État de l’index", "Index status"),
+     phrase("Partiel", "Partial") if inventory_errors else phrase("Complet", "Complete")),
+    (phrase("Diagnostics", "Diagnostics"), len(inventory_errors)),
+    (phrase("Extensions trompeuses", "Misleading extensions"), mismatch_count),
+    (phrase("Doublons marqués", "Marked duplicates"), duplicate_count),
+    (phrase("Fichiers sains filtrés", "Known safe files filtered"), safe_filtered_count),
+])
 PYCENSUS
 
 if [ $? -ne 0 ]; then
