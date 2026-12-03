@@ -40,6 +40,13 @@ from reportlab.graphics import renderPDF
 from reportlab.graphics.shapes import Drawing, Line, Rect
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.pdfdoc import PDFObjectReference
+
+# Native scripts can run with system Python, outside the installed package.
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from vigil.av_correlation import clamav_detection, correlated_files, engine_name, recorded_indicators
+from vigil.progress import safe
+
 from reportlab.pdfbase.ttfonts import TTFont
 
 
@@ -351,6 +358,9 @@ _EN_LABELS = {
     "Format": "Format",
     "Catégorie": "Category",
     "Statut": "Status",
+    "SCAN TERMINÉ": "SCAN COMPLETE",
+    "SCAN INCOMPLET": "SCAN INCOMPLETE",
+    "ÉCHEC DU SCAN": "SCAN FAILED",
     "Détail": "Details",
     "Horodatage": "Timestamp",
     "Opérateur": "Operator",
@@ -526,6 +536,7 @@ _EN_LABELS.update({
     "Chaque fichier dupliqué est conservé dans l'inventaire. Le détail des groupes et de leurs emplacements figure dans la base SQLite et l'export TSV du dossier du projet.": "All duplicate files remain in the inventory. Duplicate groups and their locations are detailed in the project's SQLite database and TSV export.",
     "Arborescence des dossiers contenant au moins un fichier, avec le nombre de fichiers de chaque dossier (fichiers cachés inclus). Les dossiers sont classés par ordre alphabétique et affichés avec leur chemin complet. Le comptage est direct : les fichiers des sous-dossiers ne sont pas recomptés dans le dossier parent.": "Directory hierarchy containing at least one file, with counts including hidden files. Directories are sorted alphabetically and shown with full paths; files in subdirectories are not counted again in their parent.",
     "Descripteurs USB de chaque périphérique détecté entre la baseline et le scan post-branchement. La colonne « Interface clavier » indique si le périphérique expose une interface HID de sous-classe clavier.": "USB descriptors for each device detected between baseline and reconnection. The Keyboard interface column indicates whether a device exposes an HID keyboard subclass interface.",
+    "Le détail des nouveaux périphériques USB est indisponible.": "Details of newly detected USB devices are unavailable.",
     "Aucun nouveau périphérique USB n'a été détecté entre la baseline et le scan post-branchement.": "No new USB devices were detected between baseline and the post-connection scan.",
     "La procédure oppose deux instantanés de l'état USB du poste d'analyse : un premier scan effectué périphériques débranchés (baseline), puis un second scan effectué après le branchement des périphériques à analyser. Tout périphérique apparu entre les deux est examiné au niveau de ses descripteurs USB. Une interface de classe HID (bInterfaceClass = 03) de sous-classe clavier (bInterfaceSubClass = 01) sur un périphérique censé être un stockage est l'indicateur d'un périphérique de type Rubber Ducky : ses frappes sont bloquées (déliaison du driver usbhid) et il n'est pas proposé au montage.": "The process compares two USB snapshots: a baseline taken with the target devices disconnected, and a second scan after reconnection. Newly detected devices are inspected through their USB descriptors. An HID keyboard-class interface (class 03, subclass 01) on an expected storage device may indicate a Rubber Ducky-type device; its keystrokes are blocked by unbinding the usbhid driver, and it is excluded from mounting.",
     "Le scan de {total_scanned} fichier(s) n'a révélé aucune infection dans les fichiers analysés.": "The scan of {total_scanned} files did not detect any infection among the examined files.",
@@ -704,7 +715,7 @@ def load_system_config(data_dir=None):
 # --------------------------------------------------------------------------- #
 
 def esc(text):
-    return (str(text)
+    return (safe(text)
             .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;"))
@@ -2135,7 +2146,7 @@ def _parse_clamav_log(log_path):
     if m:
         info["target"] = m.group(1)
     try:
-        with open(log_path, "r", encoding="utf-8", errors="replace") as fh:
+        with open(log_path, "r", encoding="utf-8", errors="replace", newline="\n") as fh:
             content = fh.read()
     except OSError:
         return info
@@ -2156,20 +2167,14 @@ def _parse_clamav_log(log_path):
         m = re.search(pat, content, re.IGNORECASE)
         if m:
             info[key] = m.group(1).strip()
-    for line in content.splitlines():
+    for line in content.split("\n"):
+        line = line.removesuffix("\r")
         stripped = line.strip()
         if re.match(r"^(?:LibClamAV\s+)?(?:Warning|Error)\b", stripped, re.I):
             info["warnings"].append(stripped)
-        if line.endswith(" FOUND"):
-            parts = line.rsplit(": ", 1)
-            if len(parts) == 2:
-                filepath = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", parts[0]).lstrip("\x07")
-                signature = parts[1].removesuffix(" FOUND")
-            else:
-                filepath = line
-                signature = "Inconnu"
-            info["infected_files"].append(
-                {"path": filepath, "signature": signature})
+        if detection := clamav_detection(line):
+            path, signature = detection
+            info["infected_files"].append({"path": path, "signature": signature})
     return info
 
 
@@ -2303,8 +2308,8 @@ def _section_usbhid(story, styles, data):
         story.append(table)
     else:
         story.append(Paragraph(
-            "Aucun nouveau périphérique USB n'a été détecté entre la "
-            "baseline et le scan post-branchement.",
+            "Le détail des nouveaux périphériques USB est indisponible." if new_count else
+            "Aucun nouveau périphérique USB n'a été détecté entre la baseline et le scan post-branchement.",
             styles["StatusDesc"]))
 
     story.append(Spacer(1, 10))
@@ -2783,7 +2788,7 @@ def append_signature_status(story, styles, database, tr):
                                styles["StatusDesc"]))
 
 
-def av_detail_table(headers, rows, widths, styles, *, qualifications=()):
+def av_detail_table(headers, rows, widths, styles, *, qualifications=(), split_rows=True):
     """Compact, wrapping cells with repeated headers and intact evidence."""
     cell = ParagraphStyle("AvCell", fontName=BODY_FONT, fontSize=9,
                           leading=11, textColor=COLOR_DARK, splitLongWords=1)
@@ -2792,7 +2797,7 @@ def av_detail_table(headers, rows, widths, styles, *, qualifications=()):
     for row in rows:
         data.append([_ReportParagraph(esc(str(value)), cell) for value in row])
     table = Table(data, colWidths=[w * mm for w in widths], repeatRows=1,
-                  splitByRow=1, splitInRow=1)
+                  splitByRow=1, splitInRow=int(split_rows))
     commands = [
         ("BACKGROUND", (0, 0), (-1, 0), COLOR_ACCENT),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [white, COLOR_ROW_ALT]),
@@ -2867,8 +2872,10 @@ def append_file_findings(story, styles, summary, parsed_logs, tr):
         "uninspected": ("–", tr("Non inspecté", "Uninspected")),
     }
     missing = tr("Non renseigné", "Not available")
-    heading = ParagraphStyle("FindingFile", parent=styles["TableValueBold"],
-                             keepWithNext=True, spaceBefore=9, spaceAfter=2)
+    correlations = summary.get("correlations")
+    if correlations is None:
+        correlations = correlated_files(recorded_indicators(summary["logs"], enrichment))
+    correlated_paths = {row["path"] for row in correlations}
     # Full-width file paths retain literal separators and avoid narrow-column
     # wrapping. Repeat the path every four indicators for page navigation.
     cell = ParagraphStyle("CompactFinding", fontName=BODY_FONT, fontSize=9,
@@ -2884,8 +2891,6 @@ def append_file_findings(story, styles, summary, parsed_logs, tr):
                 ("RIGHTPADDING", (0, 0), (-1, -1), 5)]
     for path, records in sorted(files.items()):
         records = list(dict.fromkeys(records))
-        concordant = {engine for engine, severity, _, _ in records
-                      if severity in {"threat", "suspicious"}}
         for index, (tool, severity, code, detail) in enumerate(records):
             if index % 4 == 0:
                 row = len(rows)
@@ -2893,9 +2898,9 @@ def append_file_findings(story, styles, summary, parsed_logs, tr):
                 commands.extend([("SPAN", (0, row), (1, row)),
                                  ("BACKGROUND", (0, row), (-1, row), COLOR_LIGHT)])
             marker, label = badges.get(severity, ("i", missing))
-            if len(concordant) > 1 and index == 0:
+            if path in correlated_paths and index == 0:
                 label += tr(" · concordance", " · correlation")
-            engine = "YARA" if tool == "yara" else tool
+            engine = engine_name(tool)
             row = len(rows)
             rows.append([_ReportParagraph(esc(f"[{marker}] {label} · {engine}"), cell),
                          _ReportParagraph(esc(code + (" — " + detail if detail else "")), cell)])
@@ -3167,10 +3172,6 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
             (tr("Exécutables", "Executables"), str(counts.get("executables", "—"))),
             (tr("Fichiers cachés", "Hidden files"), str(counts.get("hidden", "—"))),
         ]))
-        try:
-            from vigil.av_correlation import correlated_files, recorded_indicators
-        except ModuleNotFoundError:
-            from av_correlation import correlated_files, recorded_indicators
         correlations = summary.get("correlations")
         if correlations is None:
             correlations = correlated_files(recorded_indicators(summary["logs"], enrichment))
@@ -3179,7 +3180,8 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
             story.append(Paragraph(tr("Plusieurs moteurs ont signalé le même fichier. Cette concordance ne prouve pas une infection.",
                                        "Multiple engines flagged the same file. This does not prove infection."), styles["StatusDesc"]))
             story.append(av_detail_table([tr("Fichier", "File"), tr("Moteurs", "Engines")],
-                [(str(row["path"]), ", ".join(row["engines"])) for row in correlations], [115, 50], styles))
+                [(str(row["path"]), ", ".join(row["engines"])) for row in correlations], [115, 50], styles,
+                split_rows=False))
         informational = enrichment.get("informational_summary") or {}
         if informational:
             story.append(Paragraph(tr("Indicateurs informatifs", "Informational indicators"), styles["SectionTitle"]))

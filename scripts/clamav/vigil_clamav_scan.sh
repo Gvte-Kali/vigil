@@ -59,6 +59,7 @@ BOLD='\e[1m'
 NC='\e[0m'
 
 . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-terminal.sh"
+vigil_color_policy
 
 print_banner() {
     vigil_logo
@@ -359,7 +360,7 @@ fi
 
 echo ""
 echo -e "${GREEN}Dossiers à scanner :${NC} ${BOLD}${#TARGETS[@]}${NC}"
-for t in "${TARGETS[@]}"; do echo -e "  ${BLUE}•${NC} ${BOLD}$t${NC}"; done
+for t in "${TARGETS[@]}"; do printf '  %b•%b %b%q%b\n' "$BLUE" "$NC" "$BOLD" "$t" "$NC"; done
 echo ""
 
 # --- Options de scan ---
@@ -486,7 +487,7 @@ target_index=0
 for target in "${TARGETS[@]}"; do
     target_name=$(basename "$target")
     SCANNED_DIRS+=("$target_name")
-    echo -e "${BOLD}Scan de $target_name :${NC} $target"
+    printf '%bScan de %q :%b %q\n' "$BOLD" "$target_name" "$NC" "$target"
     echo ""
     mkdir -p "$RAPPORTS_DIR" 2>/dev/null || true
 
@@ -570,21 +571,21 @@ for target in "${TARGETS[@]}"; do
     if [[ "$SCANNED" =~ ^[0-9]+$ ]]; then global_completed=$((global_completed + SCANNED)); fi
     echo ""
     if [ "$CLAM_RC" = "0" ]; then
-        echo -e "${GREEN}✅ Aucun fichier infecté dans $target ($SCANNED fichiers scannés).${NC}"
+        printf '%b✅ Aucun fichier infecté dans %q (%s fichiers scannés).%b\n' "$GREEN" "$target" "$SCANNED" "$NC"
     elif [ "$CLAM_RC" = "1" ]; then
         # Code 1 = menaces détectées : c'est un résultat, pas une erreur d'exécution.
         if [ "$INFECTED_EFFECTIVE" -gt 0 ]; then
-            echo -e "${RED}❌ $INFECTED_EFFECTIVE fichier(s) avec signature malveillante dans $target ($SCANNED scannés).${NC}"
+            printf '%b❌ %s fichier(s) avec signature malveillante dans %q (%s scannés).%b\n' "$RED" "$INFECTED_EFFECTIVE" "$target" "$SCANNED" "$NC"
         fi
         if [ "$ENCRYPTED" -gt 0 ]; then
-            echo -e "${YELLOW}⚠️  $ENCRYPTED archive(s) chiffrée(s) non inspectée(s) dans $target.${NC}"
+            printf '%b⚠️  %s archive(s) chiffrée(s) non inspectée(s) dans %q.%b\n' "$YELLOW" "$ENCRYPTED" "$target" "$NC"
         fi
-        [ "$GEN_LOG" -eq 1 ] && echo -e "${BLUE}Rapport : $RAPPORT${NC}"
+        [ "$GEN_LOG" -eq 1 ] && printf '%bRapport : %q%b\n' "$BLUE" "$RAPPORT" "$NC"
         INFECTED_TOTAL=$((INFECTED_TOTAL + INFECTED_EFFECTIVE))
     else
-        echo -e "${RED}❌ clamscan a rencontré une erreur (code $CLAM_RC) sur $target.${NC}"
+        printf '%b❌ clamscan a rencontré une erreur (code %s) sur %q.%b\n' "$RED" "$CLAM_RC" "$target" "$NC"
         echo -e "${YELLOW}  (code 2 = erreur de base virale ou de lecture ; vérifiez les logs)${NC}"
-        [ "$GEN_LOG" -eq 1 ] && echo -e "${BLUE}Rapport : $RAPPORT${NC}"
+        [ "$GEN_LOG" -eq 1 ] && printf '%bRapport : %q%b\n' "$BLUE" "$RAPPORT" "$NC"
         ERRORS=$((ERRORS + 1))
     fi
     echo ""
@@ -607,11 +608,11 @@ echo -e "${BLUE}========================================${NC}"
 echo -e "${BLUE}  Résumé ClamAV${NC}"
 echo -e "${BLUE}========================================${NC}"
 echo -e "Dossiers scannés : ${#SCANNED_DIRS[@]}"
-for d in "${SCANNED_DIRS[@]}"; do echo -e "  ${BLUE}- $d${NC}"; done
+for d in "${SCANNED_DIRS[@]}"; do printf '  %b- %q%b\n' "$BLUE" "$d" "$NC"; done
 echo -e "Fichiers avec signature malveillante : ${INFECTED_TOTAL}"
 echo -e "Archives chiffrées non inspectées : ${ENCRYPTED_TOTAL}"
 echo -e "Erreurs : ${ERRORS}"
-echo -e "Rapports : $RAPPORTS_DIR/clamav_*_${STAMP}.log"
+printf 'Rapports : %q\n' "$RAPPORTS_DIR/clamav_*_${STAMP}.log"
 
 # --- Génération du rapport PDF consolidé ---
 # Un seul rapport PDF rassemblant tous les dossiers scannés (résumé global +

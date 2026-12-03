@@ -640,7 +640,8 @@ def _acquire(operation, **options):
         if not sys.stdin.isatty() or not sys.stdout.isatty():
             raise ValueError("An interactive terminal is required for acquisition confirmations.")
         argv = acquisition_command(operation, language="en", **options)
-        raise typer.Exit(device_manager.run_job(argv))
+        # The guarded acquisition process owns the exclusive device lease.
+        raise typer.Exit(subprocess.run(argv, check=False).returncode)
 
 
 @acquisition.command("image", cls=CompactCommand, help="Acquire a RAW image with the interactive source and destination checks.",

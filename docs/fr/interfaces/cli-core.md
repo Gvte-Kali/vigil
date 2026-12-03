@@ -103,3 +103,33 @@ vigil --json devices integrity status --target "$TARGET"
 La référence SHA-256 est parcourue en une seule passe. Sans inventaire fiable
 du périmètre, le débit est observé et l'ETA reste inconnue. Les temps d'un
 corpus synthétique en cache ne représentent pas les débits USB ou disque.
+
+### Recette physique de la phase 1 sous Parrot OS
+
+1. Sur une VM Parrot avec accès USB direct, utiliser une source de test et
+   une destination sacrifiable, clairement identifiées par numéro de série.
+   Démarrer Vigil, brancher la source et vérifier qu'elle reste démontée
+   hors de Vigil. Monter en zone Investigation et confirmer RO avec
+   `vigil --json devices verify` et `lsblk -o NAME,SERIAL,RO,MOUNTPOINTS`.
+2. Depuis le terminal classique et le terminal intégré, lancer un scan
+   ClamAV/YARA avec une archive chiffrée, une fixture de détection et
+   quelques fichiers ignorés. Réduire le terminal à 40 colonnes et refaire
+   avec `NO_COLOR=1`. Comparer les alertes, limites et concordances entre
+   l'affichage, les journaux, les résultats JSON et le PDF. En analyse
+   d'affaire, vérifier que le montage est conservé.
+3. Avec la source démontée, lancer `vigil acquisition image` et
+   `vigil acquisition clone` sur des supports jetables. Tester
+   l'annulation, Ctrl+D et Ctrl+C à la sélection et à la confirmation,
+   puis Ctrl+C pendant une copie sacrifiable. Comparer les modes et les
+   montages avant/après, vérifier la restitution du verrou d'opération et
+   l'absence de changement sur la source. Vérifier la SHA-256 et la
+   traçabilité après une acquisition complète. L'imageur historique
+   E01/AFF requiert une source déjà RO et une destination accessible en RW.
+4. Fermer Vigil, confirmer la restitution des protections et des
+   montages de session, puis recommencer après un arrêt brutal simulé.
+   Ouvrir et imprimer une couverture A4 en niveaux de gris pour vérifier
+   les logos, le verdict et les zones de commentaires et de signature.
+
+Le journal brut ClamAV est conservé. Son format texte délimité par des
+retours à la ligne ne permet pas de reconstituer de façon certaine un nom
+de fichier qui contient lui-même un saut de ligne.

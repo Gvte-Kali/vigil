@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Stream ClamAV logs unchanged; refresh activity independently of engine output."""
 import argparse
-import json
 import os
 import queue
 import stat
@@ -11,6 +10,7 @@ import time
 from pathlib import Path
 from collections import deque
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from vigil.av_correlation import clamav_detection
 from vigil.progress import LiveActivity, RecentRate, duration, safe
 from vigil.terminal_panels import scan_dashboard
 
@@ -84,14 +84,16 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
             log.write(value)
             log.flush()
             last = time.monotonic()
-            line = value.decode("utf-8", "backslashreplace").rstrip("\r\n").replace("\a", "")
-            path, separator, result = line.rpartition(": ")
-            if separator and (result == "OK" or result.endswith(" FOUND")):
+            line = value.decode("utf-8", "backslashreplace").removesuffix("\n").removesuffix("\r")
+            detection = clamav_detection(line)
+            ok = line.endswith(": OK")
+            if ok or detection:
+                path, signature = detection or (line[:-4], "")
                 done += 1
                 last_path = path
-                if result.startswith("Heuristics.Encrypted.") and result.endswith(" FOUND"):
+                if signature.startswith("Heuristics.Encrypted."):
                     encrypted += 1
-                elif result.endswith(" FOUND"):
+                elif signature:
                     infected += 1
                 rate.observe(done)
             elif line.endswith(" ERROR") or line.upper().startswith(("ERROR:", "LIBCLAMAV ERROR:")):
@@ -102,9 +104,8 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
             if notable:
                 with event_lock:
                     recent_events.append(line)
-            if verbose or not (tty or embedded) or notable:
-                if not (line.endswith(": OK") and not verbose and (tty or embedded)):
-                    activity.message(line)
+            if verbose or not ok or not (tty or embedded):
+                activity.message(line)
     if tty or embedded:
         activity.message(f"Engine output closed | {done} results | elapsed {duration(time.monotonic()-activity.started)}")
     return 2 if failed else 0

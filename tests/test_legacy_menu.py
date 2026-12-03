@@ -30,3 +30,35 @@ vigil_confirmation_panel Cloning /dev/sdb /dev/sdc "All data will be lost"
                      "scripts/clamav/vigil_clamav_full_scan.sh"):
             with self.subTest(path=path):
                 subprocess.run(["bash", "-n", str(ROOT / path)], check=True)
+
+    def test_legacy_colors_respect_no_color(self):
+        result = subprocess.run(
+            ["bash", "-c", r'. scripts/lib/vigil-terminal.sh; RED="\e[31m"; NC="\e[0m"; vigil_color_policy; printf "%bhello%b\n" "$RED" "$NC"'],
+            cwd=ROOT, text=True, capture_output=True, check=True,
+            env={**os.environ, "NO_COLOR": "", "TERM": "xterm"},
+        )
+        self.assertEqual(result.stdout, "hello\n")
+
+    def test_legacy_clone_uses_guarded_cli_and_records_cancellation(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            case = base / "data/projects/Atlas"
+            case.mkdir(parents=True)
+            (base / "data/active_user").write_text("Camille\x1bTest\n")
+            (base / "data/active_project").write_text("Atlas\n")
+            launcher = base / ".venv/bin/vigil"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 130\n')
+            launcher.chmod(0o700)
+            result = subprocess.run(
+                ["bash", str(ROOT / "scripts/imager/vigil_disk_clone.sh")],
+                env={**os.environ, "VIGIL_BASE": directory}, text=True, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 130)
+            self.assertEqual(result.stdout, "acquisition\nclone\n")
+            log = (case / "chain_of_custody.log").read_text()
+            self.assertIn("Status:start", log)
+            self.assertIn("Status:cancelled", log)
+            self.assertNotIn(chr(27), log)

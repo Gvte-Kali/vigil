@@ -14,6 +14,7 @@ BOLD='\e[1m'
 NC='\e[0m'
 
 . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-terminal.sh"
+vigil_color_policy
 . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-device-ops.sh"
 vigil_device_begin
 
@@ -215,8 +216,12 @@ while IFS= read -r line; do
     vigil_menu_item "$(( SOURCE_NUM + 1 ))" "/dev/$NAME"
     vigil_menu_field "$(vigil_text Taille Size)" "$SIZE"
     vigil_menu_field "$(vigil_text Modèle Model)" "${MODEL:-?}"
-    echo -e "       ${GREY}Bus:${NC} ${_tran:-?}  ${GREY}Vendor:${NC} ${_vendor:-?}  ${GREY}Série:${NC} ${_serial:-?}  ${GREY}(amovible)${NC}"
-    echo -e "       ${GREY}Partitions:${NC} ${_npart}  ${GREY}FS:${NC} ${_fstype:-aucun}  ${GREY}Monté:${NC} ${_mount:-non}"
+    vigil_menu_field Bus "${_tran:-?}"
+    vigil_menu_field Vendor "${_vendor:-?}"
+    vigil_menu_field Partitions "$_npart"
+    vigil_menu_field Serial "${_serial:-?}"
+    vigil_menu_field Mounted "${_mount:-non}"
+    vigil_menu_field Filesystem "${_fstype:-aucun}"
     echo ""
     SOURCE_NUM=$((SOURCE_NUM + 1))
 done < <(lsblk -P -o NAME,TYPE,SIZE,MODEL 2>/dev/null | grep 'TYPE="disk"')
@@ -247,29 +252,14 @@ echo -e "${GREEN}Disque source sélectionné :${NC} ${BOLD}$SOURCE_DEV${NC}"
 # Vérifier que le disque source n'est pas monté
 SOURCE_MOUNTED=$(lsblk -ln -o MOUNTPOINT "$SOURCE_DEV" 2>/dev/null | grep -v '^$' | head -1 || true)
 if [ -n "$SOURCE_MOUNTED" ]; then
-    echo -e "${YELLOW}⚠️  Le disque source $SOURCE_DEV est monté (ex. $SOURCE_MOUNTED).${NC}"
-    echo -e "${YELLOW}    Il sera forcé en lecture seule avant la copie.${NC}"
+    fail "Source montée / Mounted source."
 fi
-
-# Forcer le disque source en lecture seule (garantie d'intégrité forensique)
-echo -e "${YELLOW}Verrouillage du disque source en lecture seule...${NC}"
-if sudo blockdev --setro "$SOURCE_DEV" 2>/dev/null; then
-    echo -e "${GREEN}✅ Disque source verrouillé en lecture seule.${NC}"
-else
-    echo -e "${YELLOW}⚠️  blockdev --setro a échoué sur le disque source.${NC}"
-fi
-# Vérifier l'état RO réel : on ne continue QUE si le disque est confirmé en
-# lecture seule, afin de ne jamais écrire sur le disque source (intégrité de
-# la preuve). On retente le verrouillage si nécessaire.
-_ro_state=$(lsblk -no RO "$SOURCE_DEV" 2>/dev/null | head -n1 | tr -d '[:space:]')
-if [ "$_ro_state" != "1" ]; then
-    sudo blockdev --setro "$SOURCE_DEV" 2>/dev/null || true
-    _ro_state=$(lsblk -no RO "$SOURCE_DEV" 2>/dev/null | head -n1 | tr -d '[:space:]')
-fi
-if [ "$_ro_state" != "1" ]; then
-    fail "Impossible de verrouiller le disque source $SOURCE_DEV en lecture seule. Abandon (sécurité forensique)."
-fi
-echo -e "${GREEN}✓ Lecture seule confirmée (RO=1) sur $SOURCE_DEV.${NC}"
+SOURCE_SEQUENCE=$(cat -- "/sys/class/block/${SOURCE_DEV##*/}/diskseq") || exit 1
+check_source() {
+    [ "$(cat -- "/sys/class/block/${SOURCE_DEV##*/}/diskseq" 2>/dev/null)" = "$SOURCE_SEQUENCE" ] &&
+        [ "$(sudo blockdev --getro "$SOURCE_DEV" 2>/dev/null)" = 1 ]
+}
+check_source || fail "La source doit déjà être protégée en lecture seule / The source must already be read-only."
 
 # Nom de base de l'image : généré automatiquement (horodatage), sans saisie utilisateur.
 IMAGE_ID="$(date +%Y%m%d%H%M%S)"
@@ -306,7 +296,7 @@ echo ""
 
 while true; do
     echo -ne "${BOLD}${YELLOW}Entrez le format de sortie (1-3) : ${NC}"
-    read -r FORMAT_CHOICE
+    read -r FORMAT_CHOICE || exit 130
     [ -z "$FORMAT_CHOICE" ] && { echo -e "${RED}❌ Veuillez choisir un format (1, 2 ou 3).${NC}"; continue; }
     case "$FORMAT_CHOICE" in
         1)
@@ -328,7 +318,7 @@ while true; do
             echo ""
             while true; do
                 echo -ne "${BOLD}${YELLOW}Extension RAW (1-3) [2] : ${NC}"
-                read -r RAW_EXT_CHOICE
+                read -r RAW_EXT_CHOICE || exit 130
                 [ -z "$RAW_EXT_CHOICE" ] && RAW_EXT_CHOICE="2"
                 case "$RAW_EXT_CHOICE" in
                     1) IMAGE_EXT="raw"; break ;;
@@ -382,7 +372,7 @@ _default_name="image_$(date +%Y%m%d_%H%M%S)"
 echo -e "${GREY}Par défaut : ${_default_name}${NC}"
 while true; do
     echo -ne "${BOLD}${YELLOW}Nom de l'image [${_default_name}] : ${NC}"
-    read -r IMAGE_NAME
+    read -r IMAGE_NAME || exit 130
     [ -z "$IMAGE_NAME" ] && IMAGE_NAME="$_default_name"
     # Nettoyer le nom : pas de séparateur de chemin, ni d'espaces en début/fin
     IMAGE_NAME=$(echo "$IMAGE_NAME" | tr -d '/' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
@@ -410,7 +400,7 @@ echo -e "  ${BOLD}${BLUE}[2]${NC}  ${BOLD}Emplacement local${NC}  ${GREY}(sur ce
 echo -e "        ${GREY}Choix du dossier de destination (réserve 20% du disque système)${NC}"
 echo ""
 echo -ne "${BOLD}${YELLOW}Entrez votre choix (1-2) : ${NC}"
-read -r TARGET_MODE_CHOICE
+read -r TARGET_MODE_CHOICE || exit 130
 
 case "$TARGET_MODE_CHOICE" in
     1)
@@ -422,27 +412,37 @@ case "$TARGET_MODE_CHOICE" in
         echo -e "${GREEN}Mode : Emplacement local${NC}"
         ;;
     *)
-        # Remettre le disque source en RW avant d'abandonner
-        sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
         fail "Choix invalide : $TARGET_MODE_CHOICE"
         ;;
 esac
 
 TARGET_POINT=""
+TARGET_MOUNTED=0
 _cleanup_target() {
-    if [ -n "$TARGET_POINT" ] && mountpoint -q "$TARGET_POINT" 2>/dev/null; then
-        sudo umount "$TARGET_POINT" 2>/dev/null || sudo umount -l "$TARGET_POINT" 2>/dev/null || true
+    if [ "$TARGET_MOUNTED" -eq 1 ] && mountpoint -q "$TARGET_POINT" 2>/dev/null; then
+        sudo umount "$TARGET_POINT" || return 1
+        TARGET_MOUNTED=0
     fi
     [ -n "$TARGET_POINT" ] && [ -d "$TARGET_POINT" ] && sudo rmdir "$TARGET_POINT" 2>/dev/null || true
 }
-trap _cleanup_target SIGHUP SIGINT SIGTERM
+trap '_cleanup_target || exit 1' EXIT
+trap 'exit 130' SIGINT
+trap 'exit 143' SIGTERM
+trap 'exit 129' SIGHUP
+
+confirm_acquisition() {
+    vigil_confirmation_panel "$(vigil_text 'Confirmation de l’acquisition' 'Confirm acquisition')" \
+        "$SOURCE_DEV" "$1" "$(vigil_text 'Une image sera écrite sur la destination.' 'An image will be written to the destination.')"
+    vigil_prompt "$(vigil_text 'Saisissez ACQUERIR pour continuer :' 'Type ACQUERIR to continue:')"
+    read -r answer && [ "$answer" = ACQUERIR ] || exit 130
+}
 
 if [ "$TARGET_MODE" = "external" ]; then
     # --- 3.1. Détection du disque cible externe ---
     echo ""
     echo -e "${YELLOW}Veuillez brancher le disque cible qui accueillera la copie.${NC}"
     echo -ne "${BOLD}${YELLOW}Appuyez sur Entrée une fois le disque branché... ${NC}"
-    read -r
+    read -r || exit 130
     sleep 2
 
     # Lister les disques amovibles (RM=1) non montés, en excluant la source
@@ -470,14 +470,17 @@ if [ "$TARGET_MODE" = "external" ]; then
             vigil_menu_item "$(( TARGET_NUM + 1 ))" "/dev/$NAME"
             vigil_menu_field "$(vigil_text Taille Size)" "$SIZE"
             vigil_menu_field "$(vigil_text Modèle Model)" "${MODEL:-?}"
-            echo -e "       ${GREY}Bus:${NC} ${_tran:-?}  ${GREY}Vendor:${NC} ${_vendor:-?}  ${GREY}Série:${NC} ${_serial:-?}  ${GREY}Partitions:${NC} $_npart  ${GREY}Monté:${NC} ${_mount:-non}"
+            vigil_menu_field Bus "${_tran:-?}"
+            vigil_menu_field Vendor "${_vendor:-?}"
+            vigil_menu_field Partitions "$_npart"
+            vigil_menu_field Serial "${_serial:-?}"
+            vigil_menu_field Mounted "${_mount:-non}"
             echo ""
             TARGET_NUM=$((TARGET_NUM + 1))
         fi
     done < <(lsblk -P -o NAME,TYPE,SIZE,MODEL 2>/dev/null | grep 'TYPE="disk"')
 
     if [ "$TARGET_NUM" -eq 0 ]; then
-        sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
         fail "Aucun disque cible externe détecté. Branchez un disque USB et réessayez."
     fi
 
@@ -485,7 +488,6 @@ if [ "$TARGET_MODE" = "external" ]; then
         echo -ne "${BOLD}${YELLOW}Entrez le numéro du disque cible (ou \"q\" pour quitter) : ${NC}"
         read -r TARGET_CHOICE || TARGET_CHOICE=q
         if [ "$TARGET_CHOICE" = "q" ]; then
-            sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
             echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"
             _cleanup_target
             final_pause
@@ -502,8 +504,8 @@ if [ "$TARGET_MODE" = "external" ]; then
     echo ""
     echo -e "${GREEN}Disque cible sélectionné :${NC} ${BOLD}$TARGET_DEV${NC}"
 
-    # Déverrouiller le disque cible (il était peut-être en RO)
-    sudo blockdev --setrw "$TARGET_DEV" 2>/dev/null || true
+    # Une destination déjà accessible en RW est requise.
+    [ "$(sudo blockdev --getro "$TARGET_DEV" 2>/dev/null)" = 0 ] || fail "Destination RO / Read-only destination."
 
     # Chercher une partition montable sur le disque cible (1ère ou 2e partition)
     TARGET_PART=""
@@ -523,34 +525,32 @@ if [ "$TARGET_MODE" = "external" ]; then
     done
 
     if [ -z "$TARGET_PART" ]; then
-        sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
         fail "Aucune partition montable trouvée sur $TARGET_DEV. Partitionnez/formatez le disque cible d'abord."
     fi
 
     echo -e "${YELLOW}Montage de la partition cible $TARGET_PART en lecture/écriture...${NC}"
+    confirm_acquisition "$TARGET_PART"
     TARGET_POINT=$(mktemp -dp /tmp/ .vigilimg.XXXXXXXX)
     _mount_opts=""
     _fst=$(lsblk -no FSTYPE "$TARGET_PART" 2>/dev/null | head -n1 | tr -d '[:space:]')
     [ "$_fst" = "ntfs" ] && _mount_opts="-o big_writes"
     if ! sudo mount $_mount_opts "$TARGET_PART" "$TARGET_POINT" 2>/dev/null; then
-        sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
         _cleanup_target
         fail "Échec du montage de $TARGET_PART"
     fi
+    TARGET_MOUNTED=1
 
     # Vérifier qu'on peut écrire
-    if ! sudo touch "$TARGET_POINT/.vigil_rw_test" 2>/dev/null; then
-        sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
+    if ! _rw_probe=$(sudo mktemp -- "$TARGET_POINT/.vigil-rw.XXXXXXXX"); then
         _cleanup_target
         fail "Impossible d'écrire sur la partition cible $TARGET_PART"
     fi
-    sudo rm -f "$TARGET_POINT/.vigil_rw_test" 2>/dev/null || true
+    sudo rm -f -- "$_rw_probe" 2>/dev/null || true
     echo -e "${GREEN}✅ Partition cible montée :${NC} $TARGET_PART → $TARGET_POINT"
 
     # Dossier d'images sur la cible
     IMAGE_DIR="$TARGET_POINT/vigil_images"
     sudo mkdir -p "$IMAGE_DIR" 2>/dev/null || {
-        sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
         _cleanup_target
         fail "Impossible de créer $IMAGE_DIR"
     }
@@ -566,7 +566,7 @@ else
     echo -e "${GREY}Par défaut : ${_default_dir}${NC}"
     while true; do
         echo -ne "${BOLD}${YELLOW}Dossier de destination [${_default_dir}] : ${NC}"
-        read -r IMAGE_DIR
+        read -r IMAGE_DIR || exit 130
         [ -z "$IMAGE_DIR" ] && IMAGE_DIR="$_default_dir"
         # Nettoyer et convertir en chemin absolu
         IMAGE_DIR=$(echo "$IMAGE_DIR" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
@@ -580,7 +580,7 @@ else
         fi
         break
     done
-    echo -e "${GREEN}Dossier :${NC} ${BOLD}$IMAGE_DIR${NC}"
+    vigil_menu_field "$(vigil_text Dossier Folder)" "$IMAGE_DIR"
 
     echo ""
     echo -e "${YELLOW}Vérification de l'espace disque local...${NC}"
@@ -622,7 +622,6 @@ else
     echo ""
 
     if [ "$USABLE_BYTES" -le 0 ]; then
-        sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
         fail "Espace local insuffisant : la réserve de 20% n'est pas satisfaite. Utilisez un disque cible externe."
     fi
 
@@ -633,9 +632,8 @@ else
         echo -e "${YELLOW}   La compression EWF peut réduire la taille, mais ce n'est pas garanti.${NC}"
         echo ""
         echo -ne "${BOLD}${YELLOW}Continuer quand même ? (o/n) : ${NC}"
-        read -r LOCAL_FORCE
+        read -r LOCAL_FORCE || exit 130
         if [ "$LOCAL_FORCE" != "o" ] && [ "$LOCAL_FORCE" != "O" ] && [ "$LOCAL_FORCE" != "y" ] && [ "$LOCAL_FORCE" != "Y" ]; then
-            sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
             echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"
             final_pause
             exit 0
@@ -646,10 +644,10 @@ else
     fi
 
     # Création du dossier de destination local (choisi plus haut)
+    confirm_acquisition "$IMAGE_DIR"
     mkdir -p "$IMAGE_DIR" 2>/dev/null || {
         # Réessayer via sudo si l'utilisateur n'a pas les droits
         sudo mkdir -p "$IMAGE_DIR" 2>/dev/null || {
-            sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
             fail "Impossible de créer $IMAGE_DIR"
         }
     }
@@ -657,7 +655,9 @@ else
 fi
 
 clear_banner
-echo -e "${BLUE}Source : ${BOLD}$SOURCE_DEV${NC}  ${GREY}• Format : ${BOLD}$OUTPUT_FORMAT${NC}  ${GREY}• Cible : ${BOLD}${IMAGE_DIR}${NC}"
+vigil_menu_field Source "$SOURCE_DEV"
+vigil_menu_field Format "$OUTPUT_FORMAT"
+vigil_menu_field "$(vigil_text Cible Destination)" "$IMAGE_DIR"
 echo ""
 # ============================================================================
 # 4. ACQUISITION (selon le format choisi)
@@ -679,6 +679,7 @@ _device_info=$(lsblk -d -o NAME,SIZE,VENDOR,MODEL,SERIAL,REV,TRAN "$SOURCE_DEV" 
 _description="Vigil imager | Source: $_device_info | User: $ACTIVE_USER"
 _imager_error=""
 
+check_source || fail "Identité ou lecture seule de la source non confirmée / Source identity or read-only mode unconfirmed."
 case "$OUTPUT_FORMAT" in
     raw)
         # --- RAW via dc3dd : copie bit-à-bit fiable avec hash intégré ---
@@ -849,12 +850,8 @@ echo -e "${YELLOW}Synchronisation des écritures...${NC}"
 sync
 sleep 2
 
-# Libérer le disque source (remise en RW)
-echo -e "${YELLOW}Déverrouillage du disque source...${NC}"
-sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
-
 # Démonter la cible si externe
-_cleanup_target
+_cleanup_target || ERRORS=$((ERRORS + 1))
 
 echo ""
 if [ "$ERRORS" -gt 0 ]; then

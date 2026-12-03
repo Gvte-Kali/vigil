@@ -124,7 +124,8 @@ class LiveActivity:
             try:
                 from rich.console import Console
                 from rich.live import Live
-                console = Console(file=self.stream, force_terminal=True, no_color="NO_COLOR" in os.environ,
+                console = Console(file=self.stream, force_terminal=True,
+                                  color_system=None if "NO_COLOR" in os.environ else "auto",
                                   highlight=False, markup=False)
                 self.live = Live(console=console, auto_refresh=False, transient=True,
                                  redirect_stdout=False, redirect_stderr=False)

@@ -22,15 +22,23 @@ def correlated_files(findings):
             for path, engines in sorted(grouped.items()) if len(engines) > 1]
 
 
+def clamav_detection(line):
+    """Parse one engine record without rewriting its evidence path."""
+    if line.startswith("Vigil ClamAV metadata: ") or not line.endswith(" FOUND"):
+        return None
+    path, separator, signature = line[:-6].rpartition(": ")
+    if separator and path and signature:
+        return path, signature
+    return None
+
+
 def recorded_indicators(logs, enrichment):
     for log in logs:
-        with log.open(encoding="utf-8", errors="replace") as stream:
+        with log.open(encoding="utf-8", errors="replace", newline="\n") as stream:
             for raw in stream:
-                line = raw.rstrip("\r\n")
-                if line.startswith("Vigil ClamAV metadata: ") or not line.endswith(" FOUND"):
-                    continue
-                path, sep, signature = line[:-6].rpartition(": ")
-                if sep and path:
+                detection = clamav_detection(raw.removesuffix("\n").removesuffix("\r"))
+                if detection:
+                    path, signature = detection
                     yield {"path": path, "tool": "ClamAV", "code": signature,
                            "severity": "uninspected" if signature.startswith("Heuristics.Encrypted.") else "threat"}
     for record in (enrichment or {}).get("findings", []):

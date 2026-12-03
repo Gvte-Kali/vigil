@@ -1,4 +1,10 @@
 # Presentation for human-facing scripts. Safe to source from POSIX sh.
+vigil_color_policy() {
+    if [ -n "${NO_COLOR+x}" ] || [ "${TERM:-dumb}" = dumb ]; then
+        RED='' GREEN='' YELLOW='' BLUE='' GREY='' GRAY='' CYAN='' BOLD='' DIM='' NC=''
+    fi
+}
+
 vigil_style() {
     if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR+x}" ]; then
         printf '\033[%sm%s\033[0m\n' "$1" "$2"

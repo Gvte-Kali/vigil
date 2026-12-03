@@ -29,7 +29,6 @@ def panel(title, content):
 
 def operation_dashboard(title, context, metrics, status, events=()):
     from rich.console import Group
-    from rich.table import Table
     from rich.text import Text
     from rich.progress_bar import ProgressBar
     context_panel = panel(title, key_values(context))
@@ -44,6 +43,11 @@ def operation_dashboard(title, context, metrics, status, events=()):
     recent = panel("Recent events", Group(*(Text(safe(event)) for event in events))
                    if events else Text("No notable events", style="dim"))
     return Group(context_panel, values, progress, recent)
+
+
+def workflow_elapsed(detail):
+    prefix, separator, _ = detail.partition(" | ")
+    return [("Workflow elapsed", prefix.removeprefix("Total "))] if separator and prefix.startswith("Total ") else []
 
 
 def scan_dashboard(state, elapsed, dots, percent, detail, *, total, offset, expected,
@@ -64,7 +68,7 @@ def scan_dashboard(state, elapsed, dots, percent, detail, *, total, offset, expe
         (percent, ("Waiting for engine output" if quiet >= 15 else "Scanning") + dots,
          [("Target", f"{target_index}/{target_count}"),
           ("Progress", f"{percent}%" if percent is not None else "Unknown"),
-          ("Elapsed", duration(elapsed + elapsed_offset)), ("ETA", eta),
+          ("Elapsed", duration(elapsed + elapsed_offset)), *workflow_elapsed(detail), ("ETA", eta),
           ("Engine silence", f"{int(quiet)} s"), ("Last result", latest or "—")]),
         events,
     )
@@ -82,7 +86,7 @@ def enrichment_dashboard(state, elapsed, dots, percent, detail):
     label, count, metrics, events = state
     return operation_dashboard("VIGIL / ADDITIONAL CHECKS",
         [("Phase", label)], [("Files visited", count), *metrics],
-        (None, label + dots, [("Elapsed", duration(elapsed)), ("ETA", "Unknown")]), events)
+        (None, label + dots, [("Elapsed", duration(elapsed)), *workflow_elapsed(detail), ("ETA", "Unknown")]), events)
 
 
 def result_panel(title, rows, *, stream=None):
@@ -96,7 +100,7 @@ def result_panel(title, rows, *, stream=None):
         return
     try:
         from rich.console import Console
-        Console(file=stream, no_color="NO_COLOR" in os.environ).print(panel(title, key_values(rows)))
+        Console(file=stream, color_system=None if "NO_COLOR" in os.environ else "auto").print(panel(title, key_values(rows)))
     except ImportError:
         for key, value in rows:
             print(f"{safe(key)}: {safe(value)}", file=stream)

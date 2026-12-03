@@ -242,3 +242,41 @@ class AcquisitionTest(unittest.TestCase):
             with vigil_progress.indeterminate("Synchronisation"):
                 pass
         self.assertEqual(stream.getvalue(), "\nSynchronisation…\n")
+
+
+class AcquisitionLaunchTest(unittest.TestCase):
+    def test_cli_delegates_device_lease_and_propagates_cancellation(self):
+        import typer
+        from contextlib import nullcontext
+        from vigil import cli, dev_mode, device_manager
+
+        with patch.object(cli, "command", side_effect=nullcontext), \
+                patch.object(dev_mode, "active", return_value=False), \
+                patch.object(cli.sys.stdin, "isatty", return_value=True), \
+                patch.object(cli.sys.stdout, "isatty", return_value=True), \
+                patch.object(device_manager, "run_job") as parent_lease, \
+                patch.object(cli.subprocess, "run", return_value=subprocess.CompletedProcess([], 130)) as child:
+            with self.assertRaises(typer.Exit) as error:
+                cli._acquire("clone")
+        self.assertEqual(error.exception.exit_code, 130)
+        parent_lease.assert_not_called()
+        child.assert_called_once_with(acquisition_command("clone", language="en"), check=False)
+
+    def test_clone_refusal_eof_and_interrupt_never_open_devices(self):
+        from unittest.mock import Mock
+
+        run = acquisition["run"]
+        source = {"name": "/dev/source", "size": 512}
+        target = {"name": "/dev/target", "size": 1024}
+        for refusal in (InterruptedError, EOFError, KeyboardInterrupt):
+            with self.subTest(refusal=refusal), patch.dict(run.__globals__, {
+                "triage_usb": Mock(), "choose": Mock(return_value=(source, None, "1")),
+                "check_disk": Mock(), "choose_target": Mock(return_value=(target, None, "2")),
+                "block_device": (block_device := Mock()), "writable_target": (writable_target := Mock()),
+            }), patch("builtins.input", return_value="no",
+                      side_effect=None if refusal is InterruptedError else refusal), \
+                    patch("sys.stdout", new_callable=io.StringIO):
+                with self.assertRaises(refusal):
+                    run("clone", None)
+                block_device.assert_not_called()
+                writable_target.assert_not_called()

@@ -395,7 +395,8 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
         print(tr("  Cible  :", "  Target:") + f" {menu_text(target['name'])} · {menu_size(target['size'])}\n")
         print(terminal_style(tr("Les données de la cible seront écrasées sur la longueur de la source.", "Target data will be overwritten up to the size of the source."), "1;91"))
         confirmation = f"ECRASER {target['name']}"
-        if input(terminal_style(tr(f"\nSaisissez {confirmation} : ", f"\nType {confirmation}: "), "1;93")).strip() != confirmation:
+        displayed_confirmation = menu_text(confirmation)
+        if input(terminal_style(tr(f"\nSaisissez {displayed_confirmation} : ", f"\nType {displayed_confirmation}: "), "1;93")).strip() != confirmation:
             raise InterruptedError(tr("Clonage annulé.", "Cloning cancelled."))
         timings, started = {}, time.monotonic()
         with block_device(source, sequence, source=True) as origin:
@@ -492,9 +493,12 @@ def main():
             run(args.operation, args.local_default, local_directory=args.local_directory, external=args.external,
                 data_directory=args.data_directory, filename=args.filename)
         return 0
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError, KeyboardInterrupt, EOFError) as error:
+    except (InterruptedError, KeyboardInterrupt, EOFError):
+        print(terminal_style(tr("\nAcquisition annulée.", "\nAcquisition cancelled."), "93", stream=sys.stderr), file=sys.stderr)
+        return 130
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         diagnostic = getattr(error, "stderr", None) or str(error)
-        print(terminal_style(f"\nAcquisition non validée : {diagnostic}", "91", stream=sys.stderr), file=sys.stderr)
+        print(terminal_style(f"\nAcquisition non validée : {menu_text(diagnostic)}", "91", stream=sys.stderr), file=sys.stderr)
         return 1
 
 

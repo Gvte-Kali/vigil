@@ -11,9 +11,9 @@ import tempfile
 
 
 try:
-    from .av_correlation import correlated_files, recorded_indicators
+    from .av_correlation import clamav_detection, correlated_files, recorded_indicators
 except ImportError:
-    from av_correlation import correlated_files, recorded_indicators
+    from av_correlation import clamav_detection, correlated_files, recorded_indicators
 
 METADATA = "antivirus-report.json"
 
@@ -87,9 +87,9 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
         scanned_count = infected_count = None
         signals = {key: set() for key in ("encrypted", "test", "tool", "threat")}
         summary = False
-        with log.open(encoding="utf-8", errors="replace") as stream:
+        with log.open(encoding="utf-8", errors="replace", newline="\n") as stream:
             for raw in stream:
-                line = raw.rstrip()
+                line = raw.removesuffix("\n").removesuffix("\r")
                 if line.startswith("Vigil ClamAV metadata: "):
                     continue
                 if not summary and line.startswith("/") and line.endswith(": Empty file"):
@@ -101,8 +101,8 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
                     scanned_count = int(match[1])
                 if summary and (match := re.fullmatch(r"Infected files:\s*(\d+)", line)):
                     infected_count = int(match[1])
-                if line.endswith(" FOUND") and ": " in line:
-                    filename, signature = line.removesuffix(" FOUND").rsplit(": ", 1)
+                if detection := clamav_detection(line):
+                    filename, signature = detection
                     signals[clamav_signal(signature)].add(filename)
                 if re.match(r"^(?:LibClamAV )?WARNING\b", line, re.I):
                     engine_warnings = True

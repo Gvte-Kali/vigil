@@ -103,3 +103,30 @@ vigil --json devices integrity status --target "$TARGET"
 SHA-256 reads the tree in one pass. Without a trusted total, measured
 throughput is shown and the ETA remains unknown. Cached synthetic workloads
 do not represent USB or disk performance.
+
+### Phase 1 physical acceptance on Parrot OS
+
+1. In a Parrot VM with USB passthrough, identify a test source and a
+   disposable destination by serial number. Start Vigil, connect the
+   source, and check that it stays unmounted outside Vigil. Mount it in
+   Investigation and verify RO with `vigil --json devices verify` and
+   `lsblk -o NAME,SERIAL,RO,MOUNTPOINTS`.
+2. In the regular and embedded terminals, run a ClamAV/YARA scan against
+   a test detection, an encrypted archive, and a few skipped files.
+   Narrow the terminal to 40 columns and repeat with `NO_COLOR=1`.
+   Compare alerts, coverage limits, and correlations in the display,
+   logs, JSON results, and PDF. A case scan should preserve its mounts.
+3. With the source unmounted, run `vigil acquisition image` and
+   `vigil acquisition clone` with disposable media. Test cancellation,
+   Ctrl+D, and Ctrl+C at selection and confirmation, then Ctrl+C during
+   a disposable copy. Compare block modes and mounts before and after,
+   confirm the operation lease is released, and check the source is
+   unchanged. Verify SHA-256 and audit records after a complete run.
+   The historical E01/AFF imager requires an already RO source and a
+   writable destination.
+4. Close Vigil and verify session protections and mounts are restored.
+   Repeat after a simulated crash. Open and print an A4 cover in
+   grayscale to check both logos, the verdict, comments, and signature.
+
+The raw ClamAV log is retained. Its line-delimited text format makes
+reconstruction ambiguous when a filename contains a literal newline.
