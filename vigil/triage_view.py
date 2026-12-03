@@ -84,8 +84,8 @@ def main():
                 # Preserve the actual selectable index; never renumber disks.
                 if any(re.match(r"^\[\d+\]", item.plain.strip()) for item in disk):
                     disk.append(Text(""))
-                choice = Text(f"[{match[1]}]", style="bold black on bright_cyan")
-                choice.append("  " + match[2], style="bold bright_white")
+                choice = Text(f"[{match[1]}]", style="bold white on blue")
+                choice.append("  " + match[2], style="bold bright_white on default")
                 disk.append(choice)
                 continue
             if not content:
