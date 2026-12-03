@@ -122,20 +122,24 @@ def legacy_mount_command(operation, state, case_id, name, operator, *, run_id=No
         "unmount": "analyse/vigil_usb_umount.sh",
         "scan": "clamav/vigil_clamav_full_scan.sh",
     }
-    if operation not in names or not re.fullmatch(r"[0-9a-f]{32}", case_id):
+    if operation not in names or (not case_id and operation != "unmount") or (case_id and not re.fullmatch(r"[0-9a-f]{32}", case_id)):
+        raise ValueError("invalid historical mount context")
+    if not isinstance(operator, str) or not operator.strip():
         raise ValueError("invalid historical mount context")
     base = legacy_base()
     script = base / "scripts" / names[operation]
     if not script.is_file():
         raise ValueError(f"legacy script unavailable: {script}")
-    directory = case_storage_directory(state, case_id)
+    directory = case_storage_directory(state, case_id) if case_id else state.parent / "device-operations"
+    if directory.resolve() != directory.absolute() or directory.resolve().is_relative_to("/investigation"):
+        raise ValueError("invalid mount log directory")
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
 
     def label(value):
         return "".join(character if character.isprintable() else " " for character in value)
 
     context = [f"VIGIL_BASE={base}", f"VIGIL_DATA_DIR={data_directory(base)}",
-               f"VIGIL_LEGACY_PROJECT={label(name)}",
+               f"VIGIL_LEGACY_PROJECT={label(name) if case_id else '(no-project)'}",
                f"VIGIL_ACTIVE_USER={label(operator)}", f"VIGIL_LEGACY_CASE_DIR={directory}",
                f"VIGIL_INTEGRITY_DIR={integrity_directory()}"]
     arguments = []

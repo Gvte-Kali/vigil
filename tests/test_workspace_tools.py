@@ -37,6 +37,17 @@ class WorkspaceToolsTest(unittest.TestCase):
                     self.assertIn("VIGIL_CASE_INTEGRITY=auto", argv)
             self.assertFalse((root / "active_project").exists())
 
+    def test_recovery_unmount_without_active_case(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            argv = legacy_mount_command("unmount", state, "", "", "Alice")
+            self.assertIn("VIGIL_LEGACY_PROJECT=(no-project)", argv)
+            self.assertIn("VIGIL_CASE_INTEGRITY=auto", argv)
+            self.assertIn(f"VIGIL_LEGACY_CASE_DIR={state.parent / 'device-operations'}", argv)
+            self.assertEqual(Path(argv[-1]).name, "vigil_usb_umount.sh")
+            with self.assertRaises(ValueError):
+                legacy_mount_command("mount", state, "", "", "Alice")
+
     def test_storage_commands_use_legacy_scripts_with_qt_operator_and_log(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp) / "cases.sqlite"

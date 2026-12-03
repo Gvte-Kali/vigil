@@ -839,7 +839,8 @@ class Workspace(QMainWindow):
         module_split.setSizes([560, 360])
 
         self.footer_protection = self.footer_status()
-        self.footer_zones = {zone: self.footer_status() for zone in ("/investigation", "/stockage")}
+        self.footer_unmount = {}
+        self.footer_zones = {zone: self.footer_status(zone) for zone in ("/investigation", "/stockage")}
         self.refresh_operators()
         self.translate()
         self.refresh_cases()
@@ -852,7 +853,7 @@ class Workspace(QMainWindow):
         self.mount_timer.timeout.connect(self.refresh_external_runs)
         self.mount_timer.start(2000)
 
-    def footer_status(self):
+    def footer_status(self, zone=None):
         widget = QWidget()
         layout = QHBoxLayout(widget)
         layout.setContentsMargins(4, 0, 4, 0)
@@ -861,6 +862,14 @@ class Workspace(QMainWindow):
         label.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(icon)
         layout.addWidget(label)
+        if zone is not None:
+            button = QPushButton()
+            button.setObjectName("footerUnmountInvestigation" if zone == "/investigation" else "footerUnmountStorage")
+            button.setStyleSheet("QPushButton { padding: 2px 6px; min-height: 0px; }")
+            button.setEnabled(False)
+            button.clicked.connect(lambda checked=False, target=zone: self.request_footer_unmount(target))
+            layout.addWidget(button)
+            self.footer_unmount[zone] = button
         self.statusBar().addPermanentWidget(widget)
         return icon, label
 
@@ -2473,6 +2482,11 @@ class Workspace(QMainWindow):
             self.show_footer_status(self.footer_zones[zone],
                                     "folder-tree" if zone == "/investigation" else "hard-drive",
                                     f"{zone} · {state}", color)
+            button = self.footer_unmount[zone]
+            button.setText(self.tr_pair("Démonter", "Unmount"))
+            button.setToolTip(self.tr_pair(f"Démonter les supports de {zone}", f"Unmount media under {zone}"))
+            button.setEnabled(bool(zones and zones.get(zone)) and self.busy is None
+                              and not self.external_runs and not dev_mode.active())
         if entries is None:
             state = self.tr_pair("État indisponible", "Status unavailable")
         elif not entries:
@@ -2488,6 +2502,34 @@ class Workspace(QMainWindow):
         self.investigation_mount.setText("\n".join([f"/investigation  ·  {state}", *sources]))
         color = "#80D7A4" if entries and all(row[3] == "ro" for row in entries) else "#EBC47A"
         self.investigation_mount.setStyleSheet(f"color: {color}; padding: 4px;")
+
+    def request_footer_unmount(self, zone):
+        """Recovery shortcut; never bypass the device lease or unmount safeguards."""
+        if zone not in ("/investigation", "/stockage") or dev_mode.active():
+            return
+        self.refresh_external_runs()
+        self.refresh_case_mount()
+        if not self.footer_unmount[zone].isEnabled():
+            return
+        operator = self.require_operator()
+        if not operator:
+            return
+        if QMessageBox.question(self, "Vigil", self.tr_pair(
+                f"Démonter les supports sous {zone} avec la procédure sécurisée Vigil ?",
+                f"Unmount media under {zone} using the guarded Vigil workflow?"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        case = self.active_case_item()
+        case_id = self.active_case_id
+        try:
+            builder = legacy_mount_command if zone == "/investigation" else storage_command
+            argv = builder("unmount", self.database_path, case_id or "", case.text() if case else "", operator)
+            self.launch_external(argv, "recovery-unmount-" + zone.strip("/"),
+                                 case_id=case_id or None, device_mode="operation")
+            self.refresh_case_mount()
+        except (OSError, ValueError) as error:
+            self.fail(error)
 
     def request_mount(self):
         self.request_mount_action("mount")
