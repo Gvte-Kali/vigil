@@ -96,7 +96,6 @@ run_usb_triage() {
     vigil_triage_release
     vigil_triage_render 1/7 "$(vigil_text 'Relevé initial' 'Initial inventory')" vigil_triage_baseline_panel "$role" "$allow_internal"
     while true; do
-        vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
         read -r HID_ANSWER || return 1
         case "$HID_ANSWER" in
             "") vigil_triage_prompt_consumed; break ;;
@@ -111,7 +110,6 @@ run_usb_triage() {
     baseline_count=${baseline_count:-0}
     log_action "usb_triage" "" "$base_file" "success" "Baseline USB : $baseline_count périphérique(s)"
     vigil_triage_render 2/7 "$(vigil_text 'Attente du périphérique' 'Waiting for media')" vigil_triage_connect_panel "$baseline_count"
-    vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
     read -r HID_ANSWER || return 1
     [[ "$HID_ANSWER" != [qQ] ]] || return 1
     if [ -z "$HID_ANSWER" ]; then vigil_triage_prompt_consumed; else vigil_triage_release; fi
@@ -255,9 +253,11 @@ run_usb_triage() {
     done < "$new_file"
 
     HID_PROTECTED_COUNT=$protected
+    TRIAGE_AFTER_COUNT=$after_count
     TRIAGE_NEW_COUNT=$new_count
     TRIAGE_BLOCKED=$blocked
     TRIAGE_UNBLOCKABLE=$unblockable
+    if ! vigil_triage_live || [ "$unblockable" -gt 0 ] || [ "$HID_ALERT_COUNT" -gt 0 ] || [ "$BL_COUNT" -gt 0 ] || [ "$protected" -gt 0 ]; then
     vigil_menu_heading "$(vigil_text 'Résumé du triage USB' 'USB triage summary')"
     vigil_menu_field "$(vigil_text 'Détectés après branchement' 'Detected after connection')" "$after_count"
     vigil_menu_field "$(vigil_text 'Nouveaux périphériques' 'New devices')" "$new_count"
@@ -280,6 +280,7 @@ run_usb_triage() {
         vigil_menu_field "$(vigil_text Rapport Report)" "$(vigil_text 'PDF de triage' 'USB triage PDF')"
     fi
     vigil_menu_end
+    fi
     if declare -F report_usb_triage >/dev/null; then
         report_usb_triage "$new_file" "$hid_file" "$prot_file" "$baseline_count" \
             "$after_count" "$new_count" "$protected" "$blocked" "$unblockable"
@@ -303,7 +304,9 @@ display_usb_devices_body() {
     local -a _DISK_SEQ=()
     local i KIND DEVICE_NAME DEVICE_SIZE DEVICE_MODEL FSTYPE LABEL PARTTYPE PKNAME
     local _disk_key _dsize _dmodel _key mode _name _vidpid _ser
-    vigil_menu_emphasis "$(vigil_text 'Entrées admissibles' 'Eligible entries') · ${#USB_DEVICES[@]}"
+    if [ "${TRIAGE_COMPACT_SELECTION:-0}" != 1 ]; then
+        vigil_menu_emphasis "$(vigil_text 'Entrées admissibles' 'Eligible entries') · ${#USB_DEVICES[@]}"
+    fi
     for i in "${!USB_DEVICES[@]}"; do
         IFS='|' read -r KIND DEVICE_NAME DEVICE_SIZE DEVICE_MODEL FSTYPE LABEL PARTTYPE PKNAME <<< "${USB_DEVICES[$i]}"
         if [ "$KIND" = "part" ]; then

@@ -33,7 +33,7 @@ vigil_triage_render() {
     local frame dimensions rows cols lines previous=${TRIAGE_UI_LINES:-0}
     if ! vigil_triage_live; then
         vigil_triage_header "$step" "$title"
-        "$@"
+        "$@" | sed '/^\x1eVIGIL_TRIAGE_/d'
         return
     fi
     # stdout inside command substitution is a pipe, not the terminal.
@@ -43,7 +43,7 @@ vigil_triage_render() {
        (( rows < 18 || cols < 32 )); then
         vigil_triage_release
         vigil_triage_header "$step" "$title"
-        "$@"
+        "$@" | sed '/^\x1eVIGIL_TRIAGE_/d'
         return
     fi
     local root python
@@ -56,7 +56,7 @@ vigil_triage_render() {
         "$@" | "$python" "$root/vigil/triage_view.py" "$step" "$title" "$cols") || {
         vigil_triage_release
         vigil_triage_header "$step" "$title"
-        "$@"
+        "$@" | sed '/^\x1eVIGIL_TRIAGE_/d'
         return
     }
     lines=$(printf '%s\n' "$frame" | wc -l)
@@ -88,20 +88,16 @@ vigil_triage_wait_panel() {
 vigil_triage_baseline_panel() {
     local role=$1 allow_internal=$2
     vigil_menu_heading "$(vigil_text 'Préparation de l’environnement' 'Environment preparation')${role:+ · $role}"
-    vigil_menu_emphasis "$(vigil_text 'Choix disponibles' 'Available actions')"
-    vigil_menu_item "$(vigil_text Entrée Enter)" "$(vigil_text 'Relever les périphériques déjà présents' 'Record the devices already connected')"
+    vigil_menu_emphasis "$(vigil_text 'Débranchez les supports à examiner, puis appuyez sur Entrée.' 'Disconnect the media to examine, then press Enter.')"
     if [ "$allow_internal" = internal ]; then
-        vigil_menu_item I "$(vigil_text 'Disque interne · sources admissibles en lecture seule' 'Internal disk · eligible read-only sources')"
+        vigil_menu_field "$(vigil_text Alternative Alternative)" "$(vigil_text 'I : disque interne en lecture seule' 'I: read-only internal disk')"
     fi
-    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
     vigil_menu_end
 }
 vigil_triage_connect_panel() {
     vigil_menu_heading "$(vigil_text 'Branchement des supports' 'Connect media')"
     vigil_menu_field "$(vigil_text 'Périphériques au relevé initial' 'Devices at baseline')" "$1"
-    vigil_menu_emphasis "$(vigil_text 'Choix disponibles' 'Available actions')"
-    vigil_menu_item "$(vigil_text Entrée Enter)" "$(vigil_text 'Continuer' 'Continue')"
-    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
+    vigil_menu_emphasis "$(vigil_text 'Branchez les supports, puis appuyez sur Entrée.' 'Connect the media, then press Enter.')"
     vigil_menu_end
 }
 vigil_triage_security_panel() {
@@ -114,15 +110,20 @@ vigil_triage_security_panel() {
 
 # Selection and result use the same presentation component as detection.
 vigil_triage_selection_panel() {
-    vigil_menu_heading "$(vigil_text 'Résumé du triage' 'Triage summary')"
+    TRIAGE_COMPACT_SELECTION=1 display_usb_devices_body "$1"
+    printf '\036VIGIL_TRIAGE_INFO\n'
+    vigil_menu_field "$(vigil_text 'Détectés après branchement' 'Detected after connection')" "${TRIAGE_AFTER_COUNT:-—}"
     vigil_menu_field "$(vigil_text 'Nouveaux périphériques' 'New devices')" "${TRIAGE_NEW_COUNT:-—}"
     vigil_menu_field "$(vigil_text 'Alertes HID' 'HID alerts')" "${HID_ALERT_COUNT:-—}"
     vigil_menu_field "$(vigil_text 'Échecs du blocage' 'Blocking failures')" "${TRIAGE_UNBLOCKABLE:-—}"
-    vigil_menu_end
-    display_usb_devices_body "$1"
-    vigil_menu_heading "$(vigil_text 'Choix disponibles' 'Available actions')"
-    vigil_menu_item '1,2' "$(vigil_text 'Choisir plusieurs entrées' 'Choose multiple entries')"
-    vigil_menu_item all "$(vigil_text 'Tout sélectionner' 'Select all')"
-    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
-    vigil_menu_end
+    vigil_menu_field "$(vigil_text 'Entrées admissibles' 'Eligible entries')" "${DEVICE_NUM:-—}"
+    if [ -n "${TRIAGE_COMPATIBILITY:-}" ]; then vigil_menu_emphasis "$TRIAGE_COMPATIBILITY"; fi
+    if [ -n "${TRIAGE_DEVICE_DETAILS:-}" ]; then
+        while IFS= read -r entry; do vigil_menu_row 39 '' "$entry"; done <<< "$TRIAGE_DEVICE_DETAILS"
+    fi
+    if [ -n "${VIGIL_MOUNT_TRIAGE_JSON_OUT:-}" ]; then
+        vigil_menu_field "$(vigil_text Rapport Report)" "$(vigil_text Consolidé Consolidated)"
+    fi
+    printf '\036VIGIL_TRIAGE_ACTIONS\n'
+    printf '%s\n' "$(vigil_text '[1,2] Sélection multiple · [all] Tout sélectionner · [Q] Annuler' '[1,2] Multiple selection · [all] Select all · [Q] Cancel')"
 }

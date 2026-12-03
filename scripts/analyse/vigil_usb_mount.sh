@@ -329,10 +329,1061 @@ if [ "${VIGIL_TRIAGE_REQUIRE_NEW:-0}" = 1 ]; then
             record_triage_choice "$port" available "/dev/$name"
         fi
     done
-    printf '\n%s\n' "$(vigil_text 'Nouveaux périphériques USB' 'New USB devices')"
+    TRIAGE_DEVICE_DETAILS=""
+    if ! vigil_triage_live; then printf '\n%s\n' "$(vigil_text 'Nouveaux périphériques USB' 'New USB devices')"; fi
     while IFS='|' read -r busdev port vid pid mfr prod ser; do
         if [ -n "${eligible_ports[$port]:-}" ]; then
-            printf '%s · %s %s · %s · %s\n' "$port" "$mfr" "$prod" "${ser:-—}" "${supported_paths[$port]}"
+            detail="$port · $mfr $prod · ${ser:-—} · ${supported_paths[$port]}"
+            TRIAGE_DEVICE_DETAILS+="$detail"
+            continue
+        fi
+        reason=$(vigil_text 'Accès compatible non confirmé' 'No verified supported access')
+        state=unsupported
+        if triage_port_blocked "$port"; then
+            reason=$(vigil_text 'Bloqué par le triage' 'Blocked by triage')
+            state=blocked
+        elif grep -qlx 06 "/sys/bus/usb/devices/$port"/"$port":*/bInterfaceClass 2>/dev/null; then
+            reason=$(vigil_text 'Interface image : accès MTP/PTP non vérifié' 'Still-image interface: MTP/PTP access not verified')
+        fi
+        if [ "$state" = blocked ]; then
+            blocked_count=$((blocked_count + 1))
+        else
+            unsupported_count=$((unsupported_count + 1))
+        fi
+        detail="$port · $mfr $prod · ${ser:-—} · $reason"
+        TRIAGE_DEVICE_DETAILS+="$detail"
+        record_triage_choice "$port" "$state" ""
+        log_action "usb_selection" "" "$port" "excluded" "$reason"
+    done < "$TRIAGE_DIR/usb_new.txt"
+    TRIAGE_COMPATIBILITY="$(vigil_text Compatibles Compatible): ${#eligible_ports[@]} · $(vigil_text Bloqués Blocked): $blocked_count · $(vigil_text 'Non pris en charge' Unsupported): $unsupported_count"
+    if ! vigil_triage_live; then printf '%s\n' "$TRIAGE_COMPATIBILITY"; fi
+fi
+
+    _case_lock_block_ro() {
+        local dev="$1"
+        if ! sudo blockdev --setro "$dev" ||
+           [ "$(sudo blockdev --getro "$dev")" != "1" ]; then
+            echo "$(vigil_text "Montage refusé : lecture seule au niveau bloc non confirmée pour $dev." "Mount refused: block-level read-only mode could not be confirmed for $dev.")"
+            log_action "set_ro" "$dev" "" "failed" "Protection bloc RO non confirmée"
+            return 1
+        fi
+        echo "$(vigil_text "Lecture seule au niveau bloc confirmée : $dev" "Block-level read-only mode confirmed: $dev")"
+        log_action "set_ro" "$dev" "" "success" "Protection bloc RO confirmée"
+    }
+
+    _case_lock_disk_ro() {
+        local disk="$1" mountpoints
+        if [ "$(lsblk -dnro TYPE -- "$disk")" != "disk" ] ||
+           ! mountpoints=$(lsblk -nr -o MOUNTPOINTS -- "$disk") ||
+           [[ "$mountpoints" =~ [^[:space:]] ]]; then
+            echo "$(vigil_text "Montage refusé : disque $disk déjà utilisé ou absence de montage non vérifiable." "Mount refused: disk $disk is already in use or its mount status cannot be verified.")"
+            log_action "set_ro" "$disk" "" "failed" "Disque parent non vérifié ou déjà monté"
+            return 1
+        fi
+        _case_lock_block_ro "$disk"
+    }
+
+    # --- Helper : montage lecture seule d'un device dans un point de montage ---
+    # Renvoie 0 si OK, 1 si échec. Affiche le détail et log la custody.
+    _mount_single_ro() {
+        local dev="$1" mnt="$2"
+        local fstype mount_opts ro_check
+
+        [ ! -e "$mnt" ] && [ ! -L "$mnt" ] || return 1
+        sudo mkdir -p "$mnt" 2>/dev/null || {
+            echo -e "$(vigil_text "${RED}❌ Impossible de créer le point de montage $mnt.${NC}" "${RED}❌ Cannot create mountpoint $mnt.${NC}")"
+            log_action "mkdir_mountpoint" "$dev" "$mnt" "failed" "Échec de la création du répertoire"
+            return 1
+        }
+
+        if [ "${VIGIL_CASE_CENSUS:-0}" = "1" ]; then
+            _case_lock_block_ro "$dev" || {
+                sudo rmdir "$mnt" 2>/dev/null || true
+                return 1
+            }
+        elif command -v blockdev >/dev/null 2>&1; then
+            sudo blockdev --setro "$dev" 2>/dev/null || true
+        fi
+
+        fstype=$(lsblk -no FSTYPE "$dev" 2>/dev/null || echo "")
+        mount_opts="-o ro,noexec,nosuid,nodev,noatime"
+        case "$fstype" in
+            fat32|vfat) mount_opts="$mount_opts,utf8=true" ;;
+            ext3|ext4)  mount_opts="$mount_opts,noload" ;;
+            ufs)        mount_opts="$mount_opts,ufstype=ufs2" ;;
+            iso9660)    mount_opts="$mount_opts,unhide" ;;
+            btrfs)      mount_opts="$mount_opts,subvolid=0" ;;
+        esac
+
+        local mount_rc=0
+        vigil_mount_volume /investigation "$dev" "$mnt" $mount_opts || mount_rc=$?
+        if [ "$mount_rc" -ne 0 ]; then
+            echo -e "$(vigil_text "${RED}❌ Échec du montage de $dev → $mnt${NC}" "${RED}❌ Failed to mount $dev → $mnt${NC}")"
+            log_action "mount" "$dev" "$mnt" "failed" "Échec du montage"
+            sudo rmdir "$mnt" 2>/dev/null || true
+            return 1
+        fi
+
+        ro_check=$(lsblk -o RO "$dev" 2>/dev/null | tail -n 1 | awk '{print $1}' || echo "")
+        if [ "$ro_check" != "1" ]; then
+            echo -e "$(vigil_text "${RED}❌ $dev n'est pas monté en lecture seule !${NC}" "${RED}❌ $dev is not mounted read-only!${NC}")"
+            sudo umount "$mnt" 2>/dev/null || true
+            sudo rmdir "$mnt" 2>/dev/null || true
+            if [ "${VIGIL_CASE_CENSUS:-0}" != "1" ]; then
+                command -v blockdev >/dev/null 2>&1 && sudo blockdev --setrw "$dev" 2>/dev/null || true
+            fi
+            log_action "mount" "$dev" "$mnt" "failed" "Périphérique non monté en lecture seule"
+            return 1
+        fi
+
+        echo -e "${GREEN}✅ ${NC}${BOLD}$dev${NC}${GREEN} → $mnt${NC}"
+        log_action "mount" "$dev" "$mnt" "success" "Périphérique monté en lecture seule"
+        return 0
+    }
+
+    # --- Helper : vérification chiffrement LUKS/BitLocker sur un device ---
+    _is_encrypted() {
+        local dev="$1"
+        if command -v cryptsetup >/dev/null 2>&1 && cryptsetup isLuks "$dev" 2>/dev/null; then
+            echo "LUKS"
+            return 0
+        fi
+        local sig sig_b64
+        local bitlocker_signatures=("61iQLUZWRS1GUy0=" "61KQLUZWRS1GUy0=" "61iQTVNXSU40LjE=")
+        sig_b64=$(dd if="$dev" bs=11 count=1 status=none 2>/dev/null | base64 || true)
+        for sig in "${bitlocker_signatures[@]}"; do
+            if [ "$sig_b64" = "$sig" ]; then
+                echo "BitLocker"
+                return 0
+            fi
+        done
+        echo ""
+        return 1
+    }
+
+    # --- Helper : calcul du hash SHA-256 d'un point de montage ---
+    _compute_hash() {
+        local dev="$1" mnt="$2" tag="$3"
+        if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "deferred" ]; then
+            python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" defer "$mnt" "$INTEGRITY_DIR" || return 1
+            echo "$(vigil_text "SHA-256 global différé : montage rapide, sans empreinte complète." "Whole-volume SHA-256 deferred: fast mount without full fingerprint.")"
+            log_action "hash_calculation" "$dev" "$mnt" "skipped" "Empreinte complète non calculée (mode rapide)"
+            return 0
+        fi
+        if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "1" ]; then
+            local result
+            echo "$(vigil_text "SHA-256 complet : progression dans ce terminal." "Full SHA-256: progress displayed in this terminal.")"
+            local progress_log status=0
+            progress_log=$(mktemp) || return 1
+            local python="$VIGIL_BASE/.venv/bin/python"
+            [ -x "$python" ] || python=python3
+            # Keep live stderr on the terminal; preserve the result separately for custody.
+            if [ -t 2 ] && [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ]; then
+                "$python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" record "$mnt" "$INTEGRITY_DIR" > "$progress_log" || status=$?
+                cat -- "$progress_log"
+            else
+                "$python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" record "$mnt" "$INTEGRITY_DIR" 2>&1 | tee "$progress_log"
+                status=${PIPESTATUS[0]}
+            fi
+            result=$(tail -n 1 "$progress_log")
+            rm -f -- "$progress_log"
+            if [ "$status" -eq 0 ]; then
+                log_action "hash_calculation" "$dev" "$mnt" "success" "$result"
+            else
+                log_action "hash_calculation" "$dev" "$mnt" "warning" "$result"
+                return 1
+            fi
+            return 0
+        fi
+        echo "Invalid integrity policy" >&2
+        return 1
+    }
+
+    if [ "$DEVICE_NUM" -eq 0 ]; then
+        fail "$(vigil_text 'Aucun stockage USB compatible.' 'No compatible USB storage found.')"
+    fi
+    if [ -n "${VIGIL_DEVICE_SELECTION:-}" ]; then
+        select_device_path "$VIGIL_DEVICE_SELECTION" || fail "$(vigil_text "Périphérique sélectionné indisponible." "Selected device is unavailable.")"
+        SELECTED_INDICES=("$SELECTED_INDEX")
+    else
+        vigil_triage_render 5/7 "$(vigil_text 'Sélection du support' 'Media selection')" vigil_triage_selection_panel "$(vigil_text 'Stockage compatible' 'Compatible storage')"
+        TRIAGE_SELECTION_RENDERED=1 select_usb_devices || { final_pause; exit 0; }
+        vigil_triage_erase
+    fi
+
+    declare -A selected_identities=()
+    for index in "${SELECTED_INDICES[@]}"; do
+        IFS='|' read -r kind name _ <<< "${USB_DEVICES[$index]}"
+        if identity=$(vigil_device_check capture /investigation "/dev/$name"); then
+            selected_identities[$index]=$identity
+        fi
+    done
+    mount_status=0
+    mounted_any=0
+    mount_results=()
+    for SELECTED_INDEX in "${SELECTED_INDICES[@]}"; do
+    (
+        IFS='|' read -r SELECTED_KIND SELECTED_DEVICE SELECTED_SIZE SELECTED_MODEL SELECTED_FSTYPE SELECTED_LABEL SELECTED_PARTTYPE SELECTED_PKNAME <<< "${USB_DEVICES[$SELECTED_INDEX]}"
+
+        if triage_disk_blocked "${SELECTED_PKNAME:-$SELECTED_DEVICE}"; then
+            fail "$(vigil_text "Montage refusé : périphérique exclu du triage." "Mount refused: device excluded during triage.")"
+        fi
+
+        [ -n "${selected_identities[$SELECTED_INDEX]:-}" ] || exit 1
+        if [ "${VIGIL_TRIAGE_REQUIRE_NEW:-0}" = 1 ]; then
+            triage_disk_is_new "${SELECTED_PKNAME:-$SELECTED_DEVICE}" || exit 1
+        fi
+        export VIGIL_DEVICE_IDENTITY="${selected_identities[$SELECTED_INDEX]}"
+        vigil_device_check mount /investigation "/dev/$SELECTED_DEVICE" || exit 1
+
+        # --- 5/6. Montage selon le kind d'entrée sélectionnée ---
+        mount_stage_panel() {
+            vigil_menu_heading "$(vigil_text 'Montage du support' 'Mounting media')"
+            vigil_menu_emphasis "/dev/$SELECTED_DEVICE"
+            vigil_menu_field "$(vigil_text Destination Destination)" /investigation
+            vigil_menu_field "$(vigil_text Intégrité Integrity)" "$([ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ] && vigil_text Différée Deferred || vigil_text "SHA-256 complet" "Full SHA-256")"
+            vigil_menu_end
+        }
+        vigil_triage_render 6/7 "$(vigil_text 'Montage en lecture seule' 'Read-only mounting')" mount_stage_panel
+        # Mount diagnostics are not transient: preserve errors and RO verification.
+        vigil_triage_release
+
+        if [ "$SELECTED_KIND" = "whole" ]; then
+            # Monter toutes les partitions du disque sous /investigation/<disk>/<part>
+            echo -e "$(vigil_text "${YELLOW}Montage de toutes les partitions de /dev/$SELECTED_DEVICE...${NC}" "${YELLOW}Mounting all partitions on /dev/$SELECTED_DEVICE...${NC}")"
+            if [ "${VIGIL_CASE_CENSUS:-0}" = "1" ]; then
+                _case_lock_disk_ro "/dev/$SELECTED_DEVICE" || exit 1
+            elif command -v blockdev >/dev/null 2>&1; then
+                if sudo blockdev --setro "/dev/$SELECTED_DEVICE" 2>/dev/null; then
+                    echo -e "$(vigil_text "${GREEN}✅ Mode RO forcé au niveau block device (/dev/$SELECTED_DEVICE).${NC}" "${GREEN}✅ Enforced block-device read-only mode (/dev/$SELECTED_DEVICE).${NC}")"
+                    log_action "set_ro" "/dev/$SELECTED_DEVICE" "" "success" "Mode RO forcé au niveau block device"
+                else
+                    echo -e "$(vigil_text "${YELLOW}⚠️  blockdev --setro a échoué. Poursuite avec montage read-only standard.${NC}" "${YELLOW}⚠️  blockdev --setro failed. Continuing with standard read-only mounting.${NC}")"
+                    log_action "set_ro" "/dev/$SELECTED_DEVICE" "" "warning" "blockdev --setro a échoué (non bloquant)"
+                fi
+            fi
+
+            _ok=0; _fail=0
+            _parts="${DISK_PARTS["$SELECTED_DEVICE"]:-}"
+            for _part in $_parts; do
+                _dev="/dev/$_part"; _mnt="/investigation/$SELECTED_DEVICE/$_part"
+                _enc=$(_is_encrypted "$_dev")
+                if [ -n "$_enc" ]; then
+                    echo -e "$(vigil_text "${RED}❌ $_dev est chiffré ($_enc). Ignoré.${NC}" "${RED}❌ $_dev is encrypted ($_enc). Skipped.${NC}")"
+                    log_action "mount_attempt" "$_dev" "$_mnt" "failed" "Partition chiffrée ($_enc)"
+                    _fail=$((_fail + 1))
+                    continue
+                fi
+                if _mount_single_ro "$_dev" "$_mnt"; then
+                    _ok=$((_ok + 1))
+                    if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "1" ] || [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "deferred" ]; then
+                        _compute_hash "$_dev" "$_mnt" "$_part" || _fail=$((_fail + 1))
+                    fi
+                else
+                    _fail=$((_fail + 1))
+                fi
+            done
+
+            echo ""
+            echo -e "$(vigil_text "${GREEN}✅ $_ok partition(s) montée(s), $_fail échec(s) sous /investigation/$SELECTED_DEVICE/${NC}" "${GREEN}✅ $_ok partition(s) mounted, $_fail failure(s) under /investigation/$SELECTED_DEVICE/${NC}")"
+            log_action "mount_whole" "/dev/$SELECTED_DEVICE" "/investigation/$SELECTED_DEVICE" "success" "$_ok partition(s) montée(s), $_fail échec(s)"
+
+            if [ "${VIGIL_CASE_CENSUS:-0}" = "1" ] && [ "$_ok" -eq 0 ]; then
+                exit 1
+            fi
+
+            # Hash global du disque (union de toutes les partitions montées)
+            if [ "${VIGIL_CASE_INTEGRITY:-deferred}" != "1" ] && [ "${VIGIL_CASE_INTEGRITY:-deferred}" != "deferred" ]; then
+                _compute_hash "/dev/$SELECTED_DEVICE" "/investigation/$SELECTED_DEVICE" "$SELECTED_DEVICE"
+            fi
+
+        else
+            # Montage d'un device unique (partition ou disque sans table)
+            DEVICE_PATH="/dev/$SELECTED_DEVICE"
+            _enc=$(_is_encrypted "$DEVICE_PATH")
+            if [ -n "$_enc" ]; then
+                echo -e "$(vigil_text "${RED}❌ Ce périphérique est chiffré ($_enc).${NC}" "${RED}❌ This device is encrypted ($_enc).${NC}")"
+                echo -e "$(vigil_text "${YELLOW}Utilisez un outil de déchiffrement avant de continuer.${NC}" "${YELLOW}Use a decryption tool before continuing.${NC}")"
+                log_action "mount_attempt" "$DEVICE_PATH" "/investigation" "failed" "Périphérique chiffré ($_enc)"
+                exit 1
+            fi
+
+            MOUNT_POINT="/investigation/$SELECTED_DEVICE"
+            echo -e "$(vigil_text "${YELLOW}Montage de ${GREEN}$DEVICE_PATH${YELLOW} dans $MOUNT_POINT...${NC}" "${YELLOW}Mounting ${GREEN}$DEVICE_PATH${YELLOW} at $MOUNT_POINT...${NC}")"
+
+            if [ "${VIGIL_CASE_CENSUS:-0}" = "1" ]; then
+                _disk="$DEVICE_PATH"
+                if [ "$SELECTED_KIND" = "part" ]; then
+                    _parent=$(lsblk -dnro PKNAME -- "$DEVICE_PATH")
+                    if [ -z "$_parent" ] || [ "$_parent" != "$SELECTED_PKNAME" ]; then
+                        echo "$(vigil_text "Montage refusé : disque parent non confirmé pour $DEVICE_PATH." "Mount refused: parent disk could not be confirmed for $DEVICE_PATH.")"
+                        exit 1
+                    fi
+                    _disk="/dev/$_parent"
+                fi
+                _case_lock_disk_ro "$_disk" || exit 1
+            elif command -v blockdev >/dev/null 2>&1; then
+                if sudo blockdev --setro "$DEVICE_PATH" 2>/dev/null; then
+                    echo -e "$(vigil_text "${GREEN}✅ Mode RO forcé au niveau block device.${NC}" "${GREEN}✅ Enforced block-device read-only mode.${NC}")"
+                    log_action "set_ro" "$DEVICE_PATH" "" "success" "Mode RO forcé au niveau block device"
+                else
+                    echo -e "$(vigil_text "${YELLOW}⚠️  blockdev --setro a échoué. Poursuite avec montage read-only standard.${NC}" "${YELLOW}⚠️  blockdev --setro failed. Continuing with standard read-only mounting.${NC}")"
+                    log_action "set_ro" "$DEVICE_PATH" "" "warning" "blockdev --setro a échoué (non bloquant)"
+                fi
+            else
+                echo -e "$(vigil_text "${YELLOW}⚠️  blockdev non disponible. Montage read-only standard uniquement.${NC}" "${YELLOW}⚠️  blockdev unavailable. Only standard read-only mounting is possible.${NC}")"
+            fi
+
+            if ! _mount_single_ro "$DEVICE_PATH" "$MOUNT_POINT"; then
+                exit 1
+            fi
+
+            _compute_hash "$DEVICE_PATH" "$MOUNT_POINT" "$SELECTED_DEVICE" || exit 3
+        fi
+
+        if [ "$SELECTED_KIND" = "whole" ] && [ "$_fail" -ne 0 ]; then
+            if [ "$_ok" -gt 0 ]; then exit 3; fi
+            exit 1
+        fi
+        exit 0
+    )
+    result=$?
+    IFS='|' read -r kind name size model _ _ _ parent <<< "${USB_DEVICES[$SELECTED_INDEX]}"
+    port=$(usb_disk_port "${parent:-$name}") || port=
+    case "$result" in
+        0) mount_results+=("/dev/$name · $(vigil_text 'Montage RO confirmé' 'RO mount confirmed')") ;;
+        3) mount_results+=("/dev/$name · $(vigil_text 'Montage ou intégrité partiels' 'Partial mount or integrity')") ;;
+        *) mount_results+=("/dev/$name · $(vigil_text 'Échec ou refus' 'Failed or refused')") ;;
+    esac
+    if [ "$result" -eq 0 ]; then
+        mounted_any=1
+        [ -z "$port" ] || record_triage_choice "$port" mounted "/dev/$name"
+        log_action "usb_selection" "/dev/$name" "/investigation" "success" "Montage RO confirmé"
+    else
+        log_action "usb_selection" "/dev/$name" "/investigation" "failed" "Montage RO incomplet ou refusé"
+        mount_status=1
+        if [ "$result" -eq 3 ]; then mounted_any=1; fi
+        [ -z "$port" ] || record_triage_choice "$port" incomplete "/dev/$name"
+    fi
+    done
+    if [ "$mount_status" -ne 0 ] && [ "$mounted_any" -eq 1 ]; then mount_status=3; fi
+    mount_result_panel() {
+    vigil_menu_heading "$(vigil_text 'Résumé du triage et du montage' 'Triage and mount summary')"
+    if [ "$mount_status" -eq 0 ] && [ "$mounted_any" -eq 1 ]; then
+        vigil_menu_badge '1;92' RO "$(vigil_text 'Montage terminé' 'Mount completed')"
+    else
+        vigil_menu_badge '1;93' '!' "$(vigil_text 'Montage incomplet ou refusé' 'Mount incomplete or refused')"
+    fi
+    for entry in "${mount_results[@]}"; do
+        vigil_menu_row '1;39' '' "$entry"
+    done
+    vigil_menu_field "$(vigil_text 'Nouveaux périphériques' 'New devices')" "${TRIAGE_NEW_COUNT:-—}"
+    vigil_menu_field "$(vigil_text 'Alertes HID' 'HID alerts')" "${HID_ALERT_COUNT:-0}"
+    vigil_menu_field "$(vigil_text 'Échecs du blocage' 'Blocking failures')" "${TRIAGE_UNBLOCKABLE:-—}"
+    vigil_menu_field "$(vigil_text 'Politique d’intégrité' 'Integrity policy')" "$([ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ] && vigil_text Différée Deferred || vigil_text 'SHA-256 complet' 'Full SHA-256')"
+    vigil_menu_field "$(vigil_text Durée Duration)" "$((SECONDS-TRIAGE_STARTED)) s"
+    vigil_menu_end
+    }
+    vigil_triage_render 7/7 "$(vigil_text 'Résultat du montage' 'Mount result')" mount_result_panel
+    vigil_triage_release
+    final_pause
+    exit "$mount_status"
+\n'
+            if ! vigil_triage_live; then printf '%s\n' "$detail"; fi
+            continue
+        fi
+        reason=$(vigil_text 'Accès compatible non confirmé' 'No verified supported access')
+        state=unsupported
+        if triage_port_blocked "$port"; then
+            reason=$(vigil_text 'Bloqué par le triage' 'Blocked by triage')
+            state=blocked
+        elif grep -qlx 06 "/sys/bus/usb/devices/$port"/"$port":*/bInterfaceClass 2>/dev/null; then
+            reason=$(vigil_text 'Interface image : accès MTP/PTP non vérifié' 'Still-image interface: MTP/PTP access not verified')
+        fi
+        if [ "$state" = blocked ]; then
+            blocked_count=$((blocked_count + 1))
+        else
+            unsupported_count=$((unsupported_count + 1))
+        fi
+        printf '%s · %s %s · %s · %s\n' "$port" "$mfr" "$prod" "${ser:-—}" "$reason"
+        record_triage_choice "$port" "$state" ""
+        log_action "usb_selection" "" "$port" "excluded" "$reason"
+    done < "$TRIAGE_DIR/usb_new.txt"
+    printf '%s: %s · %s: %s · %s: %s\n' "$(vigil_text 'Compatibles' 'Compatible')" "${#eligible_ports[@]}" \
+        "$(vigil_text 'Bloqués' 'Blocked')" "$blocked_count" \
+        "$(vigil_text 'Non pris en charge' 'Unsupported')" "$unsupported_count"
+fi
+
+    _case_lock_block_ro() {
+        local dev="$1"
+        if ! sudo blockdev --setro "$dev" ||
+           [ "$(sudo blockdev --getro "$dev")" != "1" ]; then
+            echo "$(vigil_text "Montage refusé : lecture seule au niveau bloc non confirmée pour $dev." "Mount refused: block-level read-only mode could not be confirmed for $dev.")"
+            log_action "set_ro" "$dev" "" "failed" "Protection bloc RO non confirmée"
+            return 1
+        fi
+        echo "$(vigil_text "Lecture seule au niveau bloc confirmée : $dev" "Block-level read-only mode confirmed: $dev")"
+        log_action "set_ro" "$dev" "" "success" "Protection bloc RO confirmée"
+    }
+
+    _case_lock_disk_ro() {
+        local disk="$1" mountpoints
+        if [ "$(lsblk -dnro TYPE -- "$disk")" != "disk" ] ||
+           ! mountpoints=$(lsblk -nr -o MOUNTPOINTS -- "$disk") ||
+           [[ "$mountpoints" =~ [^[:space:]] ]]; then
+            echo "$(vigil_text "Montage refusé : disque $disk déjà utilisé ou absence de montage non vérifiable." "Mount refused: disk $disk is already in use or its mount status cannot be verified.")"
+            log_action "set_ro" "$disk" "" "failed" "Disque parent non vérifié ou déjà monté"
+            return 1
+        fi
+        _case_lock_block_ro "$disk"
+    }
+
+    # --- Helper : montage lecture seule d'un device dans un point de montage ---
+    # Renvoie 0 si OK, 1 si échec. Affiche le détail et log la custody.
+    _mount_single_ro() {
+        local dev="$1" mnt="$2"
+        local fstype mount_opts ro_check
+
+        [ ! -e "$mnt" ] && [ ! -L "$mnt" ] || return 1
+        sudo mkdir -p "$mnt" 2>/dev/null || {
+            echo -e "$(vigil_text "${RED}❌ Impossible de créer le point de montage $mnt.${NC}" "${RED}❌ Cannot create mountpoint $mnt.${NC}")"
+            log_action "mkdir_mountpoint" "$dev" "$mnt" "failed" "Échec de la création du répertoire"
+            return 1
+        }
+
+        if [ "${VIGIL_CASE_CENSUS:-0}" = "1" ]; then
+            _case_lock_block_ro "$dev" || {
+                sudo rmdir "$mnt" 2>/dev/null || true
+                return 1
+            }
+        elif command -v blockdev >/dev/null 2>&1; then
+            sudo blockdev --setro "$dev" 2>/dev/null || true
+        fi
+
+        fstype=$(lsblk -no FSTYPE "$dev" 2>/dev/null || echo "")
+        mount_opts="-o ro,noexec,nosuid,nodev,noatime"
+        case "$fstype" in
+            fat32|vfat) mount_opts="$mount_opts,utf8=true" ;;
+            ext3|ext4)  mount_opts="$mount_opts,noload" ;;
+            ufs)        mount_opts="$mount_opts,ufstype=ufs2" ;;
+            iso9660)    mount_opts="$mount_opts,unhide" ;;
+            btrfs)      mount_opts="$mount_opts,subvolid=0" ;;
+        esac
+
+        local mount_rc=0
+        vigil_mount_volume /investigation "$dev" "$mnt" $mount_opts || mount_rc=$?
+        if [ "$mount_rc" -ne 0 ]; then
+            echo -e "$(vigil_text "${RED}❌ Échec du montage de $dev → $mnt${NC}" "${RED}❌ Failed to mount $dev → $mnt${NC}")"
+            log_action "mount" "$dev" "$mnt" "failed" "Échec du montage"
+            sudo rmdir "$mnt" 2>/dev/null || true
+            return 1
+        fi
+
+        ro_check=$(lsblk -o RO "$dev" 2>/dev/null | tail -n 1 | awk '{print $1}' || echo "")
+        if [ "$ro_check" != "1" ]; then
+            echo -e "$(vigil_text "${RED}❌ $dev n'est pas monté en lecture seule !${NC}" "${RED}❌ $dev is not mounted read-only!${NC}")"
+            sudo umount "$mnt" 2>/dev/null || true
+            sudo rmdir "$mnt" 2>/dev/null || true
+            if [ "${VIGIL_CASE_CENSUS:-0}" != "1" ]; then
+                command -v blockdev >/dev/null 2>&1 && sudo blockdev --setrw "$dev" 2>/dev/null || true
+            fi
+            log_action "mount" "$dev" "$mnt" "failed" "Périphérique non monté en lecture seule"
+            return 1
+        fi
+
+        echo -e "${GREEN}✅ ${NC}${BOLD}$dev${NC}${GREEN} → $mnt${NC}"
+        log_action "mount" "$dev" "$mnt" "success" "Périphérique monté en lecture seule"
+        return 0
+    }
+
+    # --- Helper : vérification chiffrement LUKS/BitLocker sur un device ---
+    _is_encrypted() {
+        local dev="$1"
+        if command -v cryptsetup >/dev/null 2>&1 && cryptsetup isLuks "$dev" 2>/dev/null; then
+            echo "LUKS"
+            return 0
+        fi
+        local sig sig_b64
+        local bitlocker_signatures=("61iQLUZWRS1GUy0=" "61KQLUZWRS1GUy0=" "61iQTVNXSU40LjE=")
+        sig_b64=$(dd if="$dev" bs=11 count=1 status=none 2>/dev/null | base64 || true)
+        for sig in "${bitlocker_signatures[@]}"; do
+            if [ "$sig_b64" = "$sig" ]; then
+                echo "BitLocker"
+                return 0
+            fi
+        done
+        echo ""
+        return 1
+    }
+
+    # --- Helper : calcul du hash SHA-256 d'un point de montage ---
+    _compute_hash() {
+        local dev="$1" mnt="$2" tag="$3"
+        if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "deferred" ]; then
+            python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" defer "$mnt" "$INTEGRITY_DIR" || return 1
+            echo "$(vigil_text "SHA-256 global différé : montage rapide, sans empreinte complète." "Whole-volume SHA-256 deferred: fast mount without full fingerprint.")"
+            log_action "hash_calculation" "$dev" "$mnt" "skipped" "Empreinte complète non calculée (mode rapide)"
+            return 0
+        fi
+        if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "1" ]; then
+            local result
+            echo "$(vigil_text "SHA-256 complet : progression dans ce terminal." "Full SHA-256: progress displayed in this terminal.")"
+            local progress_log status=0
+            progress_log=$(mktemp) || return 1
+            local python="$VIGIL_BASE/.venv/bin/python"
+            [ -x "$python" ] || python=python3
+            # Keep live stderr on the terminal; preserve the result separately for custody.
+            if [ -t 2 ] && [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ]; then
+                "$python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" record "$mnt" "$INTEGRITY_DIR" > "$progress_log" || status=$?
+                cat -- "$progress_log"
+            else
+                "$python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" record "$mnt" "$INTEGRITY_DIR" 2>&1 | tee "$progress_log"
+                status=${PIPESTATUS[0]}
+            fi
+            result=$(tail -n 1 "$progress_log")
+            rm -f -- "$progress_log"
+            if [ "$status" -eq 0 ]; then
+                log_action "hash_calculation" "$dev" "$mnt" "success" "$result"
+            else
+                log_action "hash_calculation" "$dev" "$mnt" "warning" "$result"
+                return 1
+            fi
+            return 0
+        fi
+        echo "Invalid integrity policy" >&2
+        return 1
+    }
+
+    if [ "$DEVICE_NUM" -eq 0 ]; then
+        fail "$(vigil_text 'Aucun stockage USB compatible.' 'No compatible USB storage found.')"
+    fi
+    if [ -n "${VIGIL_DEVICE_SELECTION:-}" ]; then
+        select_device_path "$VIGIL_DEVICE_SELECTION" || fail "$(vigil_text "Périphérique sélectionné indisponible." "Selected device is unavailable.")"
+        SELECTED_INDICES=("$SELECTED_INDEX")
+    else
+        vigil_triage_render 5/7 "$(vigil_text 'Sélection du support' 'Media selection')" vigil_triage_selection_panel "$(vigil_text 'Stockage compatible' 'Compatible storage')"
+        TRIAGE_SELECTION_RENDERED=1 select_usb_devices || { final_pause; exit 0; }
+        vigil_triage_erase
+    fi
+
+    declare -A selected_identities=()
+    for index in "${SELECTED_INDICES[@]}"; do
+        IFS='|' read -r kind name _ <<< "${USB_DEVICES[$index]}"
+        if identity=$(vigil_device_check capture /investigation "/dev/$name"); then
+            selected_identities[$index]=$identity
+        fi
+    done
+    mount_status=0
+    mounted_any=0
+    mount_results=()
+    for SELECTED_INDEX in "${SELECTED_INDICES[@]}"; do
+    (
+        IFS='|' read -r SELECTED_KIND SELECTED_DEVICE SELECTED_SIZE SELECTED_MODEL SELECTED_FSTYPE SELECTED_LABEL SELECTED_PARTTYPE SELECTED_PKNAME <<< "${USB_DEVICES[$SELECTED_INDEX]}"
+
+        if triage_disk_blocked "${SELECTED_PKNAME:-$SELECTED_DEVICE}"; then
+            fail "$(vigil_text "Montage refusé : périphérique exclu du triage." "Mount refused: device excluded during triage.")"
+        fi
+
+        [ -n "${selected_identities[$SELECTED_INDEX]:-}" ] || exit 1
+        if [ "${VIGIL_TRIAGE_REQUIRE_NEW:-0}" = 1 ]; then
+            triage_disk_is_new "${SELECTED_PKNAME:-$SELECTED_DEVICE}" || exit 1
+        fi
+        export VIGIL_DEVICE_IDENTITY="${selected_identities[$SELECTED_INDEX]}"
+        vigil_device_check mount /investigation "/dev/$SELECTED_DEVICE" || exit 1
+
+        # --- 5/6. Montage selon le kind d'entrée sélectionnée ---
+        mount_stage_panel() {
+            vigil_menu_heading "$(vigil_text 'Montage du support' 'Mounting media')"
+            vigil_menu_emphasis "/dev/$SELECTED_DEVICE"
+            vigil_menu_field "$(vigil_text Destination Destination)" /investigation
+            vigil_menu_field "$(vigil_text Intégrité Integrity)" "$([ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ] && vigil_text Différée Deferred || vigil_text "SHA-256 complet" "Full SHA-256")"
+            vigil_menu_end
+        }
+        vigil_triage_render 6/7 "$(vigil_text 'Montage en lecture seule' 'Read-only mounting')" mount_stage_panel
+        # Mount diagnostics are not transient: preserve errors and RO verification.
+        vigil_triage_release
+
+        if [ "$SELECTED_KIND" = "whole" ]; then
+            # Monter toutes les partitions du disque sous /investigation/<disk>/<part>
+            echo -e "$(vigil_text "${YELLOW}Montage de toutes les partitions de /dev/$SELECTED_DEVICE...${NC}" "${YELLOW}Mounting all partitions on /dev/$SELECTED_DEVICE...${NC}")"
+            if [ "${VIGIL_CASE_CENSUS:-0}" = "1" ]; then
+                _case_lock_disk_ro "/dev/$SELECTED_DEVICE" || exit 1
+            elif command -v blockdev >/dev/null 2>&1; then
+                if sudo blockdev --setro "/dev/$SELECTED_DEVICE" 2>/dev/null; then
+                    echo -e "$(vigil_text "${GREEN}✅ Mode RO forcé au niveau block device (/dev/$SELECTED_DEVICE).${NC}" "${GREEN}✅ Enforced block-device read-only mode (/dev/$SELECTED_DEVICE).${NC}")"
+                    log_action "set_ro" "/dev/$SELECTED_DEVICE" "" "success" "Mode RO forcé au niveau block device"
+                else
+                    echo -e "$(vigil_text "${YELLOW}⚠️  blockdev --setro a échoué. Poursuite avec montage read-only standard.${NC}" "${YELLOW}⚠️  blockdev --setro failed. Continuing with standard read-only mounting.${NC}")"
+                    log_action "set_ro" "/dev/$SELECTED_DEVICE" "" "warning" "blockdev --setro a échoué (non bloquant)"
+                fi
+            fi
+
+            _ok=0; _fail=0
+            _parts="${DISK_PARTS["$SELECTED_DEVICE"]:-}"
+            for _part in $_parts; do
+                _dev="/dev/$_part"; _mnt="/investigation/$SELECTED_DEVICE/$_part"
+                _enc=$(_is_encrypted "$_dev")
+                if [ -n "$_enc" ]; then
+                    echo -e "$(vigil_text "${RED}❌ $_dev est chiffré ($_enc). Ignoré.${NC}" "${RED}❌ $_dev is encrypted ($_enc). Skipped.${NC}")"
+                    log_action "mount_attempt" "$_dev" "$_mnt" "failed" "Partition chiffrée ($_enc)"
+                    _fail=$((_fail + 1))
+                    continue
+                fi
+                if _mount_single_ro "$_dev" "$_mnt"; then
+                    _ok=$((_ok + 1))
+                    if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "1" ] || [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "deferred" ]; then
+                        _compute_hash "$_dev" "$_mnt" "$_part" || _fail=$((_fail + 1))
+                    fi
+                else
+                    _fail=$((_fail + 1))
+                fi
+            done
+
+            echo ""
+            echo -e "$(vigil_text "${GREEN}✅ $_ok partition(s) montée(s), $_fail échec(s) sous /investigation/$SELECTED_DEVICE/${NC}" "${GREEN}✅ $_ok partition(s) mounted, $_fail failure(s) under /investigation/$SELECTED_DEVICE/${NC}")"
+            log_action "mount_whole" "/dev/$SELECTED_DEVICE" "/investigation/$SELECTED_DEVICE" "success" "$_ok partition(s) montée(s), $_fail échec(s)"
+
+            if [ "${VIGIL_CASE_CENSUS:-0}" = "1" ] && [ "$_ok" -eq 0 ]; then
+                exit 1
+            fi
+
+            # Hash global du disque (union de toutes les partitions montées)
+            if [ "${VIGIL_CASE_INTEGRITY:-deferred}" != "1" ] && [ "${VIGIL_CASE_INTEGRITY:-deferred}" != "deferred" ]; then
+                _compute_hash "/dev/$SELECTED_DEVICE" "/investigation/$SELECTED_DEVICE" "$SELECTED_DEVICE"
+            fi
+
+        else
+            # Montage d'un device unique (partition ou disque sans table)
+            DEVICE_PATH="/dev/$SELECTED_DEVICE"
+            _enc=$(_is_encrypted "$DEVICE_PATH")
+            if [ -n "$_enc" ]; then
+                echo -e "$(vigil_text "${RED}❌ Ce périphérique est chiffré ($_enc).${NC}" "${RED}❌ This device is encrypted ($_enc).${NC}")"
+                echo -e "$(vigil_text "${YELLOW}Utilisez un outil de déchiffrement avant de continuer.${NC}" "${YELLOW}Use a decryption tool before continuing.${NC}")"
+                log_action "mount_attempt" "$DEVICE_PATH" "/investigation" "failed" "Périphérique chiffré ($_enc)"
+                exit 1
+            fi
+
+            MOUNT_POINT="/investigation/$SELECTED_DEVICE"
+            echo -e "$(vigil_text "${YELLOW}Montage de ${GREEN}$DEVICE_PATH${YELLOW} dans $MOUNT_POINT...${NC}" "${YELLOW}Mounting ${GREEN}$DEVICE_PATH${YELLOW} at $MOUNT_POINT...${NC}")"
+
+            if [ "${VIGIL_CASE_CENSUS:-0}" = "1" ]; then
+                _disk="$DEVICE_PATH"
+                if [ "$SELECTED_KIND" = "part" ]; then
+                    _parent=$(lsblk -dnro PKNAME -- "$DEVICE_PATH")
+                    if [ -z "$_parent" ] || [ "$_parent" != "$SELECTED_PKNAME" ]; then
+                        echo "$(vigil_text "Montage refusé : disque parent non confirmé pour $DEVICE_PATH." "Mount refused: parent disk could not be confirmed for $DEVICE_PATH.")"
+                        exit 1
+                    fi
+                    _disk="/dev/$_parent"
+                fi
+                _case_lock_disk_ro "$_disk" || exit 1
+            elif command -v blockdev >/dev/null 2>&1; then
+                if sudo blockdev --setro "$DEVICE_PATH" 2>/dev/null; then
+                    echo -e "$(vigil_text "${GREEN}✅ Mode RO forcé au niveau block device.${NC}" "${GREEN}✅ Enforced block-device read-only mode.${NC}")"
+                    log_action "set_ro" "$DEVICE_PATH" "" "success" "Mode RO forcé au niveau block device"
+                else
+                    echo -e "$(vigil_text "${YELLOW}⚠️  blockdev --setro a échoué. Poursuite avec montage read-only standard.${NC}" "${YELLOW}⚠️  blockdev --setro failed. Continuing with standard read-only mounting.${NC}")"
+                    log_action "set_ro" "$DEVICE_PATH" "" "warning" "blockdev --setro a échoué (non bloquant)"
+                fi
+            else
+                echo -e "$(vigil_text "${YELLOW}⚠️  blockdev non disponible. Montage read-only standard uniquement.${NC}" "${YELLOW}⚠️  blockdev unavailable. Only standard read-only mounting is possible.${NC}")"
+            fi
+
+            if ! _mount_single_ro "$DEVICE_PATH" "$MOUNT_POINT"; then
+                exit 1
+            fi
+
+            _compute_hash "$DEVICE_PATH" "$MOUNT_POINT" "$SELECTED_DEVICE" || exit 3
+        fi
+
+        if [ "$SELECTED_KIND" = "whole" ] && [ "$_fail" -ne 0 ]; then
+            if [ "$_ok" -gt 0 ]; then exit 3; fi
+            exit 1
+        fi
+        exit 0
+    )
+    result=$?
+    IFS='|' read -r kind name size model _ _ _ parent <<< "${USB_DEVICES[$SELECTED_INDEX]}"
+    port=$(usb_disk_port "${parent:-$name}") || port=
+    case "$result" in
+        0) mount_results+=("/dev/$name · $(vigil_text 'Montage RO confirmé' 'RO mount confirmed')") ;;
+        3) mount_results+=("/dev/$name · $(vigil_text 'Montage ou intégrité partiels' 'Partial mount or integrity')") ;;
+        *) mount_results+=("/dev/$name · $(vigil_text 'Échec ou refus' 'Failed or refused')") ;;
+    esac
+    if [ "$result" -eq 0 ]; then
+        mounted_any=1
+        [ -z "$port" ] || record_triage_choice "$port" mounted "/dev/$name"
+        log_action "usb_selection" "/dev/$name" "/investigation" "success" "Montage RO confirmé"
+    else
+        log_action "usb_selection" "/dev/$name" "/investigation" "failed" "Montage RO incomplet ou refusé"
+        mount_status=1
+        if [ "$result" -eq 3 ]; then mounted_any=1; fi
+        [ -z "$port" ] || record_triage_choice "$port" incomplete "/dev/$name"
+    fi
+    done
+    if [ "$mount_status" -ne 0 ] && [ "$mounted_any" -eq 1 ]; then mount_status=3; fi
+    mount_result_panel() {
+    vigil_menu_heading "$(vigil_text 'Résumé du triage et du montage' 'Triage and mount summary')"
+    if [ "$mount_status" -eq 0 ] && [ "$mounted_any" -eq 1 ]; then
+        vigil_menu_badge '1;92' RO "$(vigil_text 'Montage terminé' 'Mount completed')"
+    else
+        vigil_menu_badge '1;93' '!' "$(vigil_text 'Montage incomplet ou refusé' 'Mount incomplete or refused')"
+    fi
+    for entry in "${mount_results[@]}"; do
+        vigil_menu_row '1;39' '' "$entry"
+    done
+    vigil_menu_field "$(vigil_text 'Nouveaux périphériques' 'New devices')" "${TRIAGE_NEW_COUNT:-—}"
+    vigil_menu_field "$(vigil_text 'Alertes HID' 'HID alerts')" "${HID_ALERT_COUNT:-0}"
+    vigil_menu_field "$(vigil_text 'Échecs du blocage' 'Blocking failures')" "${TRIAGE_UNBLOCKABLE:-—}"
+    vigil_menu_field "$(vigil_text 'Politique d’intégrité' 'Integrity policy')" "$([ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ] && vigil_text Différée Deferred || vigil_text 'SHA-256 complet' 'Full SHA-256')"
+    vigil_menu_field "$(vigil_text Durée Duration)" "$((SECONDS-TRIAGE_STARTED)) s"
+    vigil_menu_end
+    }
+    vigil_triage_render 7/7 "$(vigil_text 'Résultat du montage' 'Mount result')" mount_result_panel
+    vigil_triage_release
+    final_pause
+    exit "$mount_status"
+\n'
+        if ! vigil_triage_live || [ "$state" = blocked ]; then printf '%s\n' "$detail"; fi
+        record_triage_choice "$port" "$state" ""
+        log_action "usb_selection" "" "$port" "excluded" "$reason"
+    done < "$TRIAGE_DIR/usb_new.txt"
+    printf '%s: %s · %s: %s · %s: %s\n' "$(vigil_text 'Compatibles' 'Compatible')" "${#eligible_ports[@]}" \
+        "$(vigil_text 'Bloqués' 'Blocked')" "$blocked_count" \
+        "$(vigil_text 'Non pris en charge' 'Unsupported')" "$unsupported_count"
+fi
+
+    _case_lock_block_ro() {
+        local dev="$1"
+        if ! sudo blockdev --setro "$dev" ||
+           [ "$(sudo blockdev --getro "$dev")" != "1" ]; then
+            echo "$(vigil_text "Montage refusé : lecture seule au niveau bloc non confirmée pour $dev." "Mount refused: block-level read-only mode could not be confirmed for $dev.")"
+            log_action "set_ro" "$dev" "" "failed" "Protection bloc RO non confirmée"
+            return 1
+        fi
+        echo "$(vigil_text "Lecture seule au niveau bloc confirmée : $dev" "Block-level read-only mode confirmed: $dev")"
+        log_action "set_ro" "$dev" "" "success" "Protection bloc RO confirmée"
+    }
+
+    _case_lock_disk_ro() {
+        local disk="$1" mountpoints
+        if [ "$(lsblk -dnro TYPE -- "$disk")" != "disk" ] ||
+           ! mountpoints=$(lsblk -nr -o MOUNTPOINTS -- "$disk") ||
+           [[ "$mountpoints" =~ [^[:space:]] ]]; then
+            echo "$(vigil_text "Montage refusé : disque $disk déjà utilisé ou absence de montage non vérifiable." "Mount refused: disk $disk is already in use or its mount status cannot be verified.")"
+            log_action "set_ro" "$disk" "" "failed" "Disque parent non vérifié ou déjà monté"
+            return 1
+        fi
+        _case_lock_block_ro "$disk"
+    }
+
+    # --- Helper : montage lecture seule d'un device dans un point de montage ---
+    # Renvoie 0 si OK, 1 si échec. Affiche le détail et log la custody.
+    _mount_single_ro() {
+        local dev="$1" mnt="$2"
+        local fstype mount_opts ro_check
+
+        [ ! -e "$mnt" ] && [ ! -L "$mnt" ] || return 1
+        sudo mkdir -p "$mnt" 2>/dev/null || {
+            echo -e "$(vigil_text "${RED}❌ Impossible de créer le point de montage $mnt.${NC}" "${RED}❌ Cannot create mountpoint $mnt.${NC}")"
+            log_action "mkdir_mountpoint" "$dev" "$mnt" "failed" "Échec de la création du répertoire"
+            return 1
+        }
+
+        if [ "${VIGIL_CASE_CENSUS:-0}" = "1" ]; then
+            _case_lock_block_ro "$dev" || {
+                sudo rmdir "$mnt" 2>/dev/null || true
+                return 1
+            }
+        elif command -v blockdev >/dev/null 2>&1; then
+            sudo blockdev --setro "$dev" 2>/dev/null || true
+        fi
+
+        fstype=$(lsblk -no FSTYPE "$dev" 2>/dev/null || echo "")
+        mount_opts="-o ro,noexec,nosuid,nodev,noatime"
+        case "$fstype" in
+            fat32|vfat) mount_opts="$mount_opts,utf8=true" ;;
+            ext3|ext4)  mount_opts="$mount_opts,noload" ;;
+            ufs)        mount_opts="$mount_opts,ufstype=ufs2" ;;
+            iso9660)    mount_opts="$mount_opts,unhide" ;;
+            btrfs)      mount_opts="$mount_opts,subvolid=0" ;;
+        esac
+
+        local mount_rc=0
+        vigil_mount_volume /investigation "$dev" "$mnt" $mount_opts || mount_rc=$?
+        if [ "$mount_rc" -ne 0 ]; then
+            echo -e "$(vigil_text "${RED}❌ Échec du montage de $dev → $mnt${NC}" "${RED}❌ Failed to mount $dev → $mnt${NC}")"
+            log_action "mount" "$dev" "$mnt" "failed" "Échec du montage"
+            sudo rmdir "$mnt" 2>/dev/null || true
+            return 1
+        fi
+
+        ro_check=$(lsblk -o RO "$dev" 2>/dev/null | tail -n 1 | awk '{print $1}' || echo "")
+        if [ "$ro_check" != "1" ]; then
+            echo -e "$(vigil_text "${RED}❌ $dev n'est pas monté en lecture seule !${NC}" "${RED}❌ $dev is not mounted read-only!${NC}")"
+            sudo umount "$mnt" 2>/dev/null || true
+            sudo rmdir "$mnt" 2>/dev/null || true
+            if [ "${VIGIL_CASE_CENSUS:-0}" != "1" ]; then
+                command -v blockdev >/dev/null 2>&1 && sudo blockdev --setrw "$dev" 2>/dev/null || true
+            fi
+            log_action "mount" "$dev" "$mnt" "failed" "Périphérique non monté en lecture seule"
+            return 1
+        fi
+
+        echo -e "${GREEN}✅ ${NC}${BOLD}$dev${NC}${GREEN} → $mnt${NC}"
+        log_action "mount" "$dev" "$mnt" "success" "Périphérique monté en lecture seule"
+        return 0
+    }
+
+    # --- Helper : vérification chiffrement LUKS/BitLocker sur un device ---
+    _is_encrypted() {
+        local dev="$1"
+        if command -v cryptsetup >/dev/null 2>&1 && cryptsetup isLuks "$dev" 2>/dev/null; then
+            echo "LUKS"
+            return 0
+        fi
+        local sig sig_b64
+        local bitlocker_signatures=("61iQLUZWRS1GUy0=" "61KQLUZWRS1GUy0=" "61iQTVNXSU40LjE=")
+        sig_b64=$(dd if="$dev" bs=11 count=1 status=none 2>/dev/null | base64 || true)
+        for sig in "${bitlocker_signatures[@]}"; do
+            if [ "$sig_b64" = "$sig" ]; then
+                echo "BitLocker"
+                return 0
+            fi
+        done
+        echo ""
+        return 1
+    }
+
+    # --- Helper : calcul du hash SHA-256 d'un point de montage ---
+    _compute_hash() {
+        local dev="$1" mnt="$2" tag="$3"
+        if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "deferred" ]; then
+            python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" defer "$mnt" "$INTEGRITY_DIR" || return 1
+            echo "$(vigil_text "SHA-256 global différé : montage rapide, sans empreinte complète." "Whole-volume SHA-256 deferred: fast mount without full fingerprint.")"
+            log_action "hash_calculation" "$dev" "$mnt" "skipped" "Empreinte complète non calculée (mode rapide)"
+            return 0
+        fi
+        if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "1" ]; then
+            local result
+            echo "$(vigil_text "SHA-256 complet : progression dans ce terminal." "Full SHA-256: progress displayed in this terminal.")"
+            local progress_log status=0
+            progress_log=$(mktemp) || return 1
+            local python="$VIGIL_BASE/.venv/bin/python"
+            [ -x "$python" ] || python=python3
+            # Keep live stderr on the terminal; preserve the result separately for custody.
+            if [ -t 2 ] && [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ]; then
+                "$python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" record "$mnt" "$INTEGRITY_DIR" > "$progress_log" || status=$?
+                cat -- "$progress_log"
+            else
+                "$python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" record "$mnt" "$INTEGRITY_DIR" 2>&1 | tee "$progress_log"
+                status=${PIPESTATUS[0]}
+            fi
+            result=$(tail -n 1 "$progress_log")
+            rm -f -- "$progress_log"
+            if [ "$status" -eq 0 ]; then
+                log_action "hash_calculation" "$dev" "$mnt" "success" "$result"
+            else
+                log_action "hash_calculation" "$dev" "$mnt" "warning" "$result"
+                return 1
+            fi
+            return 0
+        fi
+        echo "Invalid integrity policy" >&2
+        return 1
+    }
+
+    if [ "$DEVICE_NUM" -eq 0 ]; then
+        fail "$(vigil_text 'Aucun stockage USB compatible.' 'No compatible USB storage found.')"
+    fi
+    if [ -n "${VIGIL_DEVICE_SELECTION:-}" ]; then
+        select_device_path "$VIGIL_DEVICE_SELECTION" || fail "$(vigil_text "Périphérique sélectionné indisponible." "Selected device is unavailable.")"
+        SELECTED_INDICES=("$SELECTED_INDEX")
+    else
+        vigil_triage_render 5/7 "$(vigil_text 'Sélection du support' 'Media selection')" vigil_triage_selection_panel "$(vigil_text 'Stockage compatible' 'Compatible storage')"
+        TRIAGE_SELECTION_RENDERED=1 select_usb_devices || { final_pause; exit 0; }
+        vigil_triage_erase
+    fi
+
+    declare -A selected_identities=()
+    for index in "${SELECTED_INDICES[@]}"; do
+        IFS='|' read -r kind name _ <<< "${USB_DEVICES[$index]}"
+        if identity=$(vigil_device_check capture /investigation "/dev/$name"); then
+            selected_identities[$index]=$identity
+        fi
+    done
+    mount_status=0
+    mounted_any=0
+    mount_results=()
+    for SELECTED_INDEX in "${SELECTED_INDICES[@]}"; do
+    (
+        IFS='|' read -r SELECTED_KIND SELECTED_DEVICE SELECTED_SIZE SELECTED_MODEL SELECTED_FSTYPE SELECTED_LABEL SELECTED_PARTTYPE SELECTED_PKNAME <<< "${USB_DEVICES[$SELECTED_INDEX]}"
+
+        if triage_disk_blocked "${SELECTED_PKNAME:-$SELECTED_DEVICE}"; then
+            fail "$(vigil_text "Montage refusé : périphérique exclu du triage." "Mount refused: device excluded during triage.")"
+        fi
+
+        [ -n "${selected_identities[$SELECTED_INDEX]:-}" ] || exit 1
+        if [ "${VIGIL_TRIAGE_REQUIRE_NEW:-0}" = 1 ]; then
+            triage_disk_is_new "${SELECTED_PKNAME:-$SELECTED_DEVICE}" || exit 1
+        fi
+        export VIGIL_DEVICE_IDENTITY="${selected_identities[$SELECTED_INDEX]}"
+        vigil_device_check mount /investigation "/dev/$SELECTED_DEVICE" || exit 1
+
+        # --- 5/6. Montage selon le kind d'entrée sélectionnée ---
+        mount_stage_panel() {
+            vigil_menu_heading "$(vigil_text 'Montage du support' 'Mounting media')"
+            vigil_menu_emphasis "/dev/$SELECTED_DEVICE"
+            vigil_menu_field "$(vigil_text Destination Destination)" /investigation
+            vigil_menu_field "$(vigil_text Intégrité Integrity)" "$([ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ] && vigil_text Différée Deferred || vigil_text "SHA-256 complet" "Full SHA-256")"
+            vigil_menu_end
+        }
+        vigil_triage_render 6/7 "$(vigil_text 'Montage en lecture seule' 'Read-only mounting')" mount_stage_panel
+        # Mount diagnostics are not transient: preserve errors and RO verification.
+        vigil_triage_release
+
+        if [ "$SELECTED_KIND" = "whole" ]; then
+            # Monter toutes les partitions du disque sous /investigation/<disk>/<part>
+            echo -e "$(vigil_text "${YELLOW}Montage de toutes les partitions de /dev/$SELECTED_DEVICE...${NC}" "${YELLOW}Mounting all partitions on /dev/$SELECTED_DEVICE...${NC}")"
+            if [ "${VIGIL_CASE_CENSUS:-0}" = "1" ]; then
+                _case_lock_disk_ro "/dev/$SELECTED_DEVICE" || exit 1
+            elif command -v blockdev >/dev/null 2>&1; then
+                if sudo blockdev --setro "/dev/$SELECTED_DEVICE" 2>/dev/null; then
+                    echo -e "$(vigil_text "${GREEN}✅ Mode RO forcé au niveau block device (/dev/$SELECTED_DEVICE).${NC}" "${GREEN}✅ Enforced block-device read-only mode (/dev/$SELECTED_DEVICE).${NC}")"
+                    log_action "set_ro" "/dev/$SELECTED_DEVICE" "" "success" "Mode RO forcé au niveau block device"
+                else
+                    echo -e "$(vigil_text "${YELLOW}⚠️  blockdev --setro a échoué. Poursuite avec montage read-only standard.${NC}" "${YELLOW}⚠️  blockdev --setro failed. Continuing with standard read-only mounting.${NC}")"
+                    log_action "set_ro" "/dev/$SELECTED_DEVICE" "" "warning" "blockdev --setro a échoué (non bloquant)"
+                fi
+            fi
+
+            _ok=0; _fail=0
+            _parts="${DISK_PARTS["$SELECTED_DEVICE"]:-}"
+            for _part in $_parts; do
+                _dev="/dev/$_part"; _mnt="/investigation/$SELECTED_DEVICE/$_part"
+                _enc=$(_is_encrypted "$_dev")
+                if [ -n "$_enc" ]; then
+                    echo -e "$(vigil_text "${RED}❌ $_dev est chiffré ($_enc). Ignoré.${NC}" "${RED}❌ $_dev is encrypted ($_enc). Skipped.${NC}")"
+                    log_action "mount_attempt" "$_dev" "$_mnt" "failed" "Partition chiffrée ($_enc)"
+                    _fail=$((_fail + 1))
+                    continue
+                fi
+                if _mount_single_ro "$_dev" "$_mnt"; then
+                    _ok=$((_ok + 1))
+                    if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "1" ] || [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "deferred" ]; then
+                        _compute_hash "$_dev" "$_mnt" "$_part" || _fail=$((_fail + 1))
+                    fi
+                else
+                    _fail=$((_fail + 1))
+                fi
+            done
+
+            echo ""
+            echo -e "$(vigil_text "${GREEN}✅ $_ok partition(s) montée(s), $_fail échec(s) sous /investigation/$SELECTED_DEVICE/${NC}" "${GREEN}✅ $_ok partition(s) mounted, $_fail failure(s) under /investigation/$SELECTED_DEVICE/${NC}")"
+            log_action "mount_whole" "/dev/$SELECTED_DEVICE" "/investigation/$SELECTED_DEVICE" "success" "$_ok partition(s) montée(s), $_fail échec(s)"
+
+            if [ "${VIGIL_CASE_CENSUS:-0}" = "1" ] && [ "$_ok" -eq 0 ]; then
+                exit 1
+            fi
+
+            # Hash global du disque (union de toutes les partitions montées)
+            if [ "${VIGIL_CASE_INTEGRITY:-deferred}" != "1" ] && [ "${VIGIL_CASE_INTEGRITY:-deferred}" != "deferred" ]; then
+                _compute_hash "/dev/$SELECTED_DEVICE" "/investigation/$SELECTED_DEVICE" "$SELECTED_DEVICE"
+            fi
+
+        else
+            # Montage d'un device unique (partition ou disque sans table)
+            DEVICE_PATH="/dev/$SELECTED_DEVICE"
+            _enc=$(_is_encrypted "$DEVICE_PATH")
+            if [ -n "$_enc" ]; then
+                echo -e "$(vigil_text "${RED}❌ Ce périphérique est chiffré ($_enc).${NC}" "${RED}❌ This device is encrypted ($_enc).${NC}")"
+                echo -e "$(vigil_text "${YELLOW}Utilisez un outil de déchiffrement avant de continuer.${NC}" "${YELLOW}Use a decryption tool before continuing.${NC}")"
+                log_action "mount_attempt" "$DEVICE_PATH" "/investigation" "failed" "Périphérique chiffré ($_enc)"
+                exit 1
+            fi
+
+            MOUNT_POINT="/investigation/$SELECTED_DEVICE"
+            echo -e "$(vigil_text "${YELLOW}Montage de ${GREEN}$DEVICE_PATH${YELLOW} dans $MOUNT_POINT...${NC}" "${YELLOW}Mounting ${GREEN}$DEVICE_PATH${YELLOW} at $MOUNT_POINT...${NC}")"
+
+            if [ "${VIGIL_CASE_CENSUS:-0}" = "1" ]; then
+                _disk="$DEVICE_PATH"
+                if [ "$SELECTED_KIND" = "part" ]; then
+                    _parent=$(lsblk -dnro PKNAME -- "$DEVICE_PATH")
+                    if [ -z "$_parent" ] || [ "$_parent" != "$SELECTED_PKNAME" ]; then
+                        echo "$(vigil_text "Montage refusé : disque parent non confirmé pour $DEVICE_PATH." "Mount refused: parent disk could not be confirmed for $DEVICE_PATH.")"
+                        exit 1
+                    fi
+                    _disk="/dev/$_parent"
+                fi
+                _case_lock_disk_ro "$_disk" || exit 1
+            elif command -v blockdev >/dev/null 2>&1; then
+                if sudo blockdev --setro "$DEVICE_PATH" 2>/dev/null; then
+                    echo -e "$(vigil_text "${GREEN}✅ Mode RO forcé au niveau block device.${NC}" "${GREEN}✅ Enforced block-device read-only mode.${NC}")"
+                    log_action "set_ro" "$DEVICE_PATH" "" "success" "Mode RO forcé au niveau block device"
+                else
+                    echo -e "$(vigil_text "${YELLOW}⚠️  blockdev --setro a échoué. Poursuite avec montage read-only standard.${NC}" "${YELLOW}⚠️  blockdev --setro failed. Continuing with standard read-only mounting.${NC}")"
+                    log_action "set_ro" "$DEVICE_PATH" "" "warning" "blockdev --setro a échoué (non bloquant)"
+                fi
+            else
+                echo -e "$(vigil_text "${YELLOW}⚠️  blockdev non disponible. Montage read-only standard uniquement.${NC}" "${YELLOW}⚠️  blockdev unavailable. Only standard read-only mounting is possible.${NC}")"
+            fi
+
+            if ! _mount_single_ro "$DEVICE_PATH" "$MOUNT_POINT"; then
+                exit 1
+            fi
+
+            _compute_hash "$DEVICE_PATH" "$MOUNT_POINT" "$SELECTED_DEVICE" || exit 3
+        fi
+
+        if [ "$SELECTED_KIND" = "whole" ] && [ "$_fail" -ne 0 ]; then
+            if [ "$_ok" -gt 0 ]; then exit 3; fi
+            exit 1
+        fi
+        exit 0
+    )
+    result=$?
+    IFS='|' read -r kind name size model _ _ _ parent <<< "${USB_DEVICES[$SELECTED_INDEX]}"
+    port=$(usb_disk_port "${parent:-$name}") || port=
+    case "$result" in
+        0) mount_results+=("/dev/$name · $(vigil_text 'Montage RO confirmé' 'RO mount confirmed')") ;;
+        3) mount_results+=("/dev/$name · $(vigil_text 'Montage ou intégrité partiels' 'Partial mount or integrity')") ;;
+        *) mount_results+=("/dev/$name · $(vigil_text 'Échec ou refus' 'Failed or refused')") ;;
+    esac
+    if [ "$result" -eq 0 ]; then
+        mounted_any=1
+        [ -z "$port" ] || record_triage_choice "$port" mounted "/dev/$name"
+        log_action "usb_selection" "/dev/$name" "/investigation" "success" "Montage RO confirmé"
+    else
+        log_action "usb_selection" "/dev/$name" "/investigation" "failed" "Montage RO incomplet ou refusé"
+        mount_status=1
+        if [ "$result" -eq 3 ]; then mounted_any=1; fi
+        [ -z "$port" ] || record_triage_choice "$port" incomplete "/dev/$name"
+    fi
+    done
+    if [ "$mount_status" -ne 0 ] && [ "$mounted_any" -eq 1 ]; then mount_status=3; fi
+    mount_result_panel() {
+    vigil_menu_heading "$(vigil_text 'Résumé du triage et du montage' 'Triage and mount summary')"
+    if [ "$mount_status" -eq 0 ] && [ "$mounted_any" -eq 1 ]; then
+        vigil_menu_badge '1;92' RO "$(vigil_text 'Montage terminé' 'Mount completed')"
+    else
+        vigil_menu_badge '1;93' '!' "$(vigil_text 'Montage incomplet ou refusé' 'Mount incomplete or refused')"
+    fi
+    for entry in "${mount_results[@]}"; do
+        vigil_menu_row '1;39' '' "$entry"
+    done
+    vigil_menu_field "$(vigil_text 'Nouveaux périphériques' 'New devices')" "${TRIAGE_NEW_COUNT:-—}"
+    vigil_menu_field "$(vigil_text 'Alertes HID' 'HID alerts')" "${HID_ALERT_COUNT:-0}"
+    vigil_menu_field "$(vigil_text 'Échecs du blocage' 'Blocking failures')" "${TRIAGE_UNBLOCKABLE:-—}"
+    vigil_menu_field "$(vigil_text 'Politique d’intégrité' 'Integrity policy')" "$([ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ] && vigil_text Différée Deferred || vigil_text 'SHA-256 complet' 'Full SHA-256')"
+    vigil_menu_field "$(vigil_text Durée Duration)" "$((SECONDS-TRIAGE_STARTED)) s"
+    vigil_menu_end
+    }
+    vigil_triage_render 7/7 "$(vigil_text 'Résultat du montage' 'Mount result')" mount_result_panel
+    vigil_triage_release
+    final_pause
+    exit "$mount_status"
+\n'
+            if ! vigil_triage_live; then printf '%s\n' "$detail"; fi
             continue
         fi
         reason=$(vigil_text 'Accès compatible non confirmé' 'No verified supported access')
