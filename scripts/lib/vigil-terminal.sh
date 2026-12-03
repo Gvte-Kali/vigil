@@ -79,8 +79,9 @@ vigil_maintenance_start() {
     VIGIL_STAGE=''
     VIGIL_STARTED=$SECONDS
     vigil_logo
-    vigil_style '1;96' "$3"
-    printf '%s: %s\n' "$(vigil_text Journal Log)" "$VIGIL_LOG"
+    vigil_menu_heading "$3"
+    vigil_menu_field "$(vigil_text Journal Log)" "$VIGIL_LOG"
+    vigil_menu_end
 }
 vigil_maintenance_step() {
     if [ -n "$VIGIL_STAGE" ]; then
@@ -122,7 +123,10 @@ vigil_maintenance_run() {
 vigil_maintenance_finish() {
     vigil_maintenance_step "$(vigil_text Terminé Complete)"
     VIGIL_STAGE=''
-    printf '%s: %ss\n' "$(vigil_text Durée Duration)" "$((SECONDS-VIGIL_STARTED))"
+    vigil_menu_heading "$(vigil_text "Résultat" "Result")"
+    vigil_menu_field "$(vigil_text Durée Duration)" "$((SECONDS-VIGIL_STARTED))s"
+    vigil_menu_field "$(vigil_text Journal Log)" "$VIGIL_LOG"
+    vigil_menu_end
 }
 vigil_maintenance_exit() {
     local status=$1

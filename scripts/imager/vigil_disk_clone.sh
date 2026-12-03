@@ -211,7 +211,9 @@ while IFS= read -r line; do
 
     SOURCE_DEVICES[$SOURCE_NUM]="$NAME"
     SOURCE_SIZES[$SOURCE_NUM]="$_bytes"
-    echo -e "  ${BOLD}${BLUE}[$((SOURCE_NUM+1))]${NC}  ${BOLD}/dev/$NAME${NC}  ${GREY}• Taille:${NC} ${BOLD}$SIZE${NC}  ${GREY}• Modèle:${NC} ${BOLD}${MODEL:-?}${NC} ${_rotype}"
+    vigil_menu_item "$(( SOURCE_NUM + 1 ))" "/dev/$NAME"
+    vigil_menu_field "$(vigil_text Taille Size)" "$SIZE"
+    vigil_menu_field "$(vigil_text Modèle Model)" "${MODEL:-?}"
     echo -e "       ${GREY}Bus:${NC} ${_tran:-?}  ${GREY}Vendor:${NC} ${_vendor:-?}  ${GREY}Série:${NC} ${_serial:-?}  ${_rmtype}"
     echo -e "       ${GREY}Partitions:${NC} ${_npart}  ${GREY}FS:${NC} ${_fstype:-aucun}  ${GREY}Monté:${NC} ${_mount:-non}"
     echo ""
@@ -312,7 +314,9 @@ while IFS= read -r line; do
 
     TARGET_DEVICES[$TARGET_NUM]="$NAME"
     TARGET_SIZES[$TARGET_NUM]="$_bytes"
-    echo -e "  ${BOLD}${BLUE}[$((TARGET_NUM+1))]${NC}  ${BOLD}/dev/$NAME${NC}  ${GREY}• Taille:${NC} ${BOLD}${MODEL:-?}${NC} ${_sizetag}"
+    vigil_menu_item "$(( TARGET_NUM + 1 ))" "/dev/$NAME"
+    vigil_menu_field "$(vigil_text Taille Size)" "$SIZE"
+    vigil_menu_field "$(vigil_text Modèle Model)" "${MODEL:-?}"
     echo -e "       ${GREY}Bus:${NC} ${_tran:-?}  ${GREY}Vendor:${NC} ${_vendor:-?}  ${GREY}Série:${NC} ${_serial:-?}  ${_rmtype}"
     echo -e "       ${GREY}Monté:${NC} ${_mount:-non}"
     echo ""

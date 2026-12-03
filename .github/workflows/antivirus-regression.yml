@@ -84,6 +84,7 @@ jobs:
           python -m unittest discover -s tests -p test_case_actions.py -v
           python -m unittest discover -s tests -p test_scan_progress.py -v
           python -m unittest discover -s tests -p test_live_activity.py -v
+          python -m unittest discover -s tests -p test_legacy_menu.py -v
           python -m unittest discover -s tests -p test_av_correlation.py -v
           python -m unittest discover -s tests -p test_terminal_panels.py -v
           python -m unittest discover -s tests -p test_acquisition.py -v
