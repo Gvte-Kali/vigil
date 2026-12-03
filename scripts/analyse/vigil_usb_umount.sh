@@ -162,11 +162,15 @@ final_pause() {
 }
 
 # --- Nettoyer l'écran ---
-clear
-print_banner
-echo -e "${BLUE}$(vigil_text "Projet :" "Project:") ${ACTIVE_PROJECT}${NC}"
-echo -e "${BLUE}$(vigil_text "Entité :" "Entity:") ${ACTIVE_ENTITY} | $(vigil_text "Utilisateur :" "Operator:") ${ACTIVE_USER}${NC}"
-echo ""
+# Do not clear the security and antivirus results from the preceding stages.
+if [ "${VIGIL_FULL_SCAN:-0}" != 1 ] || [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then
+    print_banner
+    vigil_menu_heading "$(vigil_text 'Démontage des supports' 'Unmounting media')"
+    vigil_menu_field "$(vigil_text Affaire Case)" "$ACTIVE_PROJECT"
+    vigil_menu_field "$(vigil_text Entité Entity)" "$ACTIVE_ENTITY"
+    vigil_menu_field "$(vigil_text Opérateur Operator)" "$ACTIVE_USER"
+    vigil_menu_end
+fi
 
 # S'assurer que /investigation existe
 sudo mkdir -p /investigation 2>/dev/null || true
@@ -232,8 +236,15 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
         echo "$(vigil_text "=== Vérification SHA-256 complète : $MOUNT_POINT ===" "=== Full SHA-256 verification: $MOUNT_POINT ===")"
         status=0
         progress_log=$(mktemp) || exit 1
-        python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" verify "$MOUNT_POINT" "$INTEGRITY_DIR" 2>&1 | tee "$progress_log"
-        status=${PIPESTATUS[0]}
+        integrity_python="$VIGIL_BASE/.venv/bin/python"
+        [ -x "$integrity_python" ] || integrity_python=python3
+        if [ -t 2 ] && [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ]; then
+            "$integrity_python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" verify "$MOUNT_POINT" "$INTEGRITY_DIR" > "$progress_log" || status=$?
+            cat -- "$progress_log"
+        else
+            "$integrity_python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" verify "$MOUNT_POINT" "$INTEGRITY_DIR" 2>&1 | tee "$progress_log"
+            status=${PIPESTATUS[0]}
+        fi
         result=$(tail -n 1 "$progress_log")
         rm -f -- "$progress_log"
         case "$status" in

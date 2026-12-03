@@ -144,7 +144,8 @@ def activity_dashboard(title):
     def render(state, elapsed, dots, percent, detail):
         from rich.console import Group
         overview = workflow_overview()
-        rows = key_values([("Activity", detail), ("Elapsed", duration(elapsed)),
+        rows = key_values([("Activity", detail), *workflow_elapsed(detail),
+                           ("Elapsed", duration(elapsed)),
                            ("Progress", f"{percent:.1f}%" if percent is not None else ui("Unknown"))])
         return panel(workflow_title(ui(title)), Group(overview, rows) if overview is not None else rows)
     return render

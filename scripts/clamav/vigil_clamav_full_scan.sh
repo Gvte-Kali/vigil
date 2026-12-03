@@ -65,12 +65,16 @@ export VIGIL_FULL_SCAN=1
 phase() {
     export VIGIL_WORKFLOW_PHASE="$1"
     if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ] &&
-       [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ] && [[ "$1" == "[2/5]"* ]]; then
+       [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ]; then
         export VIGIL_COMPACT_SCAN=1
     fi
-    vigil_menu_heading "$1"
-    vigil_menu_field "$(vigil_text 'Durée totale' 'Workflow elapsed')" "$(printf '%02d:%02d:%02d' "$(((SECONDS-workflow_started)/3600))" "$(((SECONDS-workflow_started)/60%60))" "$(((SECONDS-workflow_started)%60))")"
-    vigil_menu_end
+    if [ "${VIGIL_COMPACT_SCAN:-0}" = 1 ]; then
+        vigil_style '1;96' "$1"
+    else
+        vigil_menu_heading "$1"
+        vigil_menu_field "$(vigil_text 'Durée totale' 'Workflow elapsed')" "$(printf '%02d:%02d:%02d' "$(((SECONDS-workflow_started)/3600))" "$(((SECONDS-workflow_started)/60%60))" "$(((SECONDS-workflow_started)%60))")"
+        vigil_menu_end
+    fi
 }
 # --- Parsing des arguments (transmis au scan ClamAV) ---
 # --pdf/--no-pdf : activer/désactiver le rapport PDF consolidé
@@ -266,8 +270,12 @@ if [ "$MOUNTED_ONLY" -eq 1 ]; then
 else
     phase "$(vigil_text "[1/5] Configuration et montage du support" "[1/5] Configuration and mounting")"
 fi
-echo ""
-print_options_table
+if [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then
+    echo ""
+    print_options_table
+else
+    vigil_menu_field "$(vigil_text Profil Profile)" "$([ "$SCAN_PROFILE" = deep ] && vigil_text Approfondi Deep || vigil_text Standard Standard)"
+fi
 
 if [ "$MOUNTED_ONLY" -eq 0 ] && [ ! -f "$MOUNT_SCRIPT" ]; then
     echo -e "${RED}❌ Script de montage introuvable : $MOUNT_SCRIPT${NC}"
@@ -370,7 +378,9 @@ fi
 if [ -f "$ENRICH_SCRIPT" ]; then
     roots=()
     for target in "${INVESTIGATION_MOUNTS[@]}"; do roots+=(--root "$target"); done
-    printf '%s\n' "$(vigil_text "Contrôles complémentaires ($SCAN_PROFILE)..." "Additional checks ($SCAN_PROFILE)...")"
+    if [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then
+        printf '%s\n' "$(vigil_text "Contrôles complémentaires ($SCAN_PROFILE)..." "Additional checks ($SCAN_PROFILE)...")"
+    fi
     "$ENRICH_PYTHON" "$ENRICH_SCRIPT" --profile "$SCAN_PROFILE" "${roots[@]}" --output "$enrich_out"
     enrichment_rc=$?
     if [ "$enrichment_rc" -ne 0 ]; then

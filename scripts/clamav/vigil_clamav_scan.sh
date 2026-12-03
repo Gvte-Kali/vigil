@@ -568,7 +568,7 @@ for target in "${TARGETS[@]}"; do
     CLAM_RC=${scan_statuses[0]:-2}
     if [ "${scan_statuses[1]:-2}" -ne 0 ]; then CLAM_RC=2; fi
     if [ "$CLAM_RC" -eq 0 ] || [ "$CLAM_RC" -eq 1 ]; then
-        echo "$(vigil_text "ClamAV terminé (code $CLAM_RC)." "ClamAV process completed (code $CLAM_RC).")"
+        [ "${VIGIL_COMPACT_SCAN:-0}" = 1 ] || echo "$(vigil_text "ClamAV terminé (code $CLAM_RC)." "ClamAV process completed (code $CLAM_RC).")"
     else
         echo "$(vigil_text "Échec ClamAV (code $CLAM_RC)." "ClamAV process failed (code $CLAM_RC).")"
     fi
@@ -595,7 +595,9 @@ for target in "${TARGETS[@]}"; do
     if [[ "$SCANNED" =~ ^[0-9]+$ ]]; then global_completed=$((global_completed + SCANNED)); fi
     echo ""
     if [ "$CLAM_RC" = "0" ]; then
-        printf '%b✅ Aucun fichier infecté dans %q (%s fichiers scannés).%b\n' "$GREEN" "$target" "$SCANNED" "$NC"
+        if [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then
+            printf '%b%s %q (%s %s).%b\n' "$GREEN" "$(vigil_text 'Aucune signature malveillante détectée dans' 'No malicious signature detected in')" "$target" "$SCANNED" "$(vigil_text 'fichiers scannés' 'files scanned')" "$NC"
+        fi
     elif [ "$CLAM_RC" = "1" ]; then
         # Code 1 = menaces détectées : c'est un résultat, pas une erreur d'exécution.
         if [ "$INFECTED_EFFECTIVE" -gt 0 ]; then
@@ -628,15 +630,16 @@ if [ -n "$JSON_OUT_DIR" ] && [ "$JSON_OUT_DIR" != "$RAPPORTS_DIR" ] && [ "${#SCA
 fi
 
 # --- Résumé final ---
-echo -e "${BLUE}========================================${NC}"
-echo -e "${BLUE}  Résumé ClamAV${NC}"
-echo -e "${BLUE}========================================${NC}"
-echo -e "Dossiers scannés : ${#SCANNED_DIRS[@]}"
-for d in "${SCANNED_DIRS[@]}"; do printf '  %b- %q%b\n' "$BLUE" "$d" "$NC"; done
-echo -e "Fichiers avec signature malveillante : ${INFECTED_TOTAL}"
-echo -e "Archives chiffrées non inspectées : ${ENCRYPTED_TOTAL}"
-echo -e "Erreurs : ${ERRORS}"
-printf 'Rapports : %q\n' "$RAPPORTS_DIR/clamav_*_${STAMP}.log"
+vigil_menu_heading "$(vigil_text 'Résumé ClamAV' 'ClamAV summary')"
+vigil_menu_field "$(vigil_text 'Cibles scannées' 'Scanned targets')" "${#SCANNED_DIRS[@]}"
+vigil_menu_field "$(vigil_text 'Fichiers avec signature malveillante' 'Files with malicious signatures')" "$INFECTED_TOTAL"
+vigil_menu_field "$(vigil_text 'Archives chiffrées non inspectées' 'Uninspected encrypted archives')" "$ENCRYPTED_TOTAL"
+vigil_menu_field "$(vigil_text 'Erreurs' 'Errors')" "$ERRORS"
+if [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then
+    for d in "${SCANNED_DIRS[@]}"; do vigil_menu_field "$(vigil_text Cible Target)" "$d"; done
+    vigil_menu_field "$(vigil_text Journaux Logs)" "$RAPPORTS_DIR/clamav_*_${STAMP}.log"
+fi
+vigil_menu_end
 
 # --- Génération du rapport PDF consolidé ---
 # Un seul rapport PDF rassemblant tous les dossiers scannés (résumé global +
