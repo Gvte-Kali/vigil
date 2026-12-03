@@ -113,3 +113,15 @@ class SessionTest(unittest.TestCase):
             external_terminal.launch_terminal(["fixture"], detached=True)
         self.assertEqual([call.args[0] for call in popen.call_args_list], [["first"], ["next"]])
         self.assertTrue(all(call.kwargs["start_new_session"] for call in popen.call_args_list))
+
+
+    def test_session_frame_keeps_input_outside_and_literal_diagnostics(self):
+        from unittest.mock import Mock
+        from vigil.terminal_panels import session_panel
+        stream = io.StringIO()
+        with patch.object(stream, "isatty", return_value=True), patch.dict("os.environ", {"TERM": "xterm", "VIGIL_EMBEDDED_TERMINAL": "0"}):
+            session_panel("VIGIL / SESSION", ["[OK] Device restored", "[FAIL] [bold]literal[/bold]"], stream=stream)
+        text = stream.getvalue()
+        self.assertIn("VIGIL / SESSION", text)
+        self.assertIn("Device restored", text)
+        self.assertIn("[bold]literal[/bold]", text)

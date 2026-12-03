@@ -252,3 +252,34 @@ def result_panel(title, rows, *, stream=None):
     except ImportError:
         for key, value in rows:
             print(f"{safe(key)}: {safe(value)}", file=stream)
+
+
+def session_panel(title, lines, *, stream=None):
+    """Static session frame; never owns input or starts a live display."""
+    import sys
+    stream = sys.stdout if stream is None else stream
+    lines = list(lines)
+    if not stream.isatty() or os.environ.get("TERM", "dumb") == "dumb" or os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1":
+        for line in lines:
+            print(safe(line), file=stream)
+        return
+    try:
+        import re
+        from rich.console import Console, Group
+        from rich.text import Text
+        styles = {"OK": "green", "INFO": "cyan", "WARN": "yellow", "FAIL": "red",
+                  "SKIP": "grey70", "RUN": "cyan", "WAIT": "yellow"}
+        body = []
+        for line in lines:
+            match = re.match(r"^\[\s*(OK|INFO|WARN|FAIL|SKIP|RUN|WAIT)\s*\]", line)
+            if match:
+                value = Text(safe(line[:match.end()]), style="bold " + styles[match[1]])
+                value.append(safe(line[match.end():]))
+            else:
+                value = Text(safe(line))
+            body.append(value)
+        Console(file=stream, color_system=None if "NO_COLOR" in os.environ else "auto",
+                markup=False, highlight=False).print(operation_frame(title, Group(*body)))
+    except ImportError:
+        for line in lines:
+            print(safe(line), file=stream)

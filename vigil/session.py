@@ -13,12 +13,15 @@ from pathlib import Path
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from uuid import uuid4
+from contextlib import contextmanager, redirect_stdout
+from io import StringIO
 
 from .entity import legacy_base
 from .external_terminal import TERMINALS, ExternalRun, launch_terminal, prepare_tracked
 from .shutdown_state import ShutdownBlocked, capture_startup_state, check_shutdown_state
 from .storage import default_database
 from .terminal import show_logo
+from .terminal_panels import session_panel
 
 REPORTS = Path("/run/vigil-hotplug/reports")
 HELPER = Path("/usr/local/sbin/vigil-hotplug")
@@ -258,10 +261,12 @@ def startup_recovery_command():
     def tr(french, english):
         return english if language == "en" else french
 
-    report_line("RUN", tr("Restitution de la session précédente…", "Restoring the previous session…"))
+    with session_frame(tr("VIGIL / OUVERTURE", "VIGIL / STARTUP")):
+        report_line("RUN", tr("Restitution de la session précédente…", "Restoring the previous session…"))
     try:
         recovery = restore_system()
-        show_hotplug(recovery, tr)
+        with session_frame(tr("VIGIL / RESTITUTION", "VIGIL / RECOVERY")):
+            show_hotplug(recovery, tr)
         check_shutdown_state()
         return 0 if recovery_confirmed(recovery) else 1
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
@@ -486,65 +491,82 @@ def report_line(status, text):
     print(terminal_style(f"[ {status:^4} ]", colors[status]) + " " + text)
 
 
+@contextmanager
+def session_frame(title):
+    """Collect only synchronous presentation; release before sudo or input."""
+    if (not sys.stdout.isatty() or os.environ.get("TERM", "dumb") == "dumb"
+            or os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1"):
+        yield
+        return
+    output = StringIO()
+    try:
+        with redirect_stdout(output):
+            yield
+    finally:
+        session_panel(title, output.getvalue().splitlines())
+
+
 def show_report(report, path, *, interactive):
     def tr(fr, en):
         return en if report["language"] == "en" else fr
 
     show_logo()
-    print(terminal_style("━" * 52 + "\n" + tr("  Vigil · Nettoyage et restauration système",
-                                                "  Vigil · Session Cleanup & System Recovery") + "\n" + "━" * 52, "1;96"))
-    for key, label in (
-        ("session", tr("Session", "Session")), ("version", tr("Version", "Version")),
-        ("closed_at", tr("Fermeture", "Closed")), ("operator", tr("Opérateur", "Operator")),
-        ("case", tr("Affaire", "Case")), ("snapshot", tr("Instantané initial", "Initial snapshot")),
-        ("journal", tr("Journal de session", "Session journal")),
-    ):
-        if report.get(key):
-            report_line("INFO", f"{label} · {clean(report[key])}")
-    for operation in report.get("operations_at_exit", []):
-        report_line("WAIT", tr("Opération active à la fermeture", "Operation active at exit")
-                    + f" · {clean(operation)}")
-    for previous in report.get("previous_unresolved", []):
-        report_line("WARN", tr("Session antérieure à vérifier", "Previous session needs review") + f" · {previous}")
-    status = report["exit_status"]
-    if status == 0:
-        report_line("OK", tr("Session terminée (code 0).", "Session ended (status 0)."))
-    else:
-        reason = f"signal {-status}" if status < 0 else tr(f"code {status}", f"status {status}")
-        report_line("FAIL", tr(f"Arrêt inattendu ({reason}).", f"Unexpected exit ({reason})."))
-    if report["error"]:
-        print("  " + clean(report["error"]))
-    mounts = report["mounts"]
-    if mounts["status"] == "clear":
-        print(terminal_style(tr("/investigation et /stockage sont démontés.",
-                                "/investigation and /stockage are unmounted."), "92"))
-    else:
-        print(terminal_style(tr("Montages Vigil à vérifier.", "Check the Vigil mounts."), "93"))
-        for line in mounts.get("detail", "").splitlines():
-            print("  " + clean(line))
-    print("\n" + terminal_style(tr("Gestion des périphériques", "Device management"), "1;96"))
-    hotplug = report["hotplug"]
-    if hotplug["status"] == "pending" and report.get("receipt"):
-        hotplug = read_receipt(Path(report["receipt"]), wait=0)
-    retry = show_hotplug(hotplug, tr)
-    states = [row.get("state") for row in hotplug.get("devices", [])]
-    print("\n" + terminal_style(tr("Résumé", "Summary"), "1;96"))
-    counts = (states.count("restored"), states.count("absent"),
-              states.count("error") + states.count("unverified"))
-    report_line("INFO", tr(f"Vérifiés : {counts[0]} · Ignorés : {counts[1]} · Non confirmés : {counts[2]}",
-                          f"Verified: {counts[0]} · Skipped: {counts[1]} · Unconfirmed: {counts[2]}"))
-    if "duration" in report:
-        report_line("INFO", tr(f"Durée de session : {report['duration']} s",
-                              f"Session duration: {report['duration']} s"))
-    if mounts["status"] != "clear" or retry or hotplug["status"] in {"pending", "unavailable", "error"}:
-        report_line("WARN", tr("Restauration incomplète ou non vérifiable.", "Recovery incomplete or unverifiable."))
-    print(tr("Le contrôle couvre les modes et exclusions enregistrés par Vigil.",
-             "This check covers the modes and exclusions recorded by Vigil."))
-    print(tr("Les règles propres à l’OS restent en vigueur.", "The host operating system rules remain in effect."))
-    if path is not None:
-        print(f"\n{tr('Rapport', 'Report')} · {path}")
-    else:
-        print(tr("Rapport non enregistré sur disque.", "Report was not saved to disk."))
+    title = tr("VIGIL / NETTOYAGE ET RESTAURATION SYSTÈME", "VIGIL / SESSION CLEANUP & SYSTEM RECOVERY")
+    if not sys.stdout.isatty() or os.environ.get("TERM", "dumb") == "dumb" or os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1":
+        print(title)
+    with session_frame(title):
+        for key, label in (
+            ("session", tr("Session", "Session")), ("version", tr("Version", "Version")),
+            ("closed_at", tr("Fermeture", "Closed")), ("operator", tr("Opérateur", "Operator")),
+            ("case", tr("Affaire", "Case")), ("snapshot", tr("Instantané initial", "Initial snapshot")),
+            ("journal", tr("Journal de session", "Session journal")),
+        ):
+            if report.get(key):
+                report_line("INFO", f"{label} · {clean(report[key])}")
+        for operation in report.get("operations_at_exit", []):
+            report_line("WAIT", tr("Opération active à la fermeture", "Operation active at exit")
+                        + f" · {clean(operation)}")
+        for previous in report.get("previous_unresolved", []):
+            report_line("WARN", tr("Session antérieure à vérifier", "Previous session needs review") + f" · {previous}")
+        status = report["exit_status"]
+        if status == 0:
+            report_line("OK", tr("Session terminée (code 0).", "Session ended (status 0)."))
+        else:
+            reason = f"signal {-status}" if status < 0 else tr(f"code {status}", f"status {status}")
+            report_line("FAIL", tr(f"Arrêt inattendu ({reason}).", f"Unexpected exit ({reason})."))
+        if report["error"]:
+            print("  " + clean(report["error"]))
+        mounts = report["mounts"]
+        if mounts["status"] == "clear":
+            print(terminal_style(tr("/investigation et /stockage sont démontés.",
+                                    "/investigation and /stockage are unmounted."), "92"))
+        else:
+            print(terminal_style(tr("Montages Vigil à vérifier.", "Check the Vigil mounts."), "93"))
+            for line in mounts.get("detail", "").splitlines():
+                print("  " + clean(line))
+        print("\n" + terminal_style(tr("Gestion des périphériques", "Device management"), "1;96"))
+        hotplug = report["hotplug"]
+        if hotplug["status"] == "pending" and report.get("receipt"):
+            hotplug = read_receipt(Path(report["receipt"]), wait=0)
+        retry = show_hotplug(hotplug, tr)
+        states = [row.get("state") for row in hotplug.get("devices", [])]
+        print("\n" + terminal_style(tr("Résumé", "Summary"), "1;96"))
+        counts = (states.count("restored"), states.count("absent"),
+                  states.count("error") + states.count("unverified"))
+        report_line("INFO", tr(f"Vérifiés : {counts[0]} · Ignorés : {counts[1]} · Non confirmés : {counts[2]}",
+                              f"Verified: {counts[0]} · Skipped: {counts[1]} · Unconfirmed: {counts[2]}"))
+        if "duration" in report:
+            report_line("INFO", tr(f"Durée de session : {report['duration']} s",
+                                  f"Session duration: {report['duration']} s"))
+        if mounts["status"] != "clear" or retry or hotplug["status"] in {"pending", "unavailable", "error"}:
+            report_line("WARN", tr("Restauration incomplète ou non vérifiable.", "Recovery incomplete or unverifiable."))
+        print(tr("Le contrôle couvre les modes et exclusions enregistrés par Vigil.",
+                 "This check covers the modes and exclusions recorded by Vigil."))
+        print(tr("Les règles propres à l’OS restent en vigueur.", "The host operating system rules remain in effect."))
+        if path is not None:
+            print(f"\n{tr('Rapport', 'Report')} · {path}")
+        else:
+            print(tr("Rapport non enregistré sur disque.", "Report was not saved to disk."))
     if not interactive:
         return
     try:
@@ -566,10 +588,12 @@ def recover(report, path, tr):
     if mount_check()["status"] != "clear":
         report_line("WARN", tr("Des montages Vigil bloquent la restitution.", "Vigil mounts block recovery."))
         return
-    report_line("RUN", tr("Vérification et restitution ciblées…", "Checking and restoring recorded changes…"))
+    with session_frame(tr("VIGIL / RESTITUTION", "VIGIL / RECOVERY")):
+        report_line("RUN", tr("Vérification et restitution ciblées…", "Checking and restoring recorded changes…"))
     try:
         recovery = restore_system()
-        show_hotplug(recovery, tr)
+        with session_frame(tr("VIGIL / RÉSULTAT DE RESTITUTION", "VIGIL / RECOVERY RESULT")):
+            show_hotplug(recovery, tr)
         report["recovery_retry"] = recovery
         if report.get("journal") and recovery_confirmed(recovery):
             journal = Path(report["journal"])
@@ -590,7 +614,8 @@ def wait_session(journal):
     language, _ = session_preferences(default_database())
     message = ("Waiting for tracked operations to finish…" if language == "en"
                else "Attente de la fin des opérations suivies…")
-    report_line("WAIT", message)
+    with session_frame("VIGIL / " + ("FERMETURE" if language == "fr" else "SHUTDOWN")):
+        report_line("WAIT", message)
     while True:
         try:
             entry = json.loads(journal.read_text())

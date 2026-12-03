@@ -16,7 +16,9 @@ Device policy, custody logs, exit codes and raw output remain independent of pre
 - [ ] Validate real Konsole workflow, prompt boundaries and full-integrity mode; migrate other modules.
 - [ ] Migrate investigation and storage mount/unmount and all selectors.
 - [ ] Migrate ClamAV, enrichment, signature maintenance and offline import.
-- [x] Shared Rich panels for acquisition and clone (physical validation pending).
+- [x] Shared Rich panels for acquisition and clone (operator validated).
+- [x] Automated antivirus workflow validated by operator.
+- [x] Startup USB protection and shutdown/recovery terminal reports use shared frames (operator validation pending).
 - [x] Interactive CLI evidence copy progress and common standalone unmount result panels.
 - [ ] Complete mount/unmount live phases, SHA-256 and census/MIME.
 - [ ] Persistent workflow context across modules; preserve observed counters and outcomes.
