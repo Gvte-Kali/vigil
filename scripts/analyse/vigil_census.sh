@@ -338,8 +338,15 @@ vigil_menu_field "$(vigil_text Fichiers Files)" "$TOTAL_FILES"
 vigil_menu_end
 
 MIME_LIST="$WORK_DIR/mime_list.tsv"
-cut -f 1 "$RAW_LIST" | LC_ALL=C file --mime-type -b -e compress -e tar -e elf -f - 2>/dev/null \
-    > "$WORK_DIR/mime_types.txt"
+# Keep diagnostics separate from the machine-readable MIME results.
+MIME_TYPE_STATUS=0
+MIME_ENCODING_STATUS=0
+MIME_TYPE_LOG="$WORK_DIR/mime-type-errors.log"
+MIME_ENCODING_LOG="$WORK_DIR/mime-encoding-errors.log"
+cut -f 1 "$RAW_LIST" | LC_ALL=C "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" \
+    "$(vigil_text 'Identification des formats' 'File format identification')" "$MIME_TYPE_LOG" \
+    file --mime-type -b -e compress -e tar -e elf -f - \
+    > "$WORK_DIR/mime_types.txt" || MIME_TYPE_STATUS=$?
 # Normalisation des types office (identique a scalpel/bin/census).
 sed -i \
     -e 's;^application/vnd.ms-powerpoint;office/microsoft.powerpoint;' \
@@ -350,8 +357,18 @@ sed -i \
     "$WORK_DIR/mime_types.txt"
 
 # Encodage MIME (optionnel, informatif) via file --mime.
-cut -f 1 "$RAW_LIST" | LC_ALL=C file --mime -b -e compress -e tar -e elf -f - 2>/dev/null \
-    | sed 's/.*; charset=//' > "$WORK_DIR/mime_encodings.txt"
+cut -f 1 "$RAW_LIST" | LC_ALL=C "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" \
+    "$(vigil_text 'Identification des encodages' 'Encoding identification')" "$MIME_ENCODING_LOG" \
+    file --mime -b -e compress -e tar -e elf -f - \
+    | sed 's/.*; charset=//' > "$WORK_DIR/mime_encodings.txt" || MIME_ENCODING_STATUS=$?
+for diagnostic in "$MIME_TYPE_LOG" "$MIME_ENCODING_LOG"; do
+    if [ -s "$diagnostic" ]; then
+        printf '%s\n' "$(vigil_text 'Diagnostics MIME conservés dans l’index' 'MIME diagnostics retained in the index')" >&2
+    fi
+done
+if [ "$MIME_TYPE_STATUS" -ge 128 ] || [ "$MIME_ENCODING_STATUS" -ge 128 ]; then
+    fail "$(vigil_text 'Détection MIME interrompue.' 'MIME detection interrupted.')"
+fi
 
 MIME_COUNT=$(wc -l < "$WORK_DIR/mime_types.txt")
 echo -e "${GREEN}✅ ${MIME_COUNT} type(s) MIME déterminé(s).${NC}"
@@ -374,7 +391,8 @@ python3 - "$RAW_LIST" "$WORK_DIR/mime_types.txt" "$WORK_DIR/mime_encodings.txt" 
           "$ACTIVE_ENTITY" "$PROJECT_LOG_DIR" "$INVESTIGATION_DIR" \
           "$STOCKAGE_DIR" "$DO_DEDUP" "$DO_CHECKSAFE" "$VIGIL_VERSION" \
           "$EXT_MAP_FILE" "$DO_NO_PROJECT" "$(dirname -- "$0")" "${WORK_DIR##*.}" \
-          "$FIND_LOG" "$FIND_STATUS" <<'PYCENSUS'
+          "$FIND_LOG" "$FIND_STATUS" "$MIME_TYPE_LOG" "$MIME_TYPE_STATUS" \
+          "$MIME_ENCODING_LOG" "$MIME_ENCODING_STATUS" <<'PYCENSUS'
 import os
 import sys
 import json
@@ -385,7 +403,8 @@ from datetime import datetime, timezone
 (raw_list, mime_types_file, mime_encodings_file, out_json, date_analysis,
  active_user, active_project, active_entity, project_log_dir,
  investigation_dir, stockage_dir, do_dedup, do_checksafe,
- vigil_version, ext_map_file, no_project, script_dir, run_suffix, find_log, find_status) = sys.argv[1:]
+ vigil_version, ext_map_file, no_project, script_dir, run_suffix, find_log, find_status, mime_type_log, mime_type_status,
+ mime_encoding_log, mime_encoding_status) = sys.argv[1:]
 sys.path.insert(0, script_dir)
 from vigil_checksafe import is_safe, load_database
 from pathlib import Path
@@ -399,6 +418,15 @@ with open(find_log, encoding="utf-8", errors="backslashreplace") as fh:
     inventory_errors = [("find", None, line.rstrip("\n")) for line in fh if line.strip()]
 if find_status and not inventory_errors:
     inventory_errors.append(("find", None, f"find: code de sortie {find_status}"))
+for stage, diagnostic, status in (
+    ("mime_type", mime_type_log, mime_type_status),
+    ("mime_encoding", mime_encoding_log, mime_encoding_status),
+):
+    with open(diagnostic, encoding="utf-8", errors="backslashreplace") as fh:
+        errors = [line.rstrip("\n") for line in fh if line.strip()]
+    inventory_errors.extend((stage, None, message) for message in errors)
+    if int(status) and not errors:
+        inventory_errors.append((stage, None, f"file: exit code {status}"))
 
 # --- Audit extension vs format reel (extensions trompeuses) ---
 # Charge la table extension -> MIME attendus (data/config/ext_mime_map.json).

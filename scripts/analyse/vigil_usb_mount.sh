@@ -31,6 +31,7 @@ PROJECTS_DIR="$VIGIL_BASE/data/projects"
 CONFIG_FILE="${VIGIL_DATA_DIR:-$VIGIL_BASE/data}/config/system.json"
 
 ERRORS=0
+TRIAGE_STARTED=$SECONDS
 
 ACTIVE_USER="(no-user)"
 [ -f "$ACTIVE_USER_FILE" ] && ACTIVE_USER=$(cat "$ACTIVE_USER_FILE" 2>/dev/null)
@@ -516,6 +517,7 @@ fi
     done
     mount_status=0
     mounted_any=0
+    mount_results=()
     for SELECTED_INDEX in "${SELECTED_INDICES[@]}"; do
     (
         IFS='|' read -r SELECTED_KIND SELECTED_DEVICE SELECTED_SIZE SELECTED_MODEL SELECTED_FSTYPE SELECTED_LABEL SELECTED_PARTTYPE SELECTED_PKNAME <<< "${USB_DEVICES[$SELECTED_INDEX]}"
@@ -641,6 +643,11 @@ fi
     result=$?
     IFS='|' read -r kind name size model _ _ _ parent <<< "${USB_DEVICES[$SELECTED_INDEX]}"
     port=$(usb_disk_port "${parent:-$name}") || port=
+    case "$result" in
+        0) mount_results+=("/dev/$name · $(vigil_text 'Montage RO confirmé' 'RO mount confirmed')") ;;
+        3) mount_results+=("/dev/$name · $(vigil_text 'Montage ou intégrité partiels' 'Partial mount or integrity')") ;;
+        *) mount_results+=("/dev/$name · $(vigil_text 'Échec ou refus' 'Failed or refused')") ;;
+    esac
     if [ "$result" -eq 0 ]; then
         mounted_any=1
         [ -z "$port" ] || record_triage_choice "$port" mounted "/dev/$name"
@@ -654,10 +661,20 @@ fi
     done
     if [ "$mount_status" -ne 0 ] && [ "$mounted_any" -eq 1 ]; then mount_status=3; fi
     vigil_triage_header 7/7 "$(vigil_text 'Résultat du montage' 'Mount result')"
+    vigil_menu_heading "$(vigil_text 'Résumé du triage et du montage' 'Triage and mount summary')"
     if [ "$mount_status" -eq 0 ] && [ "$mounted_any" -eq 1 ]; then
         vigil_menu_badge '1;92' RO "$(vigil_text 'Montage terminé' 'Mount completed')"
     else
         vigil_menu_badge '1;93' '!' "$(vigil_text 'Montage incomplet ou refusé' 'Mount incomplete or refused')"
     fi
+    for entry in "${mount_results[@]}"; do
+        vigil_menu_row '1;39' '' "$entry"
+    done
+    vigil_menu_field "$(vigil_text 'Nouveaux périphériques' 'New devices')" "${TRIAGE_NEW_COUNT:-—}"
+    vigil_menu_field "$(vigil_text 'Alertes HID' 'HID alerts')" "${HID_ALERT_COUNT:-0}"
+    vigil_menu_field "$(vigil_text 'Échecs du blocage' 'Blocking failures')" "${TRIAGE_UNBLOCKABLE:-—}"
+    vigil_menu_field "$(vigil_text 'Politique d’intégrité' 'Integrity policy')" "$([ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ] && vigil_text Différée Deferred || vigil_text 'SHA-256 complet' 'Full SHA-256')"
+    vigil_menu_field "$(vigil_text Durée Duration)" "$((SECONDS-TRIAGE_STARTED)) s"
+    vigil_menu_end
     final_pause
     exit "$mount_status"
