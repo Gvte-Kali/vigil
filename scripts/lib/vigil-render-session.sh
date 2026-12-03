@@ -2,6 +2,7 @@
 # Duplicate the original terminal before any pipeline redirects stdin.
 # Only the owning shell may repaint; ordinary redirected output stays plain.
 vigil_render_open() {
+    if [ -n "${VIGIL_RENDER_SOCKET:-}" ] && [ -S "$VIGIL_RENDER_SOCKET" ]; then return 0; fi
     [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ] &&
     [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ] &&
     [ "${TERM:-dumb}" != dumb ] || return 1
@@ -15,6 +16,7 @@ vigil_render_open() {
     VIGIL_RENDER_LINES=0
 }
 vigil_render_dimensions() {
+    if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then printf "%s %s\n" "${VIGIL_RENDER_ROWS:-40}" "${VIGIL_RENDER_WIDTH:-100}"; return; fi
     stty size <&"$VIGIL_RENDER_FD" 2>/dev/null
 }
 vigil_render_release() {
@@ -24,7 +26,7 @@ vigil_render_release() {
 vigil_render_erase() {
     local dimensions
     vigil_render_service_boundary erase
-    if vigil_render_open && [ "${VIGIL_RENDER_LINES:-0}" -gt 0 ]; then
+    if [ -z "${VIGIL_RENDER_SOCKET:-}" ] && vigil_render_open && [ "${VIGIL_RENDER_LINES:-0}" -gt 0 ]; then
         dimensions=$(vigil_render_dimensions) || dimensions=''
         if [ "$dimensions" = "${VIGIL_RENDER_SIZE:-}" ]; then
             printf '\033[%dA\r\033[J' "$VIGIL_RENDER_LINES" >&"$VIGIL_RENDER_FD"
@@ -77,6 +79,10 @@ vigil_render_service_start() {
 }
 vigil_render_service_send() {
     local event=$1 answer
+    if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
+        printf "%s\n" "$event" | python3 "$VIGIL_RENDER_CLIENT"
+        return
+    fi
     [ -n "${VIGIL_RENDER_SERVICE_PID:-}" ] || return 1
     # A failed renderer must not kill the device operation via SIGPIPE.
     if ! (trap '' PIPE; printf '%s\n' "$event" >&"$VIGIL_RENDER_WRITE") 2>/dev/null ||
@@ -106,9 +112,9 @@ vigil_render_service_boundary() {
 }
 vigil_render_service_triage() {
     local step=$1 title=$2 body=$3 event
-    vigil_render_service_start || return 1
+    if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then vigil_render_service_start || return 1; fi
     event=$(printf '%s' "$body" | jq -Rs --arg step "$step" --arg title "$title" --arg language "${VIGIL_LANG:-fr}"         '{version:1,type:"triage",step:$step,title:$title,language:$language,lines:split("\n")}') || return 1
-    if [ "${VIGIL_RENDER_SERVICE_ACTIVE:-0}" != 1 ]; then
+    if [ -z "${VIGIL_RENDER_SOCKET:-}" ] && [ "${VIGIL_RENDER_SERVICE_ACTIVE:-0}" != 1 ]; then
         vigil_render_erase
     fi
     vigil_render_service_send "$event" || return 1

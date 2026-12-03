@@ -109,9 +109,9 @@ def monitor(source, log, total, output, *, tty=False, embedded=False, interval=0
             if notable:
                 with event_lock:
                     recent_events.append(line)
-            if verbose or not (tty or embedded) or notable or (not ok and activity.live is None):
+            if verbose or not (tty or embedded or activity.remote) or notable or (not ok and activity.live is None and not activity.remote):
                 activity.message(line)
-    if tty or embedded:
+    if tty or embedded or activity.remote:
         activity.message(phrase(f"Sortie moteur terminée | {done} résultats | durée {duration(time.monotonic()-activity.started)}", f"Engine output closed | {done} results | elapsed {duration(time.monotonic()-activity.started)}"))
     return 2 if failed else 0
 

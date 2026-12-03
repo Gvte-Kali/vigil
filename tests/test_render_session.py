@@ -62,5 +62,33 @@ class RenderSessionTest(unittest.TestCase):
         self.assertIn("[bold]name[/bold]", output.getvalue())
 
 
+class SocketRenderTest(unittest.TestCase):
+    def test_multiple_clients_one_session(self):
+        import tempfile
+        import threading
+        import time
+        from pathlib import Path
+        from vigil.render_session import serve_socket
+        from vigil.render_client import send
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "render.sock")
+            output = io.StringIO()
+            thread = threading.Thread(target=serve_socket,
+                                      args=(path, Console(file=output, force_terminal=False)), daemon=True)
+            thread.start()
+            for _ in range(100):
+                if Path(path).exists():
+                    break
+                time.sleep(.01)
+            self.assertTrue(send({"type": "activity", "title": "ClamAV", "percent": 25}, path))
+            self.assertTrue(send({"type": "notice", "text": "literal [test]"}, path))
+            self.assertTrue(send({"type": "result", "title": "Final", "rows": [["Status", "Complete"]]}, path))
+            self.assertTrue(send({"type": "close"}, path))
+            thread.join(3)
+            self.assertFalse(thread.is_alive())
+            self.assertIn("Final", output.getvalue())
+            self.assertIn("literal [test]", output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

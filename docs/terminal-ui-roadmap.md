@@ -12,7 +12,8 @@ Device policy, custody logs, exit codes and raw output remain independent of pre
 - [x] Shared shell terminal ownership across pipelines; triage uses the common session.
 - [x] Persistent Rich Live service and versioned JSON event schema (standalone service).
 - [x] Connect uninterrupted triage detection and mount stages to persistent service with synchronous acknowledgements.
-- [ ] Extend persistent service across operator prompts, remaining modules and full workflows.
+- [x] Connect automated antivirus workflow to a private socket renderer: triage, ClamAV, enrichment, finalization and PDF output.
+- [ ] Validate real Konsole workflow, prompt boundaries and full-integrity mode; migrate other modules.
 - [ ] Migrate investigation and storage mount/unmount and all selectors.
 - [ ] Migrate ClamAV, enrichment, signature maintenance and offline import.
 - [ ] Migrate acquisition, clone, SHA-256 and census/MIME.

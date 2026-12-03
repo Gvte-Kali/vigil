@@ -36,6 +36,13 @@ vigil_triage_render() {
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
     python="$root/.venv/bin/python"
     [ -x "$python" ] || python=python3
+    if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
+        body=$(export _VIGIL_RENDER_COLOR=1 COLUMNS="$cols"; "$@")
+        if vigil_render_service_triage "$step" "$title" "$body"; then return 0; fi
+        vigil_triage_header "$step" "$title"
+        "$@" | sed '/^\x1eVIGIL_TRIAGE_/d'
+        return
+    fi
     # Use one persistent Live during uninterrupted activities; preserve normal
     # echoed prompts at interactive stages and release before external notices.
     case "$step" in

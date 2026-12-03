@@ -96,7 +96,7 @@ run_usb_triage() {
     vigil_triage_release
     vigil_triage_render 1/7 "$(vigil_text 'Relevé initial' 'Initial inventory')" vigil_triage_baseline_panel "$role" "$allow_internal"
     while true; do
-        read -r HID_ANSWER || return 1
+        if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then read -rs HID_ANSWER || return 1; else read -r HID_ANSWER || return 1; fi
         case "$HID_ANSWER" in
             "") vigil_triage_prompt_consumed; break ;;
             [qQ]) return 1 ;;
@@ -110,7 +110,7 @@ run_usb_triage() {
     baseline_count=${baseline_count:-0}
     log_action "usb_triage" "" "$base_file" "success" "Baseline USB : $baseline_count périphérique(s)"
     vigil_triage_render 2/7 "$(vigil_text 'Attente du périphérique' 'Waiting for media')" vigil_triage_connect_panel "$baseline_count"
-    read -r HID_ANSWER || return 1
+    if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then read -rs HID_ANSWER || return 1; else read -r HID_ANSWER || return 1; fi
     [[ "$HID_ANSWER" != [qQ] ]] || return 1
     if [ -z "$HID_ANSWER" ]; then vigil_triage_prompt_consumed; else vigil_triage_release; fi
     # Attente de la détection noyau : 10 s avec barre de progression.
@@ -464,8 +464,16 @@ select_usb_devices() {
         vigil_menu_end
     fi
     while true; do
-        vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
-        read -r answer || return 1
+        if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
+            # The operator sees the selection prompt on the terminal, not a pipe.
+            # Commit the current frame before echoed input; the service survives.
+            vigil_render_service_boundary release
+            vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')" >&"$VIGIL_WORKFLOW_TERMINAL_FD"
+            read -r answer || return 1
+        else
+            vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
+            read -r answer || return 1
+        fi
         case "$answer" in q|Q) return 1 ;; esac
         selected=(); whole=()
         if [[ "$answer" == all ]]; then

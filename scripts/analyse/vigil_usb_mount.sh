@@ -199,7 +199,7 @@ fi
 
 
 # --- Nettoyer l'écran ---
-clear
+if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then clear; fi
 print_banner
 # L’opérateur transmis par la GUI ou la chasse est prioritaire.
 ACTIVE_USER="${VIGIL_ACTIVE_USER:-$ACTIVE_USER}"
@@ -218,7 +218,7 @@ done < <(find /investigation -mindepth 1 -depth -type d -print0 2>/dev/null)
 echo -e "${GREEN}✅ $(vigil_text "Nettoyage initial terminé." "Initial cleanup complete.")${NC}"
 # --- Triage USB commun ---
 TRIAGE_DIR=$(mktemp -d -t "vigil_triage_XXXXXXXX") || exit 1
-trap 'vigil_render_service_boundary release; vigil_render_service_close; rm -rf -- "$TRIAGE_DIR"' EXIT
+trap 'if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then vigil_render_service_boundary release; vigil_render_service_close; fi; rm -rf -- "$TRIAGE_DIR"' EXIT
 
 finish_mount_triage() {
     local new_count=$TRIAGE_NEW_COUNT blocked=$TRIAGE_BLOCKED unblockable=$TRIAGE_UNBLOCKABLE
@@ -508,7 +508,7 @@ fi
     else
         vigil_triage_render 5/7 "$(vigil_text 'Sélection du support' 'Media selection')" vigil_triage_selection_panel "$(vigil_text 'Stockage compatible' 'Compatible storage')"
         TRIAGE_SELECTION_RENDERED=1 select_usb_devices || { final_pause; exit 0; }
-        vigil_triage_erase
+        if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then vigil_triage_erase; fi
     fi
 
     declare -A selected_identities=()
@@ -728,7 +728,7 @@ fi
     fi
     }
     vigil_triage_render 7/7 "$(vigil_text 'Résultat du montage' 'Mount result')" mount_result_panel
-    vigil_triage_release
+    if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then vigil_triage_release; fi
     if [ "$mount_status" -ne 0 ]; then
         ERRORS=1
         # Keep the existing partial/failure return code instead of announcing success.

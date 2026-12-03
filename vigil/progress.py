@@ -79,7 +79,17 @@ class LiveActivity:
         self.tty = interactive(self.stream) if tty is None else tty
         self.formatter = formatter
         self.dashboard = dashboard
-        if dashboard is None and os.environ.get("VIGIL_VISUAL_PANELS") == "1" and os.environ.get("VIGIL_SCAN_VERBOSE") != "1" and self.tty and not self.embedded:
+        self.remote = False
+        self.remote_send = None
+        self.remote_render = None
+        if not self.embedded and os.environ.get("VIGIL_RENDER_SOCKET") and os.environ.get("VIGIL_SCAN_VERBOSE") != "1":
+            try:
+                from vigil.render_client import send, send_renderable
+                self.remote = True
+                self.remote_send, self.remote_render = send, send_renderable
+            except ImportError:
+                pass
+        if dashboard is None and os.environ.get("VIGIL_VISUAL_PANELS") == "1" and os.environ.get("VIGIL_SCAN_VERBOSE") != "1" and (self.tty or self.remote) and not self.embedded:
             try:
                 if __package__:
                     from .terminal_panels import activity_dashboard
@@ -120,7 +130,7 @@ class LiveActivity:
 
     def __enter__(self):
         self.started = self.clock()
-        if self.dashboard is not None and self.tty and not self.embedded:
+        if self.dashboard is not None and self.tty and not self.embedded and not self.remote:
             try:
                 from rich.console import Console
                 from rich.live import Live
@@ -132,7 +142,7 @@ class LiveActivity:
                 self.live.start()
             except ImportError:
                 self.live = None
-        if self.tty or self.embedded or self.plain:
+        if self.tty or self.embedded or self.plain or self.remote:
             self.thread = threading.Thread(target=self._run, daemon=True)
             self.thread.start()
         return self
@@ -155,6 +165,14 @@ class LiveActivity:
             if self.embedded:
                 emit_progress(self.stream, self.stage, percent=percent, detail=safe(detail),
                               status="Waiting" if self.waiting else "Running")
+            elif self.remote:
+                if self.dashboard is not None:
+                    sent = self.remote_render(self.dashboard(state, elapsed, dots, percent, detail))
+                else:
+                    sent = self.remote_send({"type": "activity", "title": "VIGIL / " + str(self.stage).upper(), "percent": percent, "detail": detail})
+                if not sent:
+                    self.remote = False
+                    self.stream.write(safe(detail) + "\n")
             elif self.live is not None:
                 self.live.update(self.dashboard(state, elapsed, dots, percent, detail), refresh=True)
             elif self.tty:
@@ -170,6 +188,8 @@ class LiveActivity:
 
     def message(self, text):
         with self.output_lock:
+            if self.remote and self.remote_send({"type": "notice", "text": safe(text)}):
+                return
             if self.live is not None:
                 from rich.text import Text
                 self.live.console.print(Text(safe(text)))
@@ -197,7 +217,7 @@ class LiveActivity:
         if self.live is not None:
             self.live.stop()
             self.live = None
-        if self.result and (self.tty or self.embedded):
+        if self.result and (self.tty or self.embedded or self.remote):
             status, detail, percent = self.result
             label = {"Completed": "Terminé", "Partial": "Partiel", "Failed": "Échec", "Cancelled": "Annulé"}.get(status, status) if os.environ.get("VIGIL_LANG") == "fr" else status
             elapsed_label = "durée" if os.environ.get("VIGIL_LANG") == "fr" else "elapsed"

@@ -9,6 +9,7 @@ on:
       - "tests/test_av_correlation.py"
       - "vigil/terminal_panels.py"
       - "vigil/render_session.py"
+      - "vigil/render_client.py"
       - "vigil/triage_view.py"
       - "scripts/lib/vigil-render-session.sh"
       - "tests/test_render_session.py"

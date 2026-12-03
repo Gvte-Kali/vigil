@@ -7,6 +7,8 @@ import json
 import math
 import os
 import sys
+import socket
+import signal
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -65,6 +67,11 @@ def event_frame(event):
                                    rows(event.get("metrics", [])),
                                    (percent, string(event.get("detail", "")),
                                     rows(event.get("status", []))))
+    if kind == "rendered":
+        lines = event.get("lines")
+        if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+            raise ValueError("invalid rendered lines")
+        return Group(*(Text.from_ansi(line) for line in lines))
     if kind == "result":
         return operation_frame(title, key_values(rows(event.get("rows", []))))
     raise ValueError("unknown event type")
@@ -94,6 +101,22 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                     if acknowledge is not None:
                         acknowledge("OK")
                     continue
+                if isinstance(event, dict) and event.get("version") == 1 and event.get("type") == "notice":
+                    message = Text(string(event.get("text", "")))
+                    if live is not None:
+                        live.console.print(message)
+                    else:
+                        console.print(message)
+                    if acknowledge is not None:
+                        acknowledge("OK")
+                    continue
+                if isinstance(event, dict) and event.get("version") == 1 and event.get("type") == "close":
+                    if live is not None:
+                        live.stop()
+                        live = None
+                    if acknowledge is not None:
+                        acknowledge("OK")
+                    break
                 frame = event_frame(event)
             except (ValueError, KeyError, TypeError) as error:
                 # A bad presentation event must not be interpreted as success.
@@ -119,7 +142,48 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
             live.stop()
 
 
+def serve_socket(path, console):
+    """One workflow-owned listener, local private directory, synchronous ACK."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(path)
+        os.chmod(path, 0o600)
+        listener.listen(8)
+        connection = None
+
+        def events():
+            nonlocal connection
+            while True:
+                connection, _ = listener.accept()
+                with connection:
+                    with connection.makefile("r", encoding="utf-8") as incoming:
+                        line = incoming.readline(MAX_EVENT + 1)
+                    if line:
+                        yield line
+                connection = None
+
+        def ack(status):
+            if connection is not None:
+                try:
+                    connection.sendall((status + "\n").encode())
+                except OSError:
+                    pass
+
+        serve(events(), console, acknowledge=ack)
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--socket":
+        console = Console(file=sys.stdout, force_terminal=True,
+                          color_system=None if "NO_COLOR" in os.environ else "auto",
+                          markup=False, highlight=False)
+        def stop(signum, frame):
+            raise KeyboardInterrupt
+        signal.signal(signal.SIGTERM, stop)
+        try:
+            serve_socket(sys.argv[2], console)
+        except KeyboardInterrupt:
+            pass
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "--terminal-fd":
         with os.fdopen(int(sys.argv[2]), "w", encoding="utf-8", closefd=False) as terminal:
             console = Console(file=terminal, force_terminal=True,

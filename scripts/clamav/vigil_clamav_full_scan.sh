@@ -59,11 +59,15 @@ ERRORS=0
 workflow_started=$SECONDS
 VIGIL_WORKFLOW_STARTED=$(python3 -c 'import time; print(time.monotonic())') || exit 1
 export VIGIL_WORKFLOW_STARTED
-trap 'trap - EXIT; exit 130' INT
-trap 'trap - EXIT; exit 143' TERM
+trap 'trap - EXIT; workflow_render_close; exit 130' INT
+trap 'trap - EXIT; workflow_render_close; exit 143' TERM
 export VIGIL_FULL_SCAN=1
 phase() {
     export VIGIL_WORKFLOW_PHASE="$1"
+    if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
+        export VIGIL_COMPACT_SCAN=1
+        jq -cn --arg title "$1" --arg detail "$(vigil_text 'En cours…' 'Running…')" '{type:"activity",title:$title,detail:$detail}' | python3 "$VIGIL_RENDER_CLIENT" && return 0
+    fi
     if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ] &&
        [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ]; then
         export VIGIL_COMPACT_SCAN=1
@@ -75,6 +79,56 @@ phase() {
         vigil_menu_field "$(vigil_text 'Durée totale' 'Workflow elapsed')" "$(printf '%02d:%02d:%02d' "$(((SECONDS-workflow_started)/3600))" "$(((SECONDS-workflow_started)/60%60))" "$(((SECONDS-workflow_started)%60))")"
         vigil_menu_end
     fi
+}
+# A private workflow session is opened only after the initial operator/report prompts.
+workflow_render_start() {
+    [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] &&
+    [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ] || return 0
+    # Interactive privilege acquisition must stay outside captured terminal output.
+    if [ "$(id -u)" -ne 0 ] && ! sudo -n true 2>/dev/null; then return 0; fi
+    command -v jq >/dev/null 2>&1 || return 0
+    local python="$VIGIL_BASE/.venv/bin/python" dims i
+    [ -x "$python" ] || python=python3
+    WORKFLOW_RENDER_DIR=$(mktemp -d -t vigil-render.XXXXXXXX) || return 0
+    VIGIL_RENDER_CLIENT="$SCRIPT_DIR/../vigil/render_client.py"
+    dims=$(stty size <&0 2>/dev/null) || dims="40 100"
+    read -r VIGIL_RENDER_ROWS VIGIL_RENDER_WIDTH <<< "$dims"
+    VIGIL_RENDER_SOCKET="$WORKFLOW_RENDER_DIR/render.sock"
+    exec {VIGIL_WORKFLOW_TERMINAL_FD}>&1
+    export VIGIL_RENDER_CLIENT VIGIL_RENDER_SOCKET VIGIL_RENDER_ROWS VIGIL_RENDER_WIDTH VIGIL_WORKFLOW_TERMINAL_FD
+    "$python" "$SCRIPT_DIR/../vigil/render_session.py" --socket "$VIGIL_RENDER_SOCKET" < /dev/null >&"$VIGIL_WORKFLOW_TERMINAL_FD" &
+    WORKFLOW_RENDER_PID=$!
+    for ((i=0;i<50;i++)); do
+        [ -S "$VIGIL_RENDER_SOCKET" ] && return 0
+        kill -0 "$WORKFLOW_RENDER_PID" 2>/dev/null || break
+        sleep 0.1
+    done
+    workflow_render_close
+}
+workflow_render_close() {
+    if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
+        printf '%s\n' '{"type":"close"}' | python3 "$VIGIL_RENDER_CLIENT" || true
+        if [ -n "${WORKFLOW_RENDER_PID:-}" ]; then
+            kill "$WORKFLOW_RENDER_PID" 2>/dev/null || true
+            wait "$WORKFLOW_RENDER_PID" 2>/dev/null || true
+        fi
+        unset VIGIL_RENDER_SOCKET
+    fi
+    if [ -n "${WORKFLOW_RENDER_DIR:-}" ]; then rm -rf -- "$WORKFLOW_RENDER_DIR"; fi
+}
+workflow_run() {
+    if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then "$@"; return; fi
+    local -a rc
+    # Preserve stdin for explicit operator prompts; only capture diagnostic output.
+    "$@" 2>&1 | python3 "$VIGIL_RENDER_CLIENT" stream
+    rc=("${PIPESTATUS[@]}")
+    return "${rc[0]}"
+}
+workflow_notice() {
+    if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
+        jq -cn --arg text "$1" '{type:"notice",text:$text}' | python3 "$VIGIL_RENDER_CLIENT" && return 0
+    fi
+    printf '%s\n' "$1"
 }
 # --- Parsing des arguments (transmis au scan ClamAV) ---
 # --pdf/--no-pdf : activer/désactiver le rapport PDF consolidé
@@ -246,8 +300,9 @@ if [ "$GEN_PDF" = 1 ]; then
         local workflow_status="$?" report_status=0
         trap - EXIT
         phase "$(vigil_text "[5/5] Génération du rapport PDF" "[5/5] PDF report generation")"
-        python3 "$report_tool" publish "$VIGIL_ANTIVIRUS_REPORT_RUN" "$report_name" "$report_started" \
+        workflow_run python3 "$report_tool" publish "$VIGIL_ANTIVIRUS_REPORT_RUN" "$report_name" "$report_started" \
             "$ACTIVE_USER" "${VIGIL_LEGACY_PROJECT:-}" "$_scan_rc" "$workflow_status" || report_status=$?
+        workflow_render_close
         if [ "$workflow_status" -eq 0 ]; then exit "$report_status"; fi
         if [ "$report_status" -eq 2 ] && [ "$workflow_status" -eq 1 ]; then exit 2; fi
         exit "$workflow_status"
@@ -265,6 +320,8 @@ fi
 # disponibles en override CLI et sont propagés via SCAN_ARGS au scan.
 
 print_banner
+workflow_render_start
+if [ "$GEN_PDF" = 0 ]; then trap workflow_render_close EXIT; fi
 if [ "$MOUNTED_ONLY" -eq 1 ]; then
     phase "$(vigil_text "[1/5] Vérification des montages existants" "[1/5] Verify existing mounts")"
 else
@@ -274,7 +331,7 @@ if [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then
     echo ""
     print_options_table
 else
-    vigil_menu_field "$(vigil_text Profil Profile)" "$([ "$SCAN_PROFILE" = deep ] && vigil_text Approfondi Deep || vigil_text Standard Standard)"
+    workflow_notice "$(vigil_text Profil Profile) · $([ "$SCAN_PROFILE" = deep ] && vigil_text Approfondi Deep || vigil_text Standard Standard)"
 fi
 
 if [ "$MOUNTED_ONLY" -eq 0 ] && [ ! -f "$MOUNT_SCRIPT" ]; then
@@ -310,13 +367,14 @@ else
         full) mount_integrity=1 ;;
         *) echo "Invalid integrity policy" >&2; exit 2 ;;
     esac
-    VIGIL_CASE_INTEGRITY="$mount_integrity" VIGIL_CASE_CENSUS=1 bash "$MOUNT_SCRIPT"
+    VIGIL_CASE_INTEGRITY="$mount_integrity" VIGIL_CASE_CENSUS=1 workflow_run bash "$MOUNT_SCRIPT"
     _mount_rc=$?
 fi
 if [ "$_mount_rc" -eq 3 ]; then
     printf '%s\n' "$(vigil_text 'Montage partiel. Analyse des volumes montés et démontage en fin de parcours.' 'Partial mounting. Scanning mounted volumes and unmounting at the end.')"
     ERRORS=$((ERRORS + 1))
 elif [ "$_mount_rc" -ne 0 ]; then
+    workflow_render_close
     echo -e "${RED}❌ Échec du montage (code $_mount_rc). Abandon du scan.${NC}"
     ERRORS=$((ERRORS + 1))
     echo ""
@@ -328,6 +386,7 @@ fi
 
 # Un disque peut être monté directement ou via une arborescence disque/partition.
 if ! read_investigation_mounts /investigation || [ "${#INVESTIGATION_MOUNTS[@]}" -eq 0 ]; then
+    workflow_render_close
     echo -e "${YELLOW}⚠️  Aucun périphérique monté dans /investigation. Scan antivirus ignoré.${NC}"
     ERRORS=$((ERRORS + 1))
     echo ""
@@ -356,7 +415,7 @@ if [ ! -f "$SCAN_SCRIPT" ]; then
 else
     # Mode non-interactif : tous les dossiers, confirmation auto, commentaire vide.
     # L'utilisateur sélectionné est propagé au scan pour le rapport PDF.
-    bash "$SCAN_SCRIPT" "${SCAN_ARGS[@]}" --all --yes --comment "" --user "$ACTIVE_USER"
+    workflow_run bash "$SCAN_SCRIPT" "${SCAN_ARGS[@]}" --all --yes --comment "" --user "$ACTIVE_USER"
     _scan_rc=$?
     if [ "$_scan_rc" -ne 0 ]; then
         echo -e "${RED}❌ Le scan antivirus a signalé une erreur (code $_scan_rc).${NC}"
@@ -373,7 +432,7 @@ if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
     enrich_out="$VIGIL_ANTIVIRUS_REPORT_RUN/scan-enrichment.json"
 else
     enrich_out=$(mktemp --tmpdir vigil-av-enrichment.XXXXXXXX.json) || exit 1
-    trap 'rm -f -- "$enrich_out"' EXIT
+    trap 'workflow_render_close; rm -f -- "$enrich_out"' EXIT
 fi
 if [ -f "$ENRICH_SCRIPT" ]; then
     roots=()
@@ -381,7 +440,7 @@ if [ -f "$ENRICH_SCRIPT" ]; then
     if [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then
         printf '%s\n' "$(vigil_text "Contrôles complémentaires ($SCAN_PROFILE)..." "Additional checks ($SCAN_PROFILE)...")"
     fi
-    "$ENRICH_PYTHON" "$ENRICH_SCRIPT" --profile "$SCAN_PROFILE" "${roots[@]}" --output "$enrich_out"
+    workflow_run "$ENRICH_PYTHON" "$ENRICH_SCRIPT" --profile "$SCAN_PROFILE" "${roots[@]}" --output "$enrich_out"
     enrichment_rc=$?
     if [ "$enrichment_rc" -ne 0 ]; then
         ERRORS=$((ERRORS + 1))
@@ -407,7 +466,7 @@ elif [ ! -f "$UMOUNT_SCRIPT" ]; then
     echo -e "${RED}❌ Script de démontage introuvable : $UMOUNT_SCRIPT${NC}"
     ERRORS=$((ERRORS + 1))
 else
-    VIGIL_CASE_INTEGRITY=auto bash "$UMOUNT_SCRIPT"
+    VIGIL_CASE_INTEGRITY=auto workflow_run bash "$UMOUNT_SCRIPT"
     _umount_rc=$?
     if [ "$_umount_rc" -ne 0 ]; then
         echo -e "${RED}❌ Le démontage a signalé une erreur (code $_umount_rc).${NC}"
@@ -418,12 +477,13 @@ fi
 # --- Resume final ---
 echo ""
 if [ "$ERRORS" -gt 0 ]; then
-    echo -e "${RED}❌ Scan antivirus complet terminé avec $ERRORS erreur(s).${NC}"
+    workflow_notice "$(vigil_text "Scan antivirus complet terminé avec $ERRORS erreur(s)." "Full antivirus scan completed with $ERRORS error(s).")"
 elif [ "$GEN_PDF" = 0 ]; then
     phase "$(vigil_text "[5/5] Rapport PDF désactivé" "[5/5] PDF report disabled")"
     echo -e "${BLUE}Analyses terminées — consulter les résultats des moteurs.${NC}"
 fi
 if [ "$GEN_PDF" = 0 ]; then
+    workflow_render_close
     echo -e "${YELLOW}$(vigil_text "Appuyez sur Entrée pour fermer ce terminal..." "Press Enter to close this terminal...")${NC}"
     read -r
 fi
