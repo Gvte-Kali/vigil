@@ -1,23 +1,9 @@
 # USB triage presentation only. No device discovery or authorization here.
 # Repaint only a bounded, owned terminal region. Never erase security events.
-vigil_triage_live() {
-    [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] &&
-        [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ] &&
-        [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ]
-}
-vigil_triage_release() {
-    TRIAGE_UI_LINES=0
-}
-vigil_triage_erase() {
-    local dimensions
-    if vigil_triage_live && [ "${TRIAGE_UI_LINES:-0}" -gt 0 ]; then
-        dimensions=$(stty size <&0 2>/dev/null) || dimensions=''
-        if [ "$dimensions" = "${TRIAGE_UI_SIZE:-}" ]; then
-            printf '\033[%dA\r\033[J' "$TRIAGE_UI_LINES"
-        fi
-    fi
-    vigil_triage_release
-}
+. "$(dirname -- "${BASH_SOURCE[0]}")/vigil-render-session.sh"
+vigil_triage_live() { vigil_render_open; }
+vigil_triage_release() { vigil_render_release; }
+vigil_triage_erase() { vigil_render_erase; }
 vigil_triage_header() {
     local step=$1 title=$2
     vigil_menu_heading "VIGIL · $(vigil_text 'TRIAGE USB' 'USB TRIAGE') · $step"
@@ -30,14 +16,14 @@ vigil_triage_header() {
 vigil_triage_render() {
     local step=$1 title=$2
     shift 2
-    local frame dimensions rows cols lines previous=${TRIAGE_UI_LINES:-0}
+    local frame dimensions rows cols
     if ! vigil_triage_live; then
         vigil_triage_header "$step" "$title"
         "$@" | sed '/^\x1eVIGIL_TRIAGE_/d'
         return
     fi
     # stdout inside command substitution is a pipe, not the terminal.
-    dimensions=$(stty size <&0 2>/dev/null) || dimensions=''
+    dimensions=$(vigil_render_dimensions) || dimensions=''
     read -r rows cols <<< "$dimensions"
     if [[ ! "$rows" =~ ^[0-9]+$ || ! "$cols" =~ ^[0-9]+$ ]] ||
        (( rows < 18 || cols < 32 )); then
@@ -59,24 +45,9 @@ vigil_triage_render() {
         "$@" | sed '/^\x1eVIGIL_TRIAGE_/d'
         return
     }
-    lines=$(printf '%s\n' "$frame" | wc -l)
-    if [ "${TRIAGE_UI_SIZE:-}" != "$dimensions" ]; then
-        previous=0
-    fi
-    if (( previous > 0 && previous < rows )); then
-        printf '\033[%dA\r\033[J' "$previous"
-    fi
-    printf '%s\n' "$frame"
-    TRIAGE_UI_LINES=$lines
-    TRIAGE_UI_SIZE=$dimensions
-    if (( lines + 3 >= rows )); then vigil_triage_release; fi
+    vigil_render_frame "$frame" "$dimensions" "$rows"
 }
-# Only call following a short, validated input (one echoed line).
-vigil_triage_prompt_consumed() {
-    if [ "${TRIAGE_UI_LINES:-0}" -gt 0 ]; then
-        TRIAGE_UI_LINES=$((TRIAGE_UI_LINES + 1))
-    fi
-}
+vigil_triage_prompt_consumed() { vigil_render_prompt_consumed; }
 # A single owner consumes child diagnostics and refreshes the current frame.
 # Callers must acquire interactive privileges before entering this noninteractive region.
 # The caller drains and waits for its producer before proceeding to the next device.

@@ -9,7 +9,8 @@ Device policy, custody logs, exit codes and raw output remain independent of pre
 ## Roadmap
 
 - [x] Shared frame composition for Python activity dashboards and USB triage.
-- [ ] Shared lifecycle and structured event transport for Bash and Python (one renderer owner per operation).
+- [x] Shared shell terminal ownership across pipelines; triage uses the common session.
+- [ ] Persistent Rich Live lifecycle and structured event transport across Bash and Python modules.
 - [ ] Migrate investigation and storage mount/unmount and all selectors.
 - [ ] Migrate ClamAV, enrichment, signature maintenance and offline import.
 - [ ] Migrate acquisition, clone, SHA-256 and census/MIME.

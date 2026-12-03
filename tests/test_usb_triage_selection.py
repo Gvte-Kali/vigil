@@ -122,3 +122,52 @@ class USBTriageSelectionTest(unittest.TestCase):
         self.assertRegex(output, r"\x1b\[\d+A")
         self.assertIn("╮", output)
         self.assertIn("╯", output)
+
+    def test_pipeline_updates_use_original_terminal(self):
+        import os
+        import pty
+        import fcntl
+        import termios
+        import struct
+        import errno
+        import importlib.util
+        if importlib.util.find_spec("rich") is None:
+            self.skipTest("rich unavailable")
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 100, 0, 0))
+        script = '''
+            source "${1%/*}/vigil-terminal.sh"; source "$1"
+            vigil_text() { printf '%s' "$2"; }
+            mount_events=()
+            mount_stage_panel() { printf '%s\n' "${mount_events[@]}"; }
+            vigil_triage_render 6/7 Mount mount_stage_panel
+            shopt -s lastpipe; set +m
+            printf 'one\ntwo\n' | vigil_triage_mount_stream "$2"
+            vigil_triage_render 7/7 Result mount_stage_panel
+        '''
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "mount.log"
+            with subprocess.Popen(["bash", "-c", script, "_", str(LIBRARY), str(log)],
+                                  stdin=slave, stdout=slave, stderr=slave,
+                                  env={**os.environ, "TERM": "xterm", "VIGIL_EMBEDDED_TERMINAL": "0", "VIGIL_SCAN_VERBOSE": "0"}) as child:
+                os.close(slave)
+                chunks = []
+                try:
+                    while True:
+                        try:
+                            chunk = os.read(master, 8192)
+                        except OSError as exc:
+                            if exc.errno != errno.EIO:
+                                raise
+                            break
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                    self.assertEqual(child.wait(timeout=10), 0)
+                finally:
+                    os.close(master)
+            self.assertEqual(log.read_text(), "one\ntwo\n")
+        output = b"".join(chunks).decode()
+        self.assertNotIn("┌", output)
+        self.assertIn("╮", output)
+        self.assertGreaterEqual(output.count("\x1b[J"), 3)
