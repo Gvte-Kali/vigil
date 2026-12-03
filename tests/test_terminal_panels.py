@@ -87,3 +87,21 @@ class TerminalPanelsTest(unittest.TestCase):
             self.assertLess(output.index("Active operation"), output.index("Context"))
             self.assertLess(output.index("[literal] device"), output.index("[Q] Cancel"))
             self.assertTrue(all(len(line) <= width for line in output.splitlines()))
+
+    def test_transfer_animation_does_not_move_metrics(self):
+        from unittest.mock import patch
+        from vigil.terminal_panels import transfer_dashboard
+        def size(value):
+            return f"{value:.1f} MiB"
+        for language, status in (("fr", "Statut"), ("en", "Status")):
+            with patch.dict("os.environ", {"VIGIL_LANG": language, "VIGIL_WORKFLOW_PHASE": ""}):
+                dashboard = transfer_dashboard("VIGIL / COPY", "Copy", 100, size, lambda: 10)
+                frames = []
+                for dots in (".", "..", "..."):
+                    stream = io.StringIO()
+                    Console(file=stream, width=80).print(dashboard((50,), 5, dots, 50, ""))
+                    frames.append(stream.getvalue().splitlines())
+                self.assertIn(status, frames[0][1])
+                self.assertIn("Copy...", frames[2][1])
+                self.assertEqual(frames[0][2:], frames[1][2:])
+                self.assertEqual(frames[1][2:], frames[2][2:])

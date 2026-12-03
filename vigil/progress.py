@@ -271,8 +271,17 @@ class TransferProgress:
                 return percent, (f"{label} | {self.human_size(done)} / {self.human_size(self.total)}"
                                  f" | elapsed {duration(elapsed)} | rate {speed} | ETA {eta}")
 
+            dashboard = self.dashboard
+            if (not self.embedded and self.tty and os.environ.get("VIGIL_SCAN_VERBOSE") != "1"
+                    and (dashboard is not None or os.environ.get("VIGIL_VISUAL_PANELS") == "1")):
+                try:
+                    from vigil.terminal_panels import transfer_dashboard
+                    dashboard = transfer_dashboard("VIGIL / " + self.label.upper(), self.label,
+                                                  self.total, self.human_size, self.samples.rate)
+                except ImportError:
+                    pass
             self.activity = LiveActivity(self.label, stream=self.stream, tty=self.tty,
-                                         embedded=self.embedded, formatter=format_frame, dashboard=self.dashboard)
+                                         embedded=self.embedded, formatter=format_frame, dashboard=dashboard)
             self.activity.set_state(0)
             self.activity.__enter__()
         return self

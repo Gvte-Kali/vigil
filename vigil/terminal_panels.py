@@ -193,6 +193,31 @@ def scan_dashboard(state, elapsed, dots, percent, detail, *, total, offset, expe
         events,
     )
 
+def transfer_dashboard(title, label, total, human_size, rate):
+    """Keep the animated status separate from stable transfer metrics."""
+    def render(state, elapsed, dots, percent, detail):
+        from rich.console import Group
+        from rich.progress_bar import ProgressBar
+        done, = state
+        speed = rate()
+        unknown = ui("Unknown")
+        eta = "~" + duration((total - done) / speed) if speed and done < total else unknown
+        rows = key_values([
+            (phrase("Statut", "Status"), label + dots),
+            ("Progress", f"{percent:.1f}%" if percent is not None else unknown),
+            (phrase("Volume transféré", "Transferred"), f"{human_size(done)} / {human_size(total)}"),
+            (phrase("Débit", "Rate"), human_size(speed) + "/s" if speed else unknown),
+            ("Elapsed", duration(elapsed)),
+            ("ETA", eta),
+            *workflow_elapsed(detail),
+        ])
+        parts = [rows]
+        if percent is not None:
+            parts.append(ProgressBar(total=100, completed=percent, complete_style="cyan", finished_style="green"))
+        return operation_frame(workflow_title(title), Group(*parts))
+    return render
+
+
 def activity_dashboard(title):
     """Generic indeterminate/determinate operation view using the existing heartbeat."""
     def render(state, elapsed, dots, percent, detail):
