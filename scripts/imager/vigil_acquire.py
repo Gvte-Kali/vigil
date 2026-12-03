@@ -26,7 +26,7 @@ from vigil.block_inventory import (
 )
 from vigil.device_manager import device_lease
 from vigil.destination import writable_destination
-from vigil_progress import Progress, sync_notice, duration, human_size, indeterminate, tr
+from vigil_progress import Progress, sync_notice, duration, human_size, indeterminate, tr, begin_acquisition, result
 
 BLOCK_RO_SET = 0x125D
 BLOCK_RO_GET = 0x125E
@@ -178,22 +178,25 @@ def transfer(source, target, size, timings=None):
 
 
 def acquisition_summary(kind, source, destination, size, digest, timings, started, *, manifest=None, unmounted=False):
-    section(tr("Acquisition terminée", "Acquisition complete"))
-    print(terminal_style(tr("Intégrité : vérifiée · SHA-256 identiques", "Integrity verified · SHA-256 values match"), "1;92"))
-    print(f"  Type : {kind}\n  Source : {source}\n  Destination : {destination}")
-    print(tr(f"  Volume : {human_size(size)} ({size} octets)", f"  Volume: {human_size(size)} ({size} bytes)"))
-    print(f"  SHA-256 source : {digest}\n  SHA-256 destination : {timings['destination_hash']}")
-    copy, sync, verify = (duration(timings[key]) for key in ("copy", "sync", "verify"))
-    total = duration(time.monotonic() - started)
-    print(tr(f"  Copie : {copy} · Synchronisation : {sync} · Vérification : {verify} · Total : {total}",
-             f"  Copy: {copy} · Sync: {sync} · Verification: {verify} · Total: {total}"))
+    rows = [
+        (tr("Intégrité", "Integrity"), tr("Vérifiée · SHA-256 identiques", "Verified · SHA-256 values match")),
+        ("Type", kind), ("Source", source), ("Destination", destination),
+        ("Volume", f"{human_size(size)} ({size} {tr('octets', 'bytes')})"),
+        ("SHA-256 source", digest),
+        ("SHA-256 destination", timings["destination_hash"]),
+        (tr("Copie", "Copy"), duration(timings["copy"])),
+        (tr("Synchronisation", "Sync"), duration(timings["sync"])),
+        (tr("Vérification", "Verification"), duration(timings["verify"])),
+        ("Total", duration(time.monotonic() - started)),
+    ]
     if timings["copy"] >= 3:
-        print(tr("  Débit moyen de copie :", "  Average copy rate:") + f" {human_size(size / timings['copy'])}/s")
+        rows.append((tr("Débit moyen de copie", "Average copy rate"), f"{human_size(size / timings['copy'])}/s"))
     if manifest:
-        print(tr("  Manifeste :", "  Manifest:") + f" {manifest}")
+        rows.append((tr("Manifeste", "Manifest"), manifest))
     if unmounted:
-        print(tr("  Destination USB démontée.", "  USB destination unmounted."))
-    print(tr("  Code de sortie : 0", "  Exit code: 0"))
+        rows.append(("USB", tr("Destination démontée", "Destination unmounted")))
+    rows.append((tr("Code de sortie", "Exit code"), 0))
+    result(tr("VIGIL / ACQUISITION TERMINÉE", "VIGIL / ACQUISITION COMPLETE"), rows)
 
 
 @contextmanager
@@ -401,6 +404,7 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
         displayed_confirmation = menu_text(confirmation)
         if input(terminal_style(tr(f"\nSaisissez {displayed_confirmation} : ", f"\nType {displayed_confirmation}: "), "1;96")).strip() != confirmation:
             raise InterruptedError(tr("Clonage annulé.", "Cloning cancelled."))
+        begin_acquisition()
         timings, started = {}, time.monotonic()
         with block_device(source, sequence, source=True) as origin:
             with writable_target(target, target_sequence):
@@ -437,6 +441,7 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
     filename = filename or input(terminal_style(tr("Nom de l’image [acquisition.raw] : ", "Image filename [acquisition.raw] : "), "1;96")).strip() or "acquisition.raw"
     if input(terminal_style(tr("Saisissez COPIER pour lancer l’acquisition : ", "Type COPIER to start acquisition : "), "1;96")).strip() != "COPIER":
         raise InterruptedError(tr("Imagerie annulée.", "Imaging cancelled."))
+    begin_acquisition()
     timings, started = {}, time.monotonic()
     with block_device(source, sequence, source=True) as origin:
         if mode == "1":

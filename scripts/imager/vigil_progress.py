@@ -5,7 +5,20 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from vigil.progress import LiveActivity, TransferProgress, duration, interactive
+from vigil.progress import LiveActivity, TransferProgress, duration, interactive, embedded_progress
+
+
+def begin_acquisition():
+    """Enable shared panels only after the operator confirms the destination."""
+    os.environ["VIGIL_VISUAL_PANELS"] = "1"
+    if interactive(sys.stdout) and not embedded_progress() and os.environ.get("VIGIL_SCAN_VERBOSE") != "1":
+        print("\033[2J\033[H", end="", flush=True)
+
+
+def result(title, rows):
+    from vigil.terminal_panels import result_panel
+    result_panel(title, rows)
+
 
 
 def tr(french, english):
@@ -46,7 +59,8 @@ class Progress(TransferProgress):
 @contextmanager
 def indeterminate(label, *, clock=time.monotonic):
     heading = f"{label}…"
-    print("\n" + (accent(heading) if interactive(sys.stdout) else heading), flush=True)
+    if not (interactive(sys.stdout) and os.environ.get("VIGIL_VISUAL_PANELS") == "1" and not embedded_progress() and os.environ.get("VIGIL_SCAN_VERBOSE") != "1"):
+        print("\n" + (accent(heading) if interactive(sys.stdout) else heading), flush=True)
     with LiveActivity(label, stream=sys.stdout, clock=clock,
                       formatter=lambda state, elapsed, dots:
                       (None, label + dots + " | " + duration(elapsed))) as activity:
