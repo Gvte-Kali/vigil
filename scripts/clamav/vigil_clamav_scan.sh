@@ -305,13 +305,15 @@ if [ "${#SCAN_DIRS[@]}" -eq 0 ]; then
     exit 0
 fi
 
-for idx in "${!SCAN_DIRS[@]}"; do
-    echo -e "  ${BOLD}${BLUE}[$((idx+1))]${NC}  ${BOLD}${SCAN_DIRS[$idx]}${NC}"
-done
-echo ""
-echo -e "  ${BOLD}${BLUE}[t]${NC}  ${BOLD}Tous les dossiers${NC}"
-echo -e "  ${BOLD}${BLUE}[q]${NC}  ${BOLD}Quitter${NC}"
-echo ""
+if [ "$SCAN_ALL" != 1 ]; then
+    vigil_menu_heading "$(vigil_text "Dossiers à analyser" "Scan targets")"
+    for idx in "${!SCAN_DIRS[@]}"; do
+        vigil_menu_item "$((idx+1))" "${SCAN_DIRS[$idx]}"
+    done
+    vigil_menu_item t "$(vigil_text "Tous les dossiers" "All targets")"
+    vigil_menu_item q "$(vigil_text Quitter Quit)"
+    vigil_menu_end
+fi
 
 # --- Sélection des dossiers à scanner ---
 TARGETS=()
@@ -322,7 +324,7 @@ if [ "$SCAN_ALL" = "1" ]; then
 else
 while true; do
     echo -ne "${BOLD}${YELLOW}Entrez le numéro d'un dossier, plusieurs numéros séparés par des espaces, 't' pour tous, ou 'q' : ${NC}"
-    read -r CHOICE
+    read -r CHOICE || exit 1
     [ -z "$CHOICE" ] && continue
 
     if [ "$CHOICE" = "q" ]; then

@@ -12,12 +12,13 @@ if [ "$1" = --mounted ]; then
     shift
     DEVICE_NUM=$#
     while true; do
-        echo -e "${BLUE}  $(vigil_text "Périphériques montés" "Mounted resources")${NC}"
+        vigil_menu_heading "$(vigil_text "Périphériques montés" "Mounted resources")"
         index=0
         for target in "$@"; do
             index=$((index + 1))
-            printf '    %b[%s]%b  %q\n' "${BOLD}${BLUE}" "$index" "$NC" "$target"
+            vigil_menu_item "$index" "$target"
         done
+        vigil_menu_end
         select_usb_device "$(vigil_text "à démonter" "to unmount")" && break
         case $? in 2) continue ;; *) exit 1 ;; esac
     done

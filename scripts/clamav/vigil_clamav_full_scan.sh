@@ -87,7 +87,7 @@ while [ $# -gt 0 ]; do
         --mounted-only) MOUNTED_ONLY=1 ;;
         --integrity) [ "$#" -ge 2 ] || exit 2; shift; INTEGRITY_MODE="$1" ;;
         --integrity=*) INTEGRITY_MODE="${1#*=}" ;;
-        --help) printf 'Usage: %s [--profile standard|deep] [--user OPERATOR] [--report-name NAME] [--offline] [--mounted-only] [--integrity fast|full]\n' "$0"; exit 0 ;;
+        --help) printf 'Usage: %s [--profile standard|deep] [--user OPERATOR] [--report-name NAME] [--offline] [--verbose] [--mounted-only] [--integrity fast|full]\n' "$0"; exit 0 ;;
         --pdf)    GEN_PDF=1 ;;
         --no-pdf) GEN_PDF=0 ;;
         --report-name)
@@ -179,14 +179,16 @@ else
     else
         echo -e "${GREY}Sélectionnez l'utilisateur qui effectue le scan :${NC}"
         echo ""
+        vigil_menu_heading "$(vigil_text "Opérateur" "Operator")"
         for idx in "${!USERS_LIST[@]}"; do
-            echo -e "  ${BOLD}${BLUE}[$((idx+1))]${NC}  ${BOLD}${USERS_LIST[$idx]}${NC}"
+            vigil_menu_item "$((idx+1))" "${USERS_LIST[$idx]}"
         done
-        echo -e "  ${BOLD}${BLUE}[q]${NC}  ${BOLD}Quitter${NC}"
+        vigil_menu_item q "$(vigil_text Quitter Quit)"
+        vigil_menu_end
         echo ""
         while true; do
             echo -ne "${BOLD}${YELLOW}Entrez le numéro de l'utilisateur (ou 'q' pour quitter) : ${NC}"
-            read -r CHOICE
+            read -r CHOICE || exit 1
             [ -z "$CHOICE" ] && continue
             if [ "$CHOICE" = "q" ]; then
                 echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"

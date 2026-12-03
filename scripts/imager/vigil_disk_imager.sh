@@ -225,7 +225,7 @@ fi
 
 while true; do
     echo -ne "${BOLD}${YELLOW}Entrez le numéro du disque source à copier (ou \"q\" pour quitter) : ${NC}"
-    read -r SOURCE_CHOICE
+    read -r SOURCE_CHOICE || SOURCE_CHOICE=q
     if [ "$SOURCE_CHOICE" = "q" ]; then
         echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"
         final_pause
@@ -479,7 +479,7 @@ if [ "$TARGET_MODE" = "external" ]; then
 
     while true; do
         echo -ne "${BOLD}${YELLOW}Entrez le numéro du disque cible (ou \"q\" pour quitter) : ${NC}"
-        read -r TARGET_CHOICE
+        read -r TARGET_CHOICE || TARGET_CHOICE=q
         if [ "$TARGET_CHOICE" = "q" ]; then
             sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
             echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"

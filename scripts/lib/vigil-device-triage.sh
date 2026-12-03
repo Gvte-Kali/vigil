@@ -287,11 +287,7 @@ run_usb_triage() {
 
 display_usb_devices() {
     # --- 3. Affichage des périphériques (regroupé par disque) ---
-    echo ""
-    echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo -e "$(vigil_text "${BLUE}  ${1:-Périphériques disponibles                 }${NC}" "${BLUE}  ${1:-Available devices                       }${NC}")"
-    echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo ""
+    vigil_menu_heading "${1:-$(vigil_text "Périphériques disponibles" "Available devices")}"
 
     # Regrouper les entrées par disque parent pour un affichage lisible.
     # Les entrées whole|rawdisk se rapportent au disque lui-même ; les
@@ -317,33 +313,28 @@ display_usb_devices() {
     for _disk_key in ${_DISK_SEQ[@]+"${_DISK_SEQ[@]}"}; do
         _dsize=${PARENT_SIZE["$_disk_key"]:-?}
         _dmodel=${PARENT_MODEL["$_disk_key"]:-?}
-        echo -e "$(vigil_text "  ${BOLD}${BLUE} Disque /dev/$_disk_key${NC}  ${GREY}• $(vigil_text "Taille:" "Size:")${NC} ${BOLD}$_dsize${NC}  ${GREY}• Modèle:${NC} ${BOLD}$_dmodel${NC}" "  ${BOLD}${BLUE} Disk /dev/$_disk_key${NC}  ${GREY}• Size:${NC} ${BOLD}$_dsize${NC}  ${GREY}• Model:${NC} ${BOLD}$_dmodel${NC}")"
+        vigil_menu_field "$(vigil_text Disque Disk)" "/dev/$_disk_key"
+        vigil_menu_field "$(vigil_text Taille Size)" "$_dsize"
+        vigil_menu_field "$(vigil_text Modèle Model)" "$_dmodel"
         for i in "${!USB_DEVICES[@]}"; do
             IFS='|' read -r KIND DEVICE_NAME DEVICE_SIZE DEVICE_MODEL FSTYPE LABEL PARTTYPE PKNAME <<< "${USB_DEVICES[$i]}"
             if [ "$KIND" = "part" ]; then _key="$PKNAME"; else _key="$DEVICE_NAME"; fi
             [ "$_key" != "$_disk_key" ] && continue
             mode=${DEVICE_ACCESS[$DEVICE_NAME]:-?}
-            access="${GREY}• Bloc :${NC} ${BOLD}$mode${NC}"
-            case "$mode" in
-                RO) access="${GREY}• Bloc :${NC} ${GREEN}RO${NC}" ;;
-                RW) access="${GREY}• Bloc :${NC} ${YELLOW}RW${NC}" ;;
-            esac
             if [ "$KIND" = "whole" ]; then
-                echo -e "$(vigil_text "    ${BOLD}${BLUE}[$((i+1))]${NC}  ${BOLD} Monter tout le disque${NC}  ${GREY}(${FSTYPE} partition(s))${NC}  $access" "    ${BOLD}${BLUE}[$((i+1))]${NC}  ${BOLD} Mount entire disk${NC}  ${GREY}(${FSTYPE} partition(s))${NC}  $access")"
-            elif [ "$KIND" = "disk" ]; then
-                echo -e "    ${BOLD}${BLUE}[$((i+1))]${NC}  ${BOLD}/dev/$DEVICE_NAME${NC}  $access"
-            elif [ "$KIND" = "rawdisk" ]; then
-                echo -e "    ${BOLD}${BLUE}[$((i+1))]${NC}  ${BOLD}/dev/$DEVICE_NAME${NC}  ${GREY}• FS:${NC} ${BOLD}${FSTYPE:-?}${NC}  ${GREY}• $(vigil_text "Taille:" "Size:")${NC} ${BOLD}$DEVICE_SIZE${NC}  $access"
+                vigil_menu_item "$((i+1))" "$(vigil_text "Monter tout le disque" "Mount entire disk") /dev/$DEVICE_NAME"
+                vigil_menu_field "$(vigil_text Partitions Partitions)" "$FSTYPE"
             else
-                _partinfo="${BOLD}/dev/$DEVICE_NAME${NC}"
-                [ -n "$PARTTYPE" ] && [ "$PARTTYPE" != "Linux filesystem" ] && _partinfo="$_partinfo  ${GREY}[$PARTTYPE]${NC}"
-                [ -n "$LABEL" ] && _partinfo="$_partinfo  ${GREY}• Vol:${NC} ${BOLD}$LABEL${NC}"
-                _partinfo="$_partinfo  ${GREY}• FS:${NC} ${BOLD}${FSTYPE:-?}${NC}  ${GREY}• Taille:${NC} ${BOLD}$DEVICE_SIZE${NC}  $access"
-                echo -e "    ${BOLD}${BLUE}[$((i+1))]${NC}  $_partinfo"
+                vigil_menu_item "$((i+1))" "/dev/$DEVICE_NAME"
+                vigil_menu_field "$(vigil_text Taille Size)" "$DEVICE_SIZE"
+                vigil_menu_field "FS" "${FSTYPE:-?}"
+                [ -z "$LABEL" ] || vigil_menu_field "$(vigil_text Volume Volume)" "$LABEL"
+                [ -z "$PARTTYPE" ] || vigil_menu_field "$(vigil_text Type Type)" "$PARTTYPE"
             fi
+            vigil_menu_field "$(vigil_text "Accès bloc" "Block access")" "$mode"
         done
-        echo ""
     done
+    vigil_menu_end
     # --- Périphériques HID détectés au triage (non montables) ---
     if [ "${HID_ALERT_COUNT:-0}" -gt 0 ]; then
         echo ""

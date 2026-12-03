@@ -224,7 +224,7 @@ fi
 
 while true; do
     echo -ne "${BOLD}${YELLOW}Entrez le numéro du disque source à cloner (ou \"q\" pour quitter) : ${NC}"
-    read -r SOURCE_CHOICE
+    read -r SOURCE_CHOICE || SOURCE_CHOICE=q
     if [ "$SOURCE_CHOICE" = "q" ]; then
         echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"
         final_pause
@@ -326,7 +326,7 @@ fi
 
 while true; do
     echo -ne "${BOLD}${YELLOW}Entrez le numéro du disque cible (ou \"q\" pour quitter) : ${NC}"
-    read -r TARGET_CHOICE
+    read -r TARGET_CHOICE || TARGET_CHOICE=q
     if [ "$TARGET_CHOICE" = "q" ]; then
         sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
         echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"
@@ -380,18 +380,9 @@ sudo blockdev --setrw "$TARGET_DEV" 2>/dev/null || true
 # 3. CONFIRMATION + COPIE
 # ============================================================================
 clear_banner
-echo -e "${BLUE}Source : ${BOLD}$SOURCE_DEV${NC}  ${GREY}• ${BOLD}$(_fmt_human $SOURCE_BYTES)${NC}"
-echo -e "${BLUE}Cible  : ${BOLD}$TARGET_DEV${NC}  ${GREY}• ${BOLD}$(_fmt_human $TARGET_BYTES)${NC}"
-echo ""
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${BLUE}  Étape 3/4 : Clonage bit-à-bit            ${NC}"
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo ""
-echo -e "${RED}⚠️  ATTENTION : le disque cible $TARGET_DEV sera ENTIÈREMENT ÉCRASÉ.${NC}"
-echo -e "${RED}    Toutes les données présentes dessus seront définitivement perdues.${NC}"
-echo ""
-echo -ne "${BOLD}${YELLOW}Confirmer le clonage de $SOURCE_DEV vers $TARGET_DEV ? (oui/non) : ${NC}"
-read -r CONFIRM
+vigil_confirmation_panel "$(vigil_text "Clonage bit-à-bit" "Bit-for-bit cloning")" "$SOURCE_DEV ($(_fmt_human $SOURCE_BYTES))" "$TARGET_DEV ($(_fmt_human $TARGET_BYTES))" "$(vigil_text "Le disque cible sera entièrement écrasé. Toutes ses données seront perdues." "The destination disk will be completely overwritten. All its data will be lost.")"
+vigil_prompt "$(vigil_text "Confirmer le clonage (oui/non) :" "Confirm cloning (oui/non):")"
+read -r CONFIRM || CONFIRM=""
 if [ "$CONFIRM" != "oui" ] && [ "$CONFIRM" != "o" ] && [ "$CONFIRM" != "O" ]; then
     sudo blockdev --setrw "$SOURCE_DEV" 2>/dev/null || true
     echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"

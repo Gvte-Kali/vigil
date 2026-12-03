@@ -132,3 +132,28 @@ vigil_maintenance_exit() {
         printf '%s: %s\n' "$(vigil_text Journal Log)" "$VIGIL_LOG" >&2
     fi
 }
+
+# Presentation only: callers retain all selection and authorization logic.
+# Shell quoting makes control characters in device names visible.
+vigil_menu_heading() {
+    vigil_style '1;96' "┌─ $1"
+}
+vigil_menu_item() {
+    printf '│ [%s] %q\n' "$1" "$2"
+}
+vigil_menu_field() {
+    printf '│   %s: %q\n' "$1" "$2"
+}
+vigil_menu_end() {
+    vigil_style 96 '└────────────────────────────────────────'
+}
+vigil_prompt() {
+    printf '%s ' "$1"
+}
+vigil_confirmation_panel() {
+    vigil_menu_heading "$1"
+    vigil_menu_field Source "$2"
+    vigil_menu_field Destination "$3"
+    vigil_style '1;91' "│ [!] $4"
+    vigil_menu_end
+}
