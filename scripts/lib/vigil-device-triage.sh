@@ -1,3 +1,5 @@
+. "$(dirname -- "${BASH_SOURCE[0]}")/vigil-device-triage-ui.sh"
+
 # --- Couleurs ---
 RED='\e[91m'
 GREEN='\e[92m'
@@ -91,41 +93,33 @@ run_usb_triage() {
     hid_file="$TRIAGE_DIR/usb_hid.txt"
     prot_file="$TRIAGE_DIR/usb_protected.txt"
 
-    vigil_menu_heading "$(vigil_text 'Triage USB · contrôle HID' 'USB triage · HID check')${role:+ · $role}"
-    vigil_menu_badge '1;93' '!' "$(vigil_text 'Débranchez les supports USB à examiner avant le relevé initial.' 'Disconnect the USB media to examine before the baseline.')"
-    vigil_menu_item "$(vigil_text Entrée Enter)" "$(vigil_text 'Relever les périphériques déjà présents' 'Record the devices already connected')"
-    if [ "$allow_internal" = internal ]; then
-        vigil_menu_item I "$(vigil_text 'Disque interne · sources admissibles en lecture seule' 'Internal disk · eligible read-only sources')"
-    fi
-    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
-    vigil_menu_end
+    vigil_triage_release
+    vigil_triage_render 1/7 "$(vigil_text 'Relevé initial' 'Initial inventory')" vigil_triage_baseline_panel "$role" "$allow_internal"
     while true; do
         vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
         read -r HID_ANSWER || return 1
         case "$HID_ANSWER" in
-            "") break ;;
+            "") vigil_triage_prompt_consumed; break ;;
             [qQ]) return 1 ;;
             [iI]) [ "$allow_internal" != internal ] || return 3 ;;
         esac
+        vigil_triage_release
         vigil_style '1;91' "$(vigil_text "Choix invalide." "Invalid choice.")"
     done
     usb_snapshot > "$base_file"
     baseline_count=$(grep -cve '^[[:space:]]*$' "$base_file" 2>/dev/null)
     baseline_count=${baseline_count:-0}
     log_action "usb_triage" "" "$base_file" "success" "Baseline USB : $baseline_count périphérique(s)"
-    vigil_menu_heading "$(vigil_text 'Branchement des supports' 'Connect media')"
-    vigil_menu_field "$(vigil_text 'Périphériques au relevé initial' 'Devices at baseline')" "$baseline_count"
-    vigil_menu_item "$(vigil_text Entrée Enter)" "$(vigil_text 'Brancher les supports, puis valider' 'Connect the media, then continue')"
-    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
-    vigil_menu_end
+    vigil_triage_render 2/7 "$(vigil_text 'Attente du périphérique' 'Waiting for media')" vigil_triage_connect_panel "$baseline_count"
     vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
     read -r HID_ANSWER || return 1
     [[ "$HID_ANSWER" != [qQ] ]] || return 1
+    if [ -z "$HID_ANSWER" ]; then vigil_triage_prompt_consumed; else vigil_triage_release; fi
     # Attente de la détection noyau : 10 s avec barre de progression.
     # Le tampon clavier est purgé pendant l'attente : des Entrées tapées
     # pendant le décompte ne doivent PAS être réutilisées plus tard comme
     # réponse à un prompt (bug des doubles Entrée).
-    vigil_style 96 "$(vigil_text 'Détection par le noyau (10 s)…' 'Waiting for kernel detection (10 s)…')"
+    if ! vigil_triage_live; then vigil_style 96 "$(vigil_text 'Détection par le noyau (10 s)…' 'Waiting for kernel detection (10 s)…')"; fi
     local _total=10 _elapsed=0 _fill="" _k _stage=usb
     case "$role" in
         [Ss]ource) _stage=usb-source ;;
@@ -136,6 +130,8 @@ run_usb_triage() {
         for (( _k=0; _k<_elapsed; _k++ )); do _fill="${_fill}#"; done
         if [ "${VIGIL_EMBEDDED_TERMINAL:-}" = 1 ]; then
             vigil_progress_frame "$_stage" "$((_elapsed * 100 / _total))" "$_elapsed / $_total s"
+        elif vigil_triage_live; then
+            vigil_triage_render 3/7 "$(vigil_text 'Détection USB' 'USB detection')" vigil_triage_wait_panel "$_elapsed" "$_total"
         else
             printf "\r  [%-10s] %d s" "$_fill" "$_elapsed"
         fi
@@ -148,19 +144,22 @@ run_usb_triage() {
     done
     if [ "${VIGIL_EMBEDDED_TERMINAL:-}" = 1 ]; then
         vigil_progress_frame "$_stage" 100 "$_total / $_total s" true
+    elif vigil_triage_live; then
+        vigil_triage_render 3/7 "$(vigil_text 'Détection USB' 'USB detection')" vigil_triage_wait_panel "$_total" "$_total"
     else
         printf "\r  [%-10s] %d s\n" "##########" "$_total"
     fi
     usb_snapshot > "$after_file"
     after_count=$(grep -cve '^[[:space:]]*$' "$after_file" 2>/dev/null)
     after_count=${after_count:-0}
-    if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then clear; fi
-    print_banner
 
     : > "$new_file"
     usb_new_devices "$base_file" "$after_file" > "$new_file"
     new_count=$(grep -cve '^[[:space:]]*$' "$new_file" 2>/dev/null)
     new_count=${new_count:-0}
+    vigil_triage_render 4/7 "$(vigil_text 'Contrôles de sécurité' 'Security checks')" vigil_triage_security_panel "$after_count" "$new_count"
+    # Subsequent HID/denylist warnings are permanent, never overwritten.
+    vigil_triage_release
     HID_NEW_COUNT=$new_count
     HID_ALERT_COUNT=0
     HID_PROTECTED_COUNT=0
@@ -288,6 +287,7 @@ run_usb_triage() {
 
 display_usb_devices() {
     # --- 3. Affichage des périphériques (regroupé par disque) ---
+    vigil_triage_header 5/7 "$(vigil_text 'Sélection du support' 'Media selection')"
     vigil_menu_heading "${1:-$(vigil_text "Périphériques disponibles" "Available devices")}"
 
     # Regrouper les entrées par disque parent pour un affichage lisible.

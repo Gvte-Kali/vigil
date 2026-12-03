@@ -524,6 +524,7 @@ fi
         vigil_device_check mount /investigation "/dev/$SELECTED_DEVICE" || exit 1
 
         # --- 5/6. Montage selon le kind d'entrée sélectionnée ---
+        vigil_triage_header 6/7 "$(vigil_text 'Montage en lecture seule' 'Read-only mounting')"
         vigil_menu_heading "$(vigil_text 'Montage en lecture seule' 'Read-only mount')"
         vigil_menu_emphasis "/dev/$SELECTED_DEVICE"
         vigil_menu_field "$(vigil_text Destination Destination)" /investigation
@@ -643,5 +644,11 @@ fi
     fi
     done
     if [ "$mount_status" -ne 0 ] && [ "$mounted_any" -eq 1 ]; then mount_status=3; fi
+    vigil_triage_header 7/7 "$(vigil_text 'Résultat du montage' 'Mount result')"
+    if [ "$mount_status" -eq 0 ] && [ "$mounted_any" -eq 1 ]; then
+        vigil_menu_badge '1;92' RO "$(vigil_text 'Montage terminé' 'Mount completed')"
+    else
+        vigil_menu_badge '1;93' '!' "$(vigil_text 'Montage incomplet ou refusé' 'Mount incomplete or refused')"
+    fi
     final_pause
     exit "$mount_status"

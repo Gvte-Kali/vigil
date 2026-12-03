@@ -6,7 +6,7 @@ vigil_color_policy() {
 }
 
 vigil_style() {
-    if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR+x}" ]; then
+    if { [ -t 1 ] || [ "${_VIGIL_RENDER_COLOR:-0}" = 1 ]; } && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR+x}" ]; then
         printf '\033[%sm%s\033[0m\n' "$1" "$2"
     else
         printf '%s\n' "$2"
@@ -202,7 +202,7 @@ vigil_menu_row() {
     width=$(vigil_menu_width)
     label_tone=${4:-$tone}
     vigil_menu_wrap "$value" "$((width - 3 - ${#prefix}))" | while IFS= read -r line; do
-        if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR+x}" ]; then
+        if { [ -t 1 ] || [ "${_VIGIL_RENDER_COLOR:-0}" = 1 ]; } && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR+x}" ]; then
             printf '\033[96m│\033[0m \033[%sm%s\033[0m\033[%sm%s\033[0m\n' "$tone" "$prefix" "$label_tone" "$line"
         else
             printf '│ %s%s\n' "$prefix" "$line"

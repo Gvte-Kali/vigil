@@ -66,7 +66,6 @@ phase() {
     export VIGIL_WORKFLOW_PHASE="$1"
     if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ] &&
        [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ] && [[ "$1" == "[2/5]"* ]]; then
-        printf '\033[2J\033[H'
         export VIGIL_COMPACT_SCAN=1
     fi
     vigil_menu_heading "$1"

@@ -1,0 +1,91 @@
+# USB triage presentation only. No device discovery or authorization here.
+# Repaint only a bounded, owned terminal region. Never erase security events.
+vigil_triage_live() {
+    [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] &&
+        [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ] &&
+        [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ]
+}
+vigil_triage_release() {
+    TRIAGE_UI_LINES=0
+}
+vigil_triage_header() {
+    local step=$1 title=$2
+    vigil_menu_heading "VIGIL · $(vigil_text 'TRIAGE USB' 'USB TRIAGE') · $step"
+    if [ -n "${VIGIL_WORKFLOW_PHASE:-}" ]; then
+        vigil_menu_field "$(vigil_text 'Analyse globale' 'Overall workflow')" "$VIGIL_WORKFLOW_PHASE"
+    fi
+    vigil_menu_emphasis "$title"
+    vigil_menu_end
+}
+vigil_triage_render() {
+    local step=$1 title=$2
+    shift 2
+    local frame dimensions rows cols lines previous=${TRIAGE_UI_LINES:-0}
+    if ! vigil_triage_live; then
+        vigil_triage_header "$step" "$title"
+        "$@"
+        return
+    fi
+    dimensions=$(stty size <&1 2>/dev/null) || dimensions=''
+    read -r rows cols <<< "$dimensions"
+    if [[ ! "$rows" =~ ^[0-9]+$ || ! "$cols" =~ ^[0-9]+$ ]] ||
+       (( rows < 18 || cols < 32 )); then
+        vigil_triage_release
+        vigil_triage_header "$step" "$title"
+        "$@"
+        return
+    fi
+    frame=$(export _VIGIL_RENDER_COLOR=1 COLUMNS="$cols"
+        vigil_triage_header "$step" "$title"
+        "$@")
+    lines=$(printf '%s\n' "$frame" | wc -l)
+    if (( lines + 3 >= rows )) || [ "${TRIAGE_UI_SIZE:-}" != "$dimensions" ]; then
+        previous=0
+    fi
+    if (( previous > 0 && previous < rows )); then
+        printf '\033[%dA\r\033[J' "$previous"
+    fi
+    printf '%s\n' "$frame"
+    TRIAGE_UI_LINES=$lines
+    TRIAGE_UI_SIZE=$dimensions
+    if (( lines + 3 >= rows )); then vigil_triage_release; fi
+}
+# Only call following a short, validated input (one echoed line).
+vigil_triage_prompt_consumed() {
+    if [ "${TRIAGE_UI_LINES:-0}" -gt 0 ]; then
+        TRIAGE_UI_LINES=$((TRIAGE_UI_LINES + 1))
+    fi
+}
+vigil_triage_wait_panel() {
+    local elapsed=$1 total=$2 fill='' i
+    for ((i=0; i<elapsed; i++)); do fill+="━"; done
+    for ((i=elapsed; i<total; i++)); do fill+="─"; done
+    vigil_menu_heading "$(vigil_text 'Détection par le noyau' 'Kernel detection')"
+    vigil_menu_field "$(vigil_text 'Attente' 'Waiting')" "$fill · $elapsed / $total s"
+    vigil_menu_end
+}
+vigil_triage_baseline_panel() {
+    local role=$1 allow_internal=$2
+    vigil_menu_heading "$(vigil_text 'Relevé initial' 'Initial inventory')${role:+ · $role}"
+    vigil_menu_badge '1;93' '!' "$(vigil_text 'Débranchez les supports USB à examiner avant le relevé initial.' 'Disconnect the USB media to examine before the baseline.')"
+    vigil_menu_item "$(vigil_text Entrée Enter)" "$(vigil_text 'Relever les périphériques déjà présents' 'Record the devices already connected')"
+    if [ "$allow_internal" = internal ]; then
+        vigil_menu_item I "$(vigil_text 'Disque interne · sources admissibles en lecture seule' 'Internal disk · eligible read-only sources')"
+    fi
+    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
+    vigil_menu_end
+}
+vigil_triage_connect_panel() {
+    vigil_menu_heading "$(vigil_text 'Branchement des supports' 'Connect media')"
+    vigil_menu_field "$(vigil_text 'Périphériques au relevé initial' 'Devices at baseline')" "$1"
+    vigil_menu_item "$(vigil_text Entrée Enter)" "$(vigil_text 'Brancher les supports, puis valider' 'Connect the media, then continue')"
+    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
+    vigil_menu_end
+}
+vigil_triage_security_panel() {
+    vigil_menu_heading "$(vigil_text 'Contrôles de sécurité USB' 'USB security checks')"
+    vigil_menu_field "$(vigil_text 'Périphériques détectés' 'Detected devices')" "$1"
+    vigil_menu_field "$(vigil_text 'Nouveaux périphériques' 'New devices')" "$2"
+    vigil_menu_field "$(vigil_text 'Contrôles en cours' 'Checks running')" "$(vigil_text 'Interfaces HID · listes USB' 'HID interfaces · USB lists')"
+    vigil_menu_end
+}
