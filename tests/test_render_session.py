@@ -54,6 +54,28 @@ class RenderSessionTest(unittest.TestCase):
         self.assertTrue(all(instance.stopped for instance in FakeLive.instances))
         self.assertIn("invalid progress", output.getvalue())
 
+    def test_findings_stay_in_frame_across_phases(self):
+        events = [
+            {"type": "activity", "title": "ClamAV"},
+            {"type": "notice", "text": "Operator context"},
+            *({"type": "notice", "text": f"/media/file{i}: Test.Signature FOUND"} for i in range(7)),
+            {"type": "notice", "text": "/media/archive: Heuristics.Encrypted.Zip FOUND"},
+            {"type": "result", "title": "Final result"},
+        ]
+        output = io.StringIO()
+        console = Console(file=output, width=100)
+        serve(io.StringIO("".join(json.dumps({"version": 1, **event}) + "\n" for event in events)),
+              console, live_factory=FakeLive)
+        self.assertNotIn(" FOUND", output.getvalue())
+        console.print(FakeLive.instances[0].frames[-1])
+        rendered = output.getvalue()
+        self.assertLess(rendered.index("Operator context"), rendered.index("Final result"))
+        self.assertIn("ClamAV", rendered)
+        self.assertIn("8", rendered)
+        self.assertIn("/media/file6", rendered)
+        self.assertIn("/media/archive", rendered)
+        self.assertNotIn("/media/file0", rendered)
+
     def test_literal_values(self):
         frame = event_frame({"version": 1, "type": "result", "title": "Result",
                              "rows": [["Target", "[bold]name[/bold]"]]})

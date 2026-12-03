@@ -88,12 +88,27 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
     live = None
     current = None
     notices = deque(maxlen=5)
+    findings = deque(maxlen=5)
+    finding_count = 0
 
     def composed():
-        if not notices:
-            return current
-        return Group(current, information_panel(phrase("Informations complémentaires", "Additional information"),
-                           Group(*(Text(item, style="grey70") for item in notices))))
+        blocks = []
+        if notices:
+            blocks.append(information_panel(phrase("Informations complémentaires", "Additional information"),
+                          Group(*(Text(item, style="grey70") for item in notices))))
+        blocks.append(current)
+        if findings:
+            heading = phrase("Détections ClamAV", "ClamAV detections") + f" · {finding_count}"
+            lines = []
+            if finding_count > len(findings):
+                lines.append(Text(phrase("Dernières détections · liste complète dans le journal ClamAV",
+                                         "Latest detections · full list in ClamAV log"), style="grey70"))
+            for item in findings:
+                encrypted = "Heuristics.Encrypted." in item
+                label = phrase("[CHIFFRÉ] ", "[ENCRYPTED] ") if encrypted else phrase("[DÉTECTION] ", "[DETECTION] ")
+                lines.append(Text(label + item, style="yellow" if encrypted else "bright_red"))
+            blocks.append(information_panel(heading, Group(*lines)))
+        return Group(*blocks)
 
     try:
         for line in source:
@@ -116,7 +131,12 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                     message = safe(Text.from_ansi(str(event.get("text", ""))).plain)
                     # Critical warnings remain permanent; routine diagnostics share a bounded panel.
                     critical = bool(re.search(r"❌|⚠|🚨|\b(?:error|failed|refused|warning|erreur|échec|refusé|found)\b", message, re.I))
-                    if critical or live is None:
+                    detection = message.endswith(" FOUND") and ": " in message
+                    if detection and live is not None:
+                        finding_count += 1
+                        findings.append(message)
+                        live.update(composed(), refresh=True)
+                    elif critical or live is None:
                         console.print(Text(message, style="yellow" if critical else None))
                     else:
                         notices.append(message)

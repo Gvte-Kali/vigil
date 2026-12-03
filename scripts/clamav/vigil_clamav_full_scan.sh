@@ -328,6 +328,9 @@ fi
 # Les flags --no-archives / --no-alert-encrypted / --size-limit restent
 # disponibles en override CLI et sont propagés via SCAN_ARGS au scan.
 
+if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ]; then
+    clear
+fi
 print_banner
 workflow_render_start
 if [ "$GEN_PDF" = 0 ]; then trap workflow_render_close EXIT; fi
