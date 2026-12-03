@@ -504,8 +504,9 @@ fi
         select_device_path "$VIGIL_DEVICE_SELECTION" || fail "$(vigil_text "Périphérique sélectionné indisponible." "Selected device is unavailable.")"
         SELECTED_INDICES=("$SELECTED_INDEX")
     else
-        display_usb_devices "$(vigil_text 'Triage USB — stockage compatible' 'USB triage — compatible storage')"
-        select_usb_devices || { final_pause; exit 0; }
+        vigil_triage_render 5/7 "$(vigil_text 'Sélection du support' 'Media selection')" vigil_triage_selection_panel "$(vigil_text 'Stockage compatible' 'Compatible storage')"
+        TRIAGE_SELECTION_RENDERED=1 select_usb_devices || { final_pause; exit 0; }
+        vigil_triage_erase
     fi
 
     declare -A selected_identities=()
@@ -534,12 +535,16 @@ fi
         vigil_device_check mount /investigation "/dev/$SELECTED_DEVICE" || exit 1
 
         # --- 5/6. Montage selon le kind d'entrée sélectionnée ---
-        vigil_triage_header 6/7 "$(vigil_text 'Montage en lecture seule' 'Read-only mounting')"
-        vigil_menu_heading "$(vigil_text 'Montage du support' 'Mounting media')"
-        vigil_menu_emphasis "/dev/$SELECTED_DEVICE"
-        vigil_menu_field "$(vigil_text Destination Destination)" /investigation
-        vigil_menu_field "$(vigil_text Intégrité Integrity)" "$([ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ] && vigil_text Différée Deferred || vigil_text "SHA-256 complet" "Full SHA-256")"
-        vigil_menu_end
+        mount_stage_panel() {
+            vigil_menu_heading "$(vigil_text 'Montage du support' 'Mounting media')"
+            vigil_menu_emphasis "/dev/$SELECTED_DEVICE"
+            vigil_menu_field "$(vigil_text Destination Destination)" /investigation
+            vigil_menu_field "$(vigil_text Intégrité Integrity)" "$([ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ] && vigil_text Différée Deferred || vigil_text "SHA-256 complet" "Full SHA-256")"
+            vigil_menu_end
+        }
+        vigil_triage_render 6/7 "$(vigil_text 'Montage en lecture seule' 'Read-only mounting')" mount_stage_panel
+        # Mount diagnostics are not transient: preserve errors and RO verification.
+        vigil_triage_release
 
         if [ "$SELECTED_KIND" = "whole" ]; then
             # Monter toutes les partitions du disque sous /investigation/<disk>/<part>
@@ -660,7 +665,7 @@ fi
     fi
     done
     if [ "$mount_status" -ne 0 ] && [ "$mounted_any" -eq 1 ]; then mount_status=3; fi
-    vigil_triage_header 7/7 "$(vigil_text 'Résultat du montage' 'Mount result')"
+    mount_result_panel() {
     vigil_menu_heading "$(vigil_text 'Résumé du triage et du montage' 'Triage and mount summary')"
     if [ "$mount_status" -eq 0 ] && [ "$mounted_any" -eq 1 ]; then
         vigil_menu_badge '1;92' RO "$(vigil_text 'Montage terminé' 'Mount completed')"
@@ -676,5 +681,8 @@ fi
     vigil_menu_field "$(vigil_text 'Politique d’intégrité' 'Integrity policy')" "$([ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ] && vigil_text Différée Deferred || vigil_text 'SHA-256 complet' 'Full SHA-256')"
     vigil_menu_field "$(vigil_text Durée Duration)" "$((SECONDS-TRIAGE_STARTED)) s"
     vigil_menu_end
+    }
+    vigil_triage_render 7/7 "$(vigil_text 'Résultat du montage' 'Mount result')" mount_result_panel
+    vigil_triage_release
     final_pause
     exit "$mount_status"

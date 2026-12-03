@@ -87,8 +87,8 @@ vigil_triage_wait_panel() {
 }
 vigil_triage_baseline_panel() {
     local role=$1 allow_internal=$2
-    vigil_menu_heading "$(vigil_text 'Relevé initial' 'Initial inventory')${role:+ · $role}"
-    vigil_menu_badge '1;93' '!' "$(vigil_text 'Débranchez les supports USB à examiner avant le relevé initial.' 'Disconnect the USB media to examine before the baseline.')"
+    vigil_menu_heading "$(vigil_text 'Préparation de l’environnement' 'Environment preparation')${role:+ · $role}"
+    vigil_menu_emphasis "$(vigil_text 'Choix disponibles' 'Available actions')"
     vigil_menu_item "$(vigil_text Entrée Enter)" "$(vigil_text 'Relever les périphériques déjà présents' 'Record the devices already connected')"
     if [ "$allow_internal" = internal ]; then
         vigil_menu_item I "$(vigil_text 'Disque interne · sources admissibles en lecture seule' 'Internal disk · eligible read-only sources')"
@@ -99,7 +99,8 @@ vigil_triage_baseline_panel() {
 vigil_triage_connect_panel() {
     vigil_menu_heading "$(vigil_text 'Branchement des supports' 'Connect media')"
     vigil_menu_field "$(vigil_text 'Périphériques au relevé initial' 'Devices at baseline')" "$1"
-    vigil_menu_item "$(vigil_text Entrée Enter)" "$(vigil_text 'Brancher les supports, puis valider' 'Connect the media, then continue')"
+    vigil_menu_emphasis "$(vigil_text 'Choix disponibles' 'Available actions')"
+    vigil_menu_item "$(vigil_text Entrée Enter)" "$(vigil_text 'Continuer' 'Continue')"
     vigil_menu_item Q "$(vigil_text Annuler Cancel)"
     vigil_menu_end
 }
@@ -108,5 +109,20 @@ vigil_triage_security_panel() {
     vigil_menu_field "$(vigil_text 'Périphériques détectés' 'Detected devices')" "$1"
     vigil_menu_field "$(vigil_text 'Nouveaux périphériques' 'New devices')" "$2"
     vigil_menu_field "$(vigil_text 'Contrôles en cours' 'Checks running')" "$(vigil_text 'Interfaces HID · listes USB' 'HID interfaces · USB lists')"
+    vigil_menu_end
+}
+
+# Selection and result use the same presentation component as detection.
+vigil_triage_selection_panel() {
+    vigil_menu_heading "$(vigil_text 'Résumé du triage' 'Triage summary')"
+    vigil_menu_field "$(vigil_text 'Nouveaux périphériques' 'New devices')" "${TRIAGE_NEW_COUNT:-—}"
+    vigil_menu_field "$(vigil_text 'Alertes HID' 'HID alerts')" "${HID_ALERT_COUNT:-—}"
+    vigil_menu_field "$(vigil_text 'Échecs du blocage' 'Blocking failures')" "${TRIAGE_UNBLOCKABLE:-—}"
+    vigil_menu_end
+    display_usb_devices_body "$1"
+    vigil_menu_heading "$(vigil_text 'Choix disponibles' 'Available actions')"
+    vigil_menu_item '1,2' "$(vigil_text 'Choisir plusieurs entrées' 'Choose multiple entries')"
+    vigil_menu_item all "$(vigil_text 'Tout sélectionner' 'Select all')"
+    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
     vigil_menu_end
 }

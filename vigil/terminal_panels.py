@@ -68,8 +68,27 @@ def workflow_overview():
     for index, name in enumerate(stages, 1):
         if index > 1:
             text.append("  ·  ", style="dim")
-        text.append(f"[{index}] {name}", style="bold cyan" if index == current else "white" if index < current else "dim")
+        text.append(f"[{index}] {name}", style="bold bright_cyan" if index == current else "bright_white" if index < current else "dim bright_white")
     return text
+
+
+def value_style(key, value):
+    """Semantic styles only; never infer a verdict from arbitrary evidence text."""
+    if key in {"Progress", "Results received", "Files visited", "Elapsed", "Workflow elapsed", "ETA"}:
+        return "bold bright_cyan"
+    if key in {"Engine", "Signatures"} and any(word in str(value).casefold() for word in ("obsolète", "outdated", "stale", "non vérifié", "unknown", "not verified")):
+        return "bold bright_yellow"
+    if key in {"Engine silence"}:
+        try:
+            return "bold bright_yellow" if int(str(value).split()[0]) >= 15 else "bright_white"
+        except (ValueError, IndexError):
+            pass
+    if key in {"Non-encryption alerts (target)", "Encrypted alerts (target)", "Errors (target)", "Threat indicators", "Suspicious indicators", "Uninspected indicators"}:
+        try:
+            return ("bold bright_red" if key in {"Errors (target)", "Threat indicators", "Non-encryption alerts (target)"} else "bold bright_yellow") if int(value) else "bright_green"
+        except (ValueError, TypeError):
+            pass
+    return "bright_white"
 
 
 def key_values(rows):
@@ -79,7 +98,7 @@ def key_values(rows):
     table.add_column(style="cyan")
     table.add_column(ratio=1, overflow="fold")
     for key, value in rows:
-        table.add_row(Text(safe(ui(key))), Text(safe(value), style="white"))
+        table.add_row(Text(safe(ui(key))), Text(safe(value), style=value_style(key, value)))
     return table
 
 
@@ -102,7 +121,7 @@ def operation_dashboard(title, context, metrics, status, events=()):
         components.append(key_values(context))
     if metrics:
         components.append(key_values(metrics))
-    components.append(Text(safe(detail), style="bold cyan"))
+    components.append(Text(safe(detail), style="bold bright_yellow" if detail.startswith(ui("Waiting for engine output")) else "bold bright_cyan"))
     if percent is not None:
         components.append(ProgressBar(total=100, completed=max(0, min(100, percent)),
                                       complete_style="cyan", finished_style="green"))
@@ -130,7 +149,8 @@ def scan_dashboard(state, elapsed, dots, percent, detail, *, total, offset, expe
     return operation_dashboard(
         "VIGIL / CLAMAV", context,
         [("Results received", f"{cumulative}/{expected if expected >= 0 else '?'}"),
-         (phrase("Alertes / chiffrés / erreurs (cible)", "Alerts / encrypted / errors (target)"), f"{alerts} / {encrypted} / {errors}")],
+         ("Non-encryption alerts (target)", alerts),
+         ("Encrypted alerts (target)", encrypted), ("Errors (target)", errors)],
         (percent, ui("Waiting for engine output" if quiet >= 15 else "Scanning") + dots,
          [(phrase("Partition", "Partition"), f"{target_index}/{target_count}"),
           ("Progress", f"{percent}%" if percent is not None else ui("Unknown")),

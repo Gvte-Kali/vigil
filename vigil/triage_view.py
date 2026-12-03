@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rich.console import Console, Group
+from rich.rule import Rule
 from rich.text import Text
 from vigil.terminal_panels import panel, workflow_overview
 
@@ -21,16 +22,30 @@ def main():
     french = os.environ.get("VIGIL_LANG", "fr") != "en"
     overview = workflow_overview()
     parts = [overview] if overview is not None else []
-    parts.append(Text(title, style="bold cyan"))
+    parts.extend([Rule(style="cyan"), Text(title, style="bold bright_cyan"), Text("")])
+    instructions = {
+        "1/7": ("Débranchez les supports à examiner, puis appuyez sur Entrée.", "Disconnect the media to examine, then press Enter."),
+        "2/7": ("Branchez les supports à examiner, puis appuyez sur Entrée.", "Connect the media to examine, then press Enter."),
+        "5/7": ("Saisissez le numéro du support admissible, puis validez.", "Enter the eligible device number, then confirm."),
+    }
+    if step in instructions:
+        parts.extend([Text("ACTION ATTENDUE" if french else "ACTION REQUIRED", style="bold bright_yellow"),
+                      Text(instructions[step][0 if french else 1], style="bold bright_white"), Text("")])
     for raw in sys.stdin:
         line = Text.from_ansi(raw.rstrip("\r\n"))
         plain = line.plain
-        if not plain.strip() or plain.startswith(("┌", "└")):
+        if plain.startswith(("┌", "└")):
+            continue
+        if not plain.strip():
             continue
         if plain.startswith("│ "):
             line = line[2:]
         elif plain.startswith("│"):
             line = line[1:]
+        if line.plain.strip() == title:
+            continue
+        if line.plain.strip().startswith("["):
+            line.stylize("bold")
         parts.append(line)
     console.print(panel(("VIGIL / TRIAGE USB" if french else "VIGIL / USB TRIAGE") + " · " + step,
                         Group(*parts)))

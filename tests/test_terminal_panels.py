@@ -33,3 +33,11 @@ class TerminalPanelsTest(unittest.TestCase):
                 self.assertIn(label, rendered)
                 self.assertIn("[5] PDF", rendered)
                 self.assertLessEqual(len(rendered.splitlines()), 12)
+
+    def test_semantic_styles(self):
+        from vigil.terminal_panels import value_style
+        self.assertIn("yellow", value_style("Engine", "ClamAV 1.4.6 · obsolète"))
+        self.assertIn("yellow", value_style("Engine silence", "103 s"))
+        self.assertIn("red", value_style("Errors (target)", 2))
+        self.assertIn("green", value_style("Errors (target)", 0))
+        self.assertIn("cyan", value_style("Progress", "3%"))

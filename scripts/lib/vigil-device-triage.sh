@@ -290,6 +290,10 @@ run_usb_triage() {
 display_usb_devices() {
     # --- 3. Affichage des périphériques (regroupé par disque) ---
     vigil_triage_header 5/7 "$(vigil_text 'Sélection du support' 'Media selection')"
+    display_usb_devices_body "$@"
+}
+
+display_usb_devices_body() {
     vigil_menu_heading "${1:-$(vigil_text "Périphériques disponibles" "Available devices")}"
 
     # Regrouper les entrées par disque parent pour un affichage lisible.
@@ -433,11 +437,13 @@ select_usb_devices() {
     local answer number index kind name size model parent
     local -a choices
     local -A selected whole
-    vigil_menu_heading "$(vigil_text 'Sélection multiple' 'Multiple selection')"
-    vigil_menu_item '1,2' "$(vigil_text 'Choisir plusieurs entrées' 'Choose multiple entries')"
-    vigil_menu_item all "$(vigil_text 'Tout sélectionner' 'Select all')"
-    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
-    vigil_menu_end
+    if [ "${TRIAGE_SELECTION_RENDERED:-0}" != 1 ]; then
+        vigil_menu_heading "$(vigil_text 'Sélection multiple' 'Multiple selection')"
+        vigil_menu_item '1,2' "$(vigil_text 'Choisir plusieurs entrées' 'Choose multiple entries')"
+        vigil_menu_item all "$(vigil_text 'Tout sélectionner' 'Select all')"
+        vigil_menu_item Q "$(vigil_text Annuler Cancel)"
+        vigil_menu_end
+    fi
     while true; do
         vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
         read -r answer || return 1
@@ -454,6 +460,7 @@ select_usb_devices() {
             done
         fi
         if [ "${#selected[@]}" -eq 0 ]; then
+            vigil_triage_release
             vigil_style 91 "$(vigil_text 'Sélection invalide.' 'Invalid selection.')"
             continue
         fi
@@ -468,6 +475,7 @@ select_usb_devices() {
             if [ "$kind" = part ] && [ -n "${whole[$parent]:-}" ]; then continue; fi
             SELECTED_INDICES+=("$index")
         done
+        vigil_triage_prompt_consumed
         return 0
     done
 }
