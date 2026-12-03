@@ -22,7 +22,9 @@ Device policy, custody logs, exit codes and raw output remain independent of pre
 - [x] Interactive CLI evidence copy progress and common standalone unmount result panels.
 - [x] Storage selection, confirmation and result use shared frames in standalone terminal.
 - [x] ClamAV signature transition uses shared frame on direct interactive terminal.
-- [ ] Complete mount/unmount live phases, logged antivirus updates, SHA-256 and census/MIME.
+- [x] Core USB and mounted-resource selectors, storage partition phases, unmount phase context and SHA-256 unknown-total display.
+- [ ] Validate physical mount/unmount, GUI/TUI evidence-copy progress, and remaining legacy image mount scripts.
+- [ ] Logged antivirus updates, census/MIME.
 - [ ] Persistent workflow context across modules; preserve observed counters and outcomes.
 - [ ] Verify GUI/TUI/CLI, narrow terminals, resize, NO_COLOR, FR/EN, interrupted and failed operations.
 - [ ] Physical device validation.

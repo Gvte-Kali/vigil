@@ -179,6 +179,7 @@ def check(operation, target, directory):
              (phrase("Débit", "Rate"), f"{rate / 2**20:.1f} MiB/s")],
             (percent, phrase("Calcul SHA-256", "SHA-256 hashing") + dots,
              [("Elapsed", duration(elapsed)), ("ETA", eta),
+              (phrase("Progression", "Progress"), f"{percent:.1f}%" if percent is not None else phrase("Volume total non déterminé", "Total volume unknown")),
               (phrase("Fichier courant", "Current file"), current or "—")]))
     activity = LiveActivity("integrity", interval=1, formatter=format_frame, plain=True,
                             dashboard=dashboard if os.environ.get("VIGIL_SCAN_VERBOSE") != "1" else None)

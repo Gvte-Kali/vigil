@@ -258,3 +258,13 @@ report_usb_triage() {
         fi
     fi
 }
+
+# Display measured operation context without taking ownership of sudo or its input.
+vigil_device_phase() {
+    local title=$1
+    shift
+    if [ "${VIGIL_FULL_SCAN:-0}" = 1 ] || [ "${VIGIL_EMBEDDED_TERMINAL:-0}" = 1 ] || [ ! -t 1 ] || [ "${VIGIL_SCAN_VERBOSE:-0}" = 1 ]; then
+        return 0
+    fi
+    vigil_operation_result "$title" "$@"
+}

@@ -240,7 +240,7 @@ mkdir -p "$USB_LISTS_DIR" 2>/dev/null || true
 touch "$USB_WHITELIST_FILE" "$USB_BLACKLIST_FILE" 2>/dev/null || true
 
 TRIAGE_DIR=$(mktemp -d -t "vigil_triage_stockage_XXXXXXXX") || exit 1
-trap 'rm -rf -- "$TRIAGE_DIR"' EXIT
+trap 'vigil_render_release; vigil_render_service_close; rm -rf -- "$TRIAGE_DIR"' EXIT
 HID_BLOCKED_PORTS=()
 HID_LISTING=()
 HID_ALERT_COUNT=0
@@ -349,11 +349,13 @@ else
             vigil_triage_render 5/7 "$(vigil_text 'Sélection du stockage' 'Storage selection')" vigil_single_selection_panel "$(vigil_text 'Supports disponibles' 'Available media')"
             vigil_render_release
             VIGIL_SELECTION_MENU_SHOWN=1 select_usb_device "$(vigil_text 'à monter' 'to mount')" && break
+            selection_status=$?
         else
             display_usb_devices
             select_usb_device "$(vigil_text 'à monter' 'to mount')" && break
+            selection_status=$?
         fi
-        case $? in
+        case "$selection_status" in
             2) detect_usb_devices || fail "$(vigil_text 'Impossible de relever les périphériques de stockage.' 'Unable to inventory storage devices.')" ;;
             *) exit 0 ;;
         esac
@@ -409,6 +411,10 @@ if [ "$SELECTED_KIND" = "whole" ]; then
     _parts="${DISK_PARTS["$SELECTED_DEVICE"]:-}"
     for _part in $_parts; do
         _dev="/dev/$_part"; _mnt="/stockage/$SELECTED_DEVICE/$_part"
+        vigil_device_phase "$(vigil_text 'VIGIL / MONTAGE STOCKAGE' 'VIGIL / STORAGE MOUNT')" \
+            Source "$_dev" Destination "$_mnt" \
+            "$(vigil_text 'Partitions montées' 'Mounted partitions')" "$_ok" \
+            "$(vigil_text 'Échecs' 'Failures')" "$_fail"
         _enc=$(_is_encrypted "$_dev")
         if [ -n "$_enc" ]; then
             echo -e "$(vigil_text "${RED}❌ $_dev est chiffré ($_enc). Ignoré.${NC}" "${RED}❌ $_dev is encrypted ($_enc). Skipped.${NC}")"

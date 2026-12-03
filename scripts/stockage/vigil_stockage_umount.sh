@@ -184,7 +184,16 @@ done
 vigil_menu_end
 
 # --- 2. Demontage de chaque peripherique ---
+operation_index=0
+operation_started=$SECONDS
 for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
+    operation_index=$((operation_index + 1))
+    vigil_device_phase "$(vigil_text 'VIGIL / DÉMONTAGE' 'VIGIL / UNMOUNT')" \
+        "$(vigil_text Zone Zone)" "/stockage" \
+        "$(vigil_text Cible Target)" "$MOUNT_POINT" \
+        "$(vigil_text Phase Phase)" "$operation_index / ${#MOUNT_POINTS[@]}" \
+        "$(vigil_text Durée Elapsed)" "$((SECONDS-operation_started)) s" \
+        "$(vigil_text Erreurs Errors)" "$ERRORS"
     echo ""
     echo -e "$(vigil_text "${BLUE}--- Traitement de $MOUNT_POINT ---${NC}" "${BLUE}--- Processing $MOUNT_POINT ---${NC}")"
 
