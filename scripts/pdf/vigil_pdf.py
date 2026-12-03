@@ -114,7 +114,7 @@ class NumberedCanvas(_canvas.Canvas):
 
     def _draw_page_number(self, total):
         width, height = A4
-        self.setFillColor(COLOR_GREY)
+        self.setFillColor(white if self._pageNumber == 1 else COLOR_GREY)
         self.setFont(BODY_FONT, 8)
         self.drawRightString(width - 20 * mm, 9 * mm,
                              f"Page {self._pageNumber} / {total}")
@@ -854,6 +854,13 @@ def make_header_footer(config, header_label):
     def header_footer(canvas_obj, doc):
         canvas_obj.saveState()
         width, height = A4
+        cover = canvas_obj.getPageNumber() == 1
+        if cover:
+            canvas_obj.setFillColor(COLOR_DARK)
+            canvas_obj.rect(0, height - 20 * mm, width, 20 * mm, fill=1, stroke=0)
+            canvas_obj.rect(0, 0, width, 14 * mm, fill=1, stroke=0)
+            canvas_obj.setFillColor(white)
+            canvas_obj.roundRect(19 * mm, height - 17 * mm, 13 * mm, 13 * mm, 2 * mm, fill=1, stroke=0)
         if vigil_logo is not None:
             renderPDF.draw(vigil_logo, canvas_obj, 20 * mm, height - 16 * mm)
         else:
@@ -865,6 +872,8 @@ def make_header_footer(config, header_label):
                                height - 15 * mm)
         # Keep repeating metadata inside its fixed header band. Full values appear on the cover.
         for value, style, baseline in ((header_label, title_style, 12), (entity, entity_style, 17)):
+            if cover:
+                style = ParagraphStyle("CoverMasthead", parent=style, textColor=white)
             paragraph = _ReportParagraph(esc(value), style)
             available = width - 77 * mm
             if paragraph.wrap(available, 11)[1] > 11:
@@ -881,7 +890,7 @@ def make_header_footer(config, header_label):
         canvas_obj.setStrokeColor(COLOR_BORDER)
         canvas_obj.setLineWidth(0.5)
         canvas_obj.line(20 * mm, 14 * mm, width - 20 * mm, 14 * mm)
-        canvas_obj.setFillColor(COLOR_GREY)
+        canvas_obj.setFillColor(white if cover else COLOR_GREY)
         canvas_obj.setFont(BODY_FONT, 8)
         canvas_obj.drawString(20 * mm, 9 * mm, "Vigil  /  DFIR")
         canvas_obj.restoreState()
@@ -1276,17 +1285,21 @@ def _resolve_logo(config):
 #  Page d'accueil commune (identification)
 # --------------------------------------------------------------------------- #
 
-def status_panel(label, explanation, styles, tone="neutral"):
+def status_panel(label, explanation, styles, tone="neutral", *, cover=False):
     ink, background, marker = {
         "danger": (COLOR_DANGER, COLOR_DANGER_BG, "!"),
         "success": (COLOR_SUCCESS, COLOR_SUCCESS_BG, "+"),
         "warning": (HexColor("#725117"), HexColor("#faf1db"), "?"),
         "neutral": (COLOR_DARK, COLOR_LIGHT, "i"),
     }[tone]
+    if cover:
+        background, ink = ink, white
+    explanation_style = ParagraphStyle("VerdictExplanation", parent=styles["StatusDesc"],
+                                       textColor=white if cover else COLOR_GREY)
     heading = ParagraphStyle("Verdict", parent=styles["StatusBig"], textColor=ink,
                              alignment=TA_LEFT, spaceAfter=5)
     panel = Table([[[_ReportParagraph(esc(f"[{marker}] {label}"), heading),
-                     _ReportParagraph(esc(explanation), styles["StatusDesc"])]]],
+                     _ReportParagraph(esc(explanation), explanation_style)]]],
                   colWidths=[CONTENT], hAlign="LEFT", splitInRow=0)
     panel.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), background),
@@ -1299,52 +1312,90 @@ def status_panel(label, explanation, styles, tone="neutral"):
     return panel
 
 
+def cover_card(title, rows):
+    """Compact, printable identification card; values are always literal."""
+    label = ParagraphStyle("CoverLabel", fontName=BOLD_FONT, fontSize=8,
+                           leading=10, textColor=COLOR_GREY)
+    value = ParagraphStyle("CoverValue", fontName=BODY_FONT, fontSize=9,
+                           leading=11, textColor=COLOR_DARK)
+    heading = ParagraphStyle("CoverCardTitle", fontName=BOLD_FONT, fontSize=10,
+                             leading=13, textColor=COLOR_ACCENT)
+    cells = [[_ReportParagraph(esc(title), heading), ""]]
+    cells.extend([[_ReportParagraph(esc(key), label), _ReportParagraph(esc(val), value)]
+                  for key, val in rows])
+    card = Table(cells, colWidths=[35 * mm, 130 * mm], hAlign="LEFT")
+    card.setStyle(TableStyle([
+        ("SPAN", (0, 0), (1, 0)), ("BACKGROUND", (0, 0), (-1, 0), COLOR_LIGHT),
+        ("BOX", (0, 0), (-1, -1), 0.6, COLOR_BORDER),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.3, COLOR_BORDER),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    return card
+
+
 def build_front_page(story, styles, config, user, project, date_scan, *,
-                     title, report_name="", comment="", result=None):
-    """Shared cover. Keep the verdict above identification and handwritten notes."""
-    missing = "Not available" if _english() else "Non renseigné"
+                     title, report_name="", comment="", result=None, highlights=()):
+    """Shared institutional cover with the entity identity and a prominent verdict."""
+    def tr(fr, en):
+        return en if _english() else fr
+    missing = tr("Non renseigné", "Not available")
     project_display = project if project and project != "(no-project)" else _display("(sans projet)")
+    identity = ParagraphStyle("CoverEntity", fontName=BOLD_FONT, fontSize=19,
+                              leading=23, textColor=COLOR_DARK)
+    secondary = ParagraphStyle("CoverEntityDetail", fontName=BODY_FONT, fontSize=9,
+                               leading=12, textColor=COLOR_GREY)
+    details = [_ReportParagraph(esc(config.get("entity_name") or missing), identity)]
+    for key in ("establishment", "address", "phone", "email"):
+        if config.get(key):
+            details.append(_ReportParagraph(esc(config[key]), secondary))
     cover_logo = _resolve_logo(config)
     if cover_logo is not None:
-        ratio = min(75 * mm / cover_logo.drawWidth, 32 * mm / cover_logo.drawHeight)
+        ratio = min(55 * mm / cover_logo.drawWidth, 32 * mm / cover_logo.drawHeight)
         cover_logo.drawWidth *= ratio
         cover_logo.drawHeight *= ratio
-        cover_logo.hAlign = "CENTER"
-        story.extend([cover_logo, Spacer(1, 3 * mm)])
+        block = Table([[cover_logo, details]], colWidths=[62 * mm, 103 * mm], hAlign="LEFT")
+        block.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                                  ("LINEAFTER", (0, 0), (0, 0), 1, COLOR_ACCENT),
+                                  ("LEFTPADDING", (1, 0), (1, 0), 12)]))
+        story.append(block)
     else:
-        story.append(Spacer(1, 7 * mm))
-    story.append(Paragraph(title, styles["ReportTitle"]))
+        story.extend(details)
+    story.append(Spacer(1, 4 * mm))
+    title_style = ParagraphStyle("CoverTitle", parent=styles["ReportTitle"],
+                                 fontSize=22, leading=26, spaceAfter=2)
+    title_items = [_ReportParagraph(esc(title), title_style)]
     if report_name:
-        story.append(_ReportParagraph(esc(report_name), styles["ReportSubtitle"]))
-    else:
-        story.append(Spacer(1, 7 * mm))
+        title_items.append(_ReportParagraph(esc(report_name), secondary))
+    title_box = Table([[title_items]], colWidths=[CONTENT], hAlign="LEFT")
+    title_box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), COLOR_LIGHT),
+                                  ("LINEBEFORE", (0, 0), (0, 0), 3, COLOR_ACCENT),
+                                  ("LEFTPADDING", (0, 0), (-1, -1), 12),
+                                  ("TOPPADDING", (0, 0), (-1, -1), 8),
+                                  ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
+    story.extend([title_box, Spacer(1, 3 * mm)])
     if result:
         label, explanation, tone = result
-        story.append(status_panel(label, explanation, styles, tone=tone))
-        story.append(Spacer(1, 4 * mm))
-    entity_rows = [("Entité", esc(config.get("entity_name") or missing))]
-    for key, label in (("establishment", "Établissement"), ("address", "Adresse"),
-                       ("phone", "Téléphone"), ("email", "Email")):
-        if config.get(key):
-            entity_rows.append((label, esc(config[key])))
+        story.extend([status_panel(label, explanation, styles, tone=tone, cover=True),
+                      Spacer(1, 3 * mm)])
     display_date = date_scan or missing
     if isinstance(date_scan, str) and "T" in date_scan:
         try:
-            timestamp = datetime.fromisoformat(date_scan)
+            display_date = datetime.fromisoformat(date_scan).strftime("%d/%m/%Y · %H:%M:%S %z").strip()
         except ValueError:
             pass
-        else:
-            display_date = timestamp.strftime("%d/%m/%Y · %H:%M:%S %z").strip()
-    entity_rows.extend([("Utilisateur", esc(user or missing)),
-                        ("Case" if _english() else "Affaire", esc(project_display)),
-                        ("Date de l'analyse", esc(display_date))])
-    story.append(Paragraph("Identification", styles["SectionTitle"]))
-    story.append(info_table(entity_rows, literal_values=True))
-    story.append(Paragraph("Commentaire", styles["SectionTitle"]))
-    if comment:
-        story.append(_ReportParagraph(esc(comment), styles["Normal"]))
-    note_rows = 4 if cover_logo is not None else 6
-    lines = Table([[""]] * note_rows, colWidths=[CONTENT], rowHeights=[8 * mm] * note_rows, hAlign="LEFT")
+    story.append(cover_card(tr("Informations générales", "General information"), [
+        (tr("Opérateur", "Operator"), user or missing),
+        (tr("Affaire", "Case"), project_display),
+        (tr("Date de l’analyse", "Analysis date"), display_date),
+        *highlights,
+    ]))
+    story.append(Spacer(1, 3 * mm))
+    story.append(cover_card(tr("Commentaire / Observations", "Comment / Observations"),
+                            [(tr("Commentaire", "Comment"), comment)] if comment else []))
+    lines = Table([[""]] * 3, colWidths=[CONTENT], rowHeights=[7 * mm] * 3, hAlign="LEFT")
     lines.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, COLOR_BORDER)]))
     story.extend([lines, PageBreak()])
 
@@ -2990,21 +3041,6 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
         scope += tr(". Le résultat porte sur les contrôles exécutés.",
                     ". The result applies to the checks performed.")
     report_name = re.sub(r"\.pdf$", "", str(summary.get("report_name") or path.name), flags=re.I)
-    build_front_page(story, styles, config, user, project, started,
-                     title=tr("Rapport Vigil consolidé", "Consolidated Vigil report"),
-                     report_name=report_name, result=(verdict_text, scope, tone))
-    toc_position = len(story)
-    story.append(Paragraph(tr("Synthèse exécutive", "Executive summary"), styles["SectionTitle"]))
-    story.append(info_table([
-        (tr("Fichiers recensés", "Files inventoried"), str(summary.get("expected")) if summary.get("expected") is not None else "—"),
-        (tr("Fichiers analysés", "Files scanned"), str(summary.get("scanned")) if summary.get("scanned") is not None else "—"),
-        (tr("Menaces recensées", "Threats recorded"), str(summary.get("threats")) if summary.get("threats") is not None else "—"),
-    ]))
-    story.append(Paragraph(tr("Méthodologie", "Methodology"), styles["SectionTitle"]))
-    story.append(Paragraph(tr("Le rapport distingue le triage USB, l’exécution des moteurs, les détections et la couverture.",
-                               "The report records USB triage, engine execution, detections and coverage separately."),
-                           styles["StatusDesc"]))
-    story.append(Paragraph(tr("Identification du support", "Media identification"), styles["SectionTitle"]))
     support = run / "support.txt"
     import shlex
     rows = []
@@ -3045,6 +3081,33 @@ def build_antivirus_report(path, run, summary, started, user, project, *, sys_co
         missing = tr("Non renseigné", "Not available")
         rows = [(k, str(fallback[k]) + tr(" (descripteur USB unique)", " (unique USB descriptor)")
                  if v == missing and fallback.get(k) else v) for k, v in rows]
+    cover_rows = [(tr("Profil", "Profile"), {"standard": tr("Standard", "Standard"),
+                   "deep": tr("Approfondi", "Deep")}.get(summary.get("profile"), summary.get("profile") or "—"))]
+    for key in (tr("Périphérique", "Device"), labels["MODEL"], labels["SIZE"],
+                tr("Système de fichiers", "Filesystem"), tr("Mode de montage", "Mount mode")):
+        values = list(dict.fromkeys(str(v) for k, v in rows if k == key and v))
+        if values:
+            cover_rows.append((key, values[0] if len(values) == 1 else
+                               tr(f"{len(values)} valeurs — voir identification", f"{len(values)} values — see identification")))
+    cover_rows.append((tr("Moteurs / exécution", "Engines / execution"),
+                       " · ".join(f"{name}: {tr(*EXECUTION_LABELS.get((summary.get(key) or {}).get('execution'), EXECUTION_LABELS['not_run']))}"
+                                  for name, key in (("ClamAV", "clamav"), ("YARA", "yara")))))
+    build_front_page(story, styles, config, user, project, started,
+                     title=tr("Rapport Vigil consolidé", "Consolidated Vigil report"),
+                     report_name=report_name, result=(verdict_text, scope, tone),
+                     highlights=cover_rows, comment=summary.get("comment", ""))
+    toc_position = len(story)
+    story.append(Paragraph(tr("Synthèse exécutive", "Executive summary"), styles["SectionTitle"]))
+    story.append(info_table([
+        (tr("Fichiers recensés", "Files inventoried"), str(summary.get("expected")) if summary.get("expected") is not None else "—"),
+        (tr("Fichiers analysés", "Files scanned"), str(summary.get("scanned")) if summary.get("scanned") is not None else "—"),
+        (tr("Menaces recensées", "Threats recorded"), str(summary.get("threats")) if summary.get("threats") is not None else "—"),
+    ]))
+    story.append(Paragraph(tr("Méthodologie", "Methodology"), styles["SectionTitle"]))
+    story.append(Paragraph(tr("Le rapport distingue le triage USB, l’exécution des moteurs, les détections et la couverture.",
+                               "The report records USB triage, engine execution, detections and coverage separately."),
+                           styles["StatusDesc"]))
+    story.append(Paragraph(tr("Identification du support", "Media identification"), styles["SectionTitle"]))
     if rows:
         story.append(av_detail_table([tr("Information", "Information"), tr("Valeur", "Value")], rows, [52, 113], styles))
     if not support.exists() or not support.stat().st_size:

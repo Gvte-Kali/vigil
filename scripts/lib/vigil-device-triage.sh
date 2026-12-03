@@ -315,6 +315,7 @@ display_usb_devices() {
     for _disk_key in ${_DISK_SEQ[@]+"${_DISK_SEQ[@]}"}; do
         _dsize=${PARENT_SIZE["$_disk_key"]:-?}
         _dmodel=${PARENT_MODEL["$_disk_key"]:-?}
+        vigil_menu_row 39 '' ''
         vigil_menu_emphasis "$(vigil_text Disque Disk) · /dev/$_disk_key"
         vigil_menu_field "$(vigil_text 'Capacité / modèle' 'Capacity / model')" "$_dsize · $_dmodel"
         for i in "${!USB_DEVICES[@]}"; do
@@ -323,10 +324,10 @@ display_usb_devices() {
             [ "$_key" != "$_disk_key" ] && continue
             mode=${DEVICE_ACCESS[$DEVICE_NAME]:-?}
             if [ "$KIND" = "whole" ]; then
-                vigil_menu_item "$((i+1))" "$(vigil_text "Monter tout le disque" "Mount entire disk") /dev/$DEVICE_NAME"
+                vigil_device_choice "$((i+1))" "$(vigil_text "Monter tout le disque" "Mount entire disk") /dev/$DEVICE_NAME"
                 vigil_menu_field "$(vigil_text Partitions Partitions)" "$FSTYPE"
             else
-                vigil_menu_item "$((i+1))" "/dev/$DEVICE_NAME"
+                vigil_device_choice "$((i+1))" "/dev/$DEVICE_NAME"
                 vigil_menu_field "$(vigil_text 'Taille / FS' 'Size / FS')" "$DEVICE_SIZE · ${FSTYPE:-?}"
                 [ -z "$LABEL" ] || vigil_menu_emphasis "$(vigil_text Volume Volume) · $LABEL"
                 [ -z "$PARTTYPE" ] || vigil_menu_field "$(vigil_text Type Type)" "$PARTTYPE"

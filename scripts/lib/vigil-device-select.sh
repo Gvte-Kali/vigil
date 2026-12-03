@@ -17,7 +17,7 @@ if [ "$1" = --mounted ]; then
         index=0
         for target in "$@"; do
             index=$((index + 1))
-            vigil_menu_item "$index" "$target"
+            vigil_device_choice "$index" "$target"
         done
         vigil_menu_end
         select_usb_device "$(vigil_text "à démonter" "to unmount")" && break
