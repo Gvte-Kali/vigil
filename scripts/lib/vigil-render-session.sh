@@ -18,10 +18,12 @@ vigil_render_dimensions() {
     stty size <&"$VIGIL_RENDER_FD" 2>/dev/null
 }
 vigil_render_release() {
+    vigil_render_service_boundary release
     VIGIL_RENDER_LINES=0
 }
 vigil_render_erase() {
     local dimensions
+    vigil_render_service_boundary erase
     if vigil_render_open && [ "${VIGIL_RENDER_LINES:-0}" -gt 0 ]; then
         dimensions=$(vigil_render_dimensions) || dimensions=''
         if [ "$dimensions" = "${VIGIL_RENDER_SIZE:-}" ]; then
@@ -46,4 +48,69 @@ vigil_render_prompt_consumed() {
     if [ "${VIGIL_RENDER_LINES:-0}" -gt 0 ]; then
         VIGIL_RENDER_LINES=$((VIGIL_RENDER_LINES + 1))
     fi
+}
+
+# Persistent renderer for uninterrupted activities. The shell still owns input.
+vigil_render_service_start() {
+    local root python ready
+    [ "${VIGIL_RENDER_SERVICE_DISABLED:-0}" != 1 ] || return 1
+    vigil_render_open || return 1
+    if [ -n "${VIGIL_RENDER_SERVICE_PID:-}" ] && kill -0 "$VIGIL_RENDER_SERVICE_PID" 2>/dev/null; then
+        return 0
+    fi
+    command -v jq >/dev/null 2>&1 || return 1
+    root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+    python="$root/.venv/bin/python"
+    [ -x "$python" ] || python=python3
+    # The coprocess owns no input terminal. Its stdout is only the acknowledgement pipe.
+    coproc VIGIL_RENDER_CHILD { exec "$python" "$root/vigil/render_session.py" --terminal-fd "$VIGIL_RENDER_FD"; }
+    VIGIL_RENDER_SERVICE_PID=$VIGIL_RENDER_CHILD_PID
+    exec {VIGIL_RENDER_WRITE}>&"${VIGIL_RENDER_CHILD[1]}" {VIGIL_RENDER_READ}<&"${VIGIL_RENDER_CHILD[0]}"
+    # Close the original pipe copies; otherwise EOF cannot terminate the child.
+    local original_write=${VIGIL_RENDER_CHILD[1]} original_read=${VIGIL_RENDER_CHILD[0]}
+    exec {original_write}>&- {original_read}<&-
+    if ! IFS= read -r -t 5 ready <&"$VIGIL_RENDER_READ" || [ "$ready" != READY ]; then
+        vigil_render_service_close
+        VIGIL_RENDER_SERVICE_DISABLED=1
+        return 1
+    fi
+}
+vigil_render_service_send() {
+    local event=$1 answer
+    [ -n "${VIGIL_RENDER_SERVICE_PID:-}" ] || return 1
+    # A failed renderer must not kill the device operation via SIGPIPE.
+    if ! (trap '' PIPE; printf '%s\n' "$event" >&"$VIGIL_RENDER_WRITE") 2>/dev/null ||
+       ! IFS= read -r -t 5 answer <&"$VIGIL_RENDER_READ" || [ "$answer" != OK ]; then
+        vigil_render_service_close
+        VIGIL_RENDER_SERVICE_DISABLED=1
+        return 1
+    fi
+}
+vigil_render_service_close() {
+    if [ -n "${VIGIL_RENDER_WRITE:-}" ]; then exec {VIGIL_RENDER_WRITE}>&-; fi
+    if [ -n "${VIGIL_RENDER_READ:-}" ]; then exec {VIGIL_RENDER_READ}<&-; fi
+    if [ -n "${VIGIL_RENDER_SERVICE_PID:-}" ]; then
+        # The child normally exits on EOF. Kill on transport failure or leaked pipe.
+        kill "$VIGIL_RENDER_SERVICE_PID" 2>/dev/null || true
+        wait "$VIGIL_RENDER_SERVICE_PID" 2>/dev/null || true
+    fi
+    unset VIGIL_RENDER_SERVICE_PID VIGIL_RENDER_WRITE VIGIL_RENDER_READ
+    VIGIL_RENDER_SERVICE_ACTIVE=0
+}
+vigil_render_service_boundary() {
+    local kind=$1
+    if [ "${VIGIL_RENDER_SERVICE_ACTIVE:-0}" = 1 ]; then
+        vigil_render_service_send "{\"version\":1,\"type\":\"$kind\"}" || true
+        VIGIL_RENDER_SERVICE_ACTIVE=0
+    fi
+}
+vigil_render_service_triage() {
+    local step=$1 title=$2 body=$3 event
+    vigil_render_service_start || return 1
+    event=$(printf '%s' "$body" | jq -Rs --arg step "$step" --arg title "$title" --arg language "${VIGIL_LANG:-fr}"         '{version:1,type:"triage",step:$step,title:$title,language:$language,lines:split("\n")}') || return 1
+    if [ "${VIGIL_RENDER_SERVICE_ACTIVE:-0}" != 1 ]; then
+        vigil_render_erase
+    fi
+    vigil_render_service_send "$event" || return 1
+    VIGIL_RENDER_SERVICE_ACTIVE=1
 }

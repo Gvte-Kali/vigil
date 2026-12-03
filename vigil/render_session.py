@@ -70,7 +70,7 @@ def event_frame(event):
     raise ValueError("unknown event type")
 
 
-def serve(source, console, *, live_factory=Live):
+def serve(source, console, *, live_factory=Live, acknowledge=None):
     """One Live instance for a sequence; explicit release before input/notices.
 
     EOF preserves the last frame. A release commits the current frame to the
@@ -84,11 +84,15 @@ def serve(source, console, *, live_factory=Live):
                 if len(line) > MAX_EVENT:
                     raise ValueError("event too large")
                 event = json.loads(line)
-                if isinstance(event, dict) and event.get("version") == 1 and event.get("type") == "release":
+                if isinstance(event, dict) and event.get("version") == 1 and event.get("type") in {"release", "erase"}:
                     if live is not None:
+                        if event["type"] == "erase":
+                            live.transient = True
                         live.stop()
                         live = None
                     current = None
+                    if acknowledge is not None:
+                        acknowledge("OK")
                     continue
                 frame = event_frame(event)
             except (ValueError, KeyError, TypeError) as error:
@@ -97,6 +101,8 @@ def serve(source, console, *, live_factory=Live):
                     live.stop()
                     live = None
                 console.print(Text("Vigil renderer: " + safe(error), style="yellow"))
+                if acknowledge is not None:
+                    acknowledge("ERROR")
                 continue
             current = frame
             if live is None:
@@ -106,16 +112,26 @@ def serve(source, console, *, live_factory=Live):
                 live.start(refresh=True)
             else:
                 live.update(current, refresh=True)
+            if acknowledge is not None:
+                acknowledge("OK")
     finally:
         if live is not None:
             live.stop()
 
 
 def main():
-    console = Console(file=sys.stdout, force_terminal=sys.stdout.isatty(),
-                      color_system=None if "NO_COLOR" in os.environ else "auto",
-                      markup=False, highlight=False)
-    serve(sys.stdin, console)
+    if len(sys.argv) == 3 and sys.argv[1] == "--terminal-fd":
+        with os.fdopen(int(sys.argv[2]), "w", encoding="utf-8", closefd=False) as terminal:
+            console = Console(file=terminal, force_terminal=True,
+                              color_system=None if "NO_COLOR" in os.environ else "auto",
+                              markup=False, highlight=False)
+            print("READY", flush=True)
+            serve(sys.stdin, console, acknowledge=lambda status: print(status, flush=True))
+    else:
+        console = Console(file=sys.stdout, force_terminal=sys.stdout.isatty(),
+                          color_system=None if "NO_COLOR" in os.environ else "auto",
+                          markup=False, highlight=False)
+        serve(sys.stdin, console)
 
 
 if __name__ == "__main__":

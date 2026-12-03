@@ -99,7 +99,7 @@ class USBTriageSelectionTest(unittest.TestCase):
             self.skipTest("rich unavailable")
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 100, 0, 0))
-        script = 'source "${1%/*}/vigil-terminal.sh"; source "$1"; vigil_triage_render 3/7 Detection vigil_triage_wait_panel 0 10; vigil_triage_render 3/7 Detection vigil_triage_wait_panel 1 10'
+        script = 'source "${1%/*}/vigil-terminal.sh"; source "$1"; vigil_triage_render 3/7 Detection vigil_triage_wait_panel 0 10; vigil_triage_render 3/7 Detection vigil_triage_wait_panel 1 10; vigil_triage_release; vigil_render_service_close'
         with subprocess.Popen(["bash", "-c", script, "_", str(LIBRARY)], stdin=slave, stdout=slave, stderr=slave,
                               env={**os.environ, "TERM": "xterm", "VIGIL_EMBEDDED_TERMINAL": "0", "VIGIL_SCAN_VERBOSE": "0"}) as child:
             os.close(slave)
@@ -144,6 +144,7 @@ class USBTriageSelectionTest(unittest.TestCase):
             shopt -s lastpipe; set +m
             printf 'one\ntwo\n' | vigil_triage_mount_stream "$2"
             vigil_triage_render 7/7 Result mount_stage_panel
+            vigil_triage_release; vigil_render_service_close
         '''
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "mount.log"
@@ -170,4 +171,4 @@ class USBTriageSelectionTest(unittest.TestCase):
         output = b"".join(chunks).decode()
         self.assertNotIn("┌", output)
         self.assertIn("╮", output)
-        self.assertGreaterEqual(output.count("\x1b[J"), 3)
+        self.assertGreaterEqual(len(__import__("re").findall(r"\x1b\[\d+A", output)), 2)

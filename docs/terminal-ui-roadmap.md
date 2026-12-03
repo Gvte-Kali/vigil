@@ -11,7 +11,8 @@ Device policy, custody logs, exit codes and raw output remain independent of pre
 - [x] Shared frame composition for Python activity dashboards and USB triage.
 - [x] Shared shell terminal ownership across pipelines; triage uses the common session.
 - [x] Persistent Rich Live service and versioned JSON event schema (standalone service).
-- [ ] Connect shell/Python producers to the persistent service; manage prompt handoff and fallback.
+- [x] Connect uninterrupted triage detection and mount stages to persistent service with synchronous acknowledgements.
+- [ ] Extend persistent service across operator prompts, remaining modules and full workflows.
 - [ ] Migrate investigation and storage mount/unmount and all selectors.
 - [ ] Migrate ClamAV, enrichment, signature maintenance and offline import.
 - [ ] Migrate acquisition, clone, SHA-256 and census/MIME.

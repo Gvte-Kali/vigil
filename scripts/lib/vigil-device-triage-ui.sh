@@ -16,7 +16,7 @@ vigil_triage_header() {
 vigil_triage_render() {
     local step=$1 title=$2
     shift 2
-    local frame dimensions rows cols
+    local frame dimensions rows cols body
     if ! vigil_triage_live; then
         vigil_triage_header "$step" "$title"
         "$@" | sed '/^\x1eVIGIL_TRIAGE_/d'
@@ -36,6 +36,15 @@ vigil_triage_render() {
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
     python="$root/.venv/bin/python"
     [ -x "$python" ] || python=python3
+    # Use one persistent Live during uninterrupted activities; preserve normal
+    # echoed prompts at interactive stages and release before external notices.
+    case "$step" in
+        3/7|6/7|7/7)
+            body=$(export _VIGIL_RENDER_COLOR=1 COLUMNS="$cols"; "$@")
+            if vigil_render_service_triage "$step" "$title" "$body"; then return 0; fi
+            ;;
+        *) vigil_render_service_boundary erase ;;
+    esac
     # Render one Rich panel with the same component as the antivirus dashboard.
     # The shell still owns input, device policy and all security decisions.
     frame=$(export _VIGIL_RENDER_COLOR=1 COLUMNS="$cols"

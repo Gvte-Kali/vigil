@@ -218,7 +218,7 @@ done < <(find /investigation -mindepth 1 -depth -type d -print0 2>/dev/null)
 echo -e "${GREEN}✅ $(vigil_text "Nettoyage initial terminé." "Initial cleanup complete.")${NC}"
 # --- Triage USB commun ---
 TRIAGE_DIR=$(mktemp -d -t "vigil_triage_XXXXXXXX") || exit 1
-trap 'rm -rf -- "$TRIAGE_DIR"' EXIT
+trap 'vigil_render_service_boundary release; vigil_render_service_close; rm -rf -- "$TRIAGE_DIR"' EXIT
 
 finish_mount_triage() {
     local new_count=$TRIAGE_NEW_COUNT blocked=$TRIAGE_BLOCKED unblockable=$TRIAGE_UNBLOCKABLE
