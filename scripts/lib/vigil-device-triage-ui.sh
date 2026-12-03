@@ -8,6 +8,16 @@ vigil_triage_live() {
 vigil_triage_release() {
     TRIAGE_UI_LINES=0
 }
+vigil_triage_erase() {
+    local dimensions
+    if vigil_triage_live && [ "${TRIAGE_UI_LINES:-0}" -gt 0 ]; then
+        dimensions=$(stty size <&0 2>/dev/null) || dimensions=''
+        if [ "$dimensions" = "${TRIAGE_UI_SIZE:-}" ]; then
+            printf '\033[%dA\r\033[J' "$TRIAGE_UI_LINES"
+        fi
+    fi
+    vigil_triage_release
+}
 vigil_triage_header() {
     local step=$1 title=$2
     vigil_menu_heading "VIGIL · $(vigil_text 'TRIAGE USB' 'USB TRIAGE') · $step"
@@ -26,7 +36,8 @@ vigil_triage_render() {
         "$@"
         return
     fi
-    dimensions=$(stty size <&1 2>/dev/null) || dimensions=''
+    # stdout inside command substitution is a pipe, not the terminal.
+    dimensions=$(stty size <&0 2>/dev/null) || dimensions=''
     read -r rows cols <<< "$dimensions"
     if [[ ! "$rows" =~ ^[0-9]+$ || ! "$cols" =~ ^[0-9]+$ ]] ||
        (( rows < 18 || cols < 32 )); then
@@ -35,11 +46,21 @@ vigil_triage_render() {
         "$@"
         return
     fi
+    local root python
+    root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+    python="$root/.venv/bin/python"
+    [ -x "$python" ] || python=python3
+    # Render one Rich panel with the same component as the antivirus dashboard.
+    # The shell still owns input, device policy and all security decisions.
     frame=$(export _VIGIL_RENDER_COLOR=1 COLUMNS="$cols"
+        "$@" | "$python" "$root/vigil/triage_view.py" "$step" "$title" "$cols") || {
+        vigil_triage_release
         vigil_triage_header "$step" "$title"
-        "$@")
+        "$@"
+        return
+    }
     lines=$(printf '%s\n' "$frame" | wc -l)
-    if (( lines + 3 >= rows )) || [ "${TRIAGE_UI_SIZE:-}" != "$dimensions" ]; then
+    if [ "${TRIAGE_UI_SIZE:-}" != "$dimensions" ]; then
         previous=0
     fi
     if (( previous > 0 && previous < rows )); then

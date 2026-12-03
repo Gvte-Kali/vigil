@@ -133,7 +133,8 @@ run_usb_triage() {
         elif vigil_triage_live; then
             vigil_triage_render 3/7 "$(vigil_text 'Détection USB' 'USB detection')" vigil_triage_wait_panel "$_elapsed" "$_total"
         else
-            printf "\r  [%-10s] %d s" "$_fill" "$_elapsed"
+            # Redirected output gets only a final result, not eleven frames.
+            :
         fi
         # Purge du tampon clavier (Entrées anticipées)
         if [ -t 0 ]; then
@@ -159,7 +160,8 @@ run_usb_triage() {
     new_count=${new_count:-0}
     vigil_triage_render 4/7 "$(vigil_text 'Contrôles de sécurité' 'Security checks')" vigil_triage_security_panel "$after_count" "$new_count"
     # Subsequent HID/denylist warnings are permanent, never overwritten.
-    vigil_triage_release
+    # Remove the transient waiting frame before emitting any security events.
+    vigil_triage_erase
     HID_NEW_COUNT=$new_count
     HID_ALERT_COUNT=0
     HID_PROTECTED_COUNT=0

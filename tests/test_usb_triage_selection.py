@@ -86,3 +86,39 @@ class USBTriageSelectionTest(unittest.TestCase):
         self.assertIn("[1/5] Triage", result)
         self.assertIn("4 / 10 s", result)
         self.assertNotIn(chr(27), result)
+
+    def test_live_frames_use_terminal_input_size(self):
+        import os
+        import pty
+        import fcntl
+        import termios
+        import struct
+        import errno
+        import importlib.util
+        if importlib.util.find_spec("rich") is None:
+            self.skipTest("rich unavailable")
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 100, 0, 0))
+        script = 'source "${1%/*}/vigil-terminal.sh"; source "$1"; vigil_triage_render 3/7 Detection vigil_triage_wait_panel 0 10; vigil_triage_render 3/7 Detection vigil_triage_wait_panel 1 10'
+        with subprocess.Popen(["bash", "-c", script, "_", str(LIBRARY)], stdin=slave, stdout=slave, stderr=slave,
+                              env={**os.environ, "TERM": "xterm", "VIGIL_EMBEDDED_TERMINAL": "0", "VIGIL_SCAN_VERBOSE": "0"}) as child:
+            os.close(slave)
+            chunks = []
+            try:
+                while True:
+                    try:
+                        chunk = os.read(master, 8192)
+                    except OSError as exc:
+                        if exc.errno != errno.EIO:
+                            raise
+                        break
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                self.assertEqual(child.wait(timeout=10), 0)
+            finally:
+                os.close(master)
+        output = b"".join(chunks).decode()
+        self.assertRegex(output, r"\x1b\[\d+A")
+        self.assertIn("╮", output)
+        self.assertIn("╯", output)

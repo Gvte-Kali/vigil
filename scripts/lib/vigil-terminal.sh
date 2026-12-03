@@ -147,7 +147,7 @@ vigil_maintenance_exit() {
 vigil_menu_width() {
     local columns=${COLUMNS:-} dimensions
     if [[ ! "$columns" =~ ^[0-9]{2,4}$ ]] && [ -t 1 ]; then
-        dimensions=$(stty size <&1 2>/dev/null) || dimensions=
+        dimensions=$(stty size < /dev/tty 2>/dev/null) || dimensions=
         columns=${dimensions##* }
     fi
     [[ "$columns" =~ ^[1-9][0-9]{1,3}$ ]] || columns=72
