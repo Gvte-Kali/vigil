@@ -19,9 +19,14 @@ ici. Les informations de l'entité sont lues depuis la configuration statique.
 """
 
 import argparse
+from functools import wraps
+from inspect import signature
+from threading import RLock
 import json
 import os
 import re
+import tempfile
+from itertools import count
 from pathlib import Path
 from datetime import datetime
 
@@ -46,6 +51,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vigil.av_correlation import clamav_detection, correlated_files, engine_name, recorded_indicators
 from vigil.progress import safe
+from vigil.entity import FIELDS, data_directory
+from vigil.report_settings import effective_language, read_system_config, report_language_scope
 
 from reportlab.pdfbase.ttfonts import TTFont
 
@@ -83,6 +90,7 @@ class NumberedCanvas(_canvas.Canvas):
     le pied de page 'Page X / Y' sur chaque page."""
 
     def __init__(self, *args, **kwargs):
+        kwargs["lang"] = effective_language()
         super().__init__(*args, **kwargs)
         self._saved_page_states = []
 
@@ -321,6 +329,22 @@ REPORT_META = {
 
 # Translations apply to report presentation, never to collected evidence or raw logs.
 _EN_LABELS = {
+    'Signature détectée / qualification': 'Detected signature / classification',
+    'Chaque fichier ciblé est analysé par contenu : entropie (données chiffrées ou compressées qui se déguisent), signatures forensiques locales (identification du vrai format indépendamment du nom) et binwalk ciblé (contenu embarqué ou concaténé après la fin officielle du fichier).': 'Each targeted file is analyzed by content: entropy (disguised encrypted or compressed data), local forensic signatures (actual format regardless of name), and targeted binwalk checks (embedded or appended content).',
+    "Journal chronologique des actions de la chasse (montage, analyses, démontage). Chaque action est horodatée et associée à l'opérateur.": 'Chronological record of the threat hunt (mounting, analyses, unmounting). Each action is timestamped and associated with its operator.',
+    "La procédure oppose deux instantanés de l'état USB du poste d'analyse : un premier scan effectué périphériques débranchés (baseline), puis un second scan effectué après le branchement des périphériques à analyser. Tout périphérique apparu entre les deux est examiné au niveau de ses descripteurs USB. Une interface de classe HID (bInterfaceClass = 03) de sous-classe clavier (bInterfaceSubClass = 01) sur un périphérique censé être un stockage est l'indicateur d'un périphérique de type Rubber Ducky : ses frappes sont bloquées (déliaison du driver usbhid) et il n'est pas proposé au montage.": "The procedure compares two snapshots of the workstation's USB state: one before connecting the devices (baseline) and another after connection. Newly detected devices are inspected at the USB descriptor level. A keyboard HID interface (class 03, subclass 01) on a device expected to provide storage indicates a potential Rubber Ducky. Its keystrokes are blocked by unbinding the usbhid driver, and the device is excluded from mounting.",
+    'Chemin de partition, signature SHA-256, taille, date de modification et type MIME de chaque fichier analysé.': 'Partition path, SHA-256 digest, size, modification date and MIME type of each analyzed file.',
+    'Chemin de partition, signature SHA-256, taille, date de modification et extension de chaque fichier analysé.': 'Partition path, SHA-256 digest, size, modification date and extension of each analyzed file.',
+    'Chemin de partition, signature SHA-256, taille, date de modification et type MIME de chaque fichier confirmé comme verrouillé (protégé par mot de passe ou chiffré).': 'Partition path, SHA-256 digest, size, modification date and MIME type of each file confirmed to be locked (password-protected or encrypted).',
+    "Fichiers dont l'extension ment sur le contenu ou présentant des données à forte entropie. Priorité d'analyse pour l'opérateur.": 'Files with misleading extensions or high-entropy content. Prioritize these files for review.',
+    "Aucune base externe trouvée dans /stockage : checksafe ne filtre rien. C'est le comportement attendu et documenté dans le rapport.": 'No external database was found in /stockage. The checksafe filter excluded no files.',
+    "L'inventaire détaillé de chaque fichier (chemin relatif, hash SHA-256, taille, dates mtime/atime/ctime/btime, type MIME, extension, mode/uid/gid, marquage des doublons et filtrage checksafe) est stocké dans la base SQLite et l'export TSV du dossier du projet, livrables forensiques signés ci-dessus.": 'The signed SQLite database and TSV export in the case folder contain the detailed inventory: relative paths, SHA-256 digests, sizes, mtime/atime/ctime/btime dates, MIME types, extensions, mode/UID/GID, duplicate markers and checksafe filtering.',
+    "Aucun projet actif : la base SQLite et l'export TSV n'ont pas été écrits. L'inventaire détaillé de chaque fichier (chemin, hash SHA-256, taille, dates, type MIME, marquage des doublons) n'est donc pas disponible ; relancez le recensement avec un projet actif pour générer la base SQLite.": 'No active case. The SQLite database and TSV export were not written, so a detailed file inventory (paths, SHA-256 digests, sizes, dates and MIME types) is unavailable. Run the census with an active case to generate the SQLite database.',
+    "Chaque fichier dupliqué est conservé dans l'inventaire. Le détail des groupes et de leurs emplacements figure dans la base SQLite et l'export TSV du dossier du projet.": 'Every duplicate is retained in the inventory. The SQLite database and TSV export in the case folder list the duplicate groups and their locations.',
+    'Descripteurs USB de chaque périphérique détecté entre la baseline et le scan post-branchement. La colonne « Interface clavier » indique si le périphérique expose une interface HID de sous-classe clavier.': 'USB descriptors for each device detected between baseline and the post-connection scan. The Keyboard interface column indicates whether the device exposes a keyboard HID interface.',
+    'Alertes ClamAV enregistrées': 'Recorded ClamAV alerts',
+    "Aucune extension trompeuse détectée : pour chaque fichier dont l'extension est connue, le format réel du contenu correspond à l'extension annoncée.": 'No misleading extensions were found. Each recognized extension matched the actual file format.',
+    'COUVERTURE INCOMPLÈTE — archives chiffrées': 'INCOMPLETE COVERAGE — encrypted archives',
     "Entité": "Organization",
     "Établissement": "Establishment",
     "Adresse": "Address",
@@ -616,7 +640,7 @@ _RAW_EVIDENCE_STYLES = {"FilePath", "FileHash", "FileVal", "ThreatPath", "Threat
 
 
 def _english():
-    return os.environ.get("VIGIL_LANG", "fr").lower() == "en"
+    return effective_language() == "en"
 
 
 def _display(text):
@@ -627,6 +651,8 @@ def _display(text):
     dynamic = (
         (r"^Cette analyse n'a pas pu être exécutée correctement \(statut : (.*?)\)\. Les résultats ne sont pas disponibles\.$",
          r"This analysis could not be completed (status: \1). Results are unavailable."),
+        (r"^Impossible de charger les résultats : (.*)$", r"Could not load results: \1"),
+        (r"^Type d'analyse inconnu : (.*)$", r"Unknown analysis type: \1"),
         (r"^Généré le (.*?) à (.*)$", r"Generated on \1 at \2"),
         (r"^Généré le (.*)$", r"Generated on \1"),
         (r"^([0-9]+) analyse\(s\) effectuée\(s\) sur le périphérique :$",
@@ -685,29 +711,33 @@ def _report_meta(kind):
 
 def load_system_config(data_dir=None):
     """Charge la configuration statique depuis data_dir/config/system.json."""
-    base_dir = os.environ.get("VIGIL_BASE", "/opt/vigil")
-    data_d = data_dir or os.environ.get("VIGIL_DATA_DIR",
-                                          os.path.join(base_dir, "data"))
-    config_file = os.path.join(data_d, "config", "system.json")
-    config = {
-        "entity_name": "", "establishment": "", "address": "",
-        "phone": "", "email": "", "logo": "", "logo_path": None,
-    }
-    if os.path.isfile(config_file):
-        try:
-            with open(config_file, "r", encoding="utf-8") as fh:
-                raw = json.load(fh)
-            for key in ("entity_name", "establishment", "address",
-                        "phone", "email", "logo"):
-                if key in raw:
-                    config[key] = raw[key] or ""
-        except (OSError, ValueError):
-            pass
-    if config["logo"]:
-        logo_abs = os.path.join(data_d, config["logo"])
-        if os.path.isfile(logo_abs):
-            config["logo_path"] = logo_abs
+    data = Path(data_dir) if data_dir else data_directory()
+    raw = read_system_config(data)
+    config = {key: raw.get(key) or "" for key in (*FIELDS, "logo")}
+    config["report_language"] = raw.get("report_language")
+    logo = data / config["logo"] if config["logo"] else None
+    config["logo_path"] = str(logo) if logo and logo.is_file() else None
     return config
+
+
+# ReportLab shares registered fonts across documents; serialize its rendering.
+_render_lock = RLock()
+
+
+def localized_report(builder):
+    parameters = signature(builder)
+
+    @wraps(builder)
+    def render(*args, **kwargs):
+        call = parameters.bind(*args, **kwargs)
+        config = call.arguments.get("sys_config")
+        if config is None:
+            config = load_system_config()
+        call.arguments["sys_config"] = config
+        with report_language_scope(config, explicit=call.arguments.get("report_language")), _render_lock:
+            return builder(*call.args, **call.kwargs)
+
+    return render
 
 
 # --------------------------------------------------------------------------- #
@@ -1355,7 +1385,7 @@ def build_signature_page(story, styles, user, report_title=""):
     )
     sig_table = Table([
         [Paragraph("Nom :", sig_label_style),
-         Paragraph(esc(user or "(non renseigné)"), sig_name_style)],
+         _ReportParagraph(esc(user or _display("(non renseigné)")), sig_name_style)],
         [Paragraph("Date :", sig_label_style),
          Paragraph(datetime.now().strftime("%d/%m/%Y"), sig_date_style)],
     ], colWidths=[35 * mm, 135 * mm])
@@ -2536,8 +2566,31 @@ def insert_report_toc(story, styles, position):
         Spacer(1, 12), toc, PageBreak()]
 
 
+def publish_pdf(doc, story, header_footer, target):
+    """Render privately, then publish under the first available report name."""
+    target = Path(target)
+    with tempfile.TemporaryDirectory(prefix=".vigil-pdf-", dir=target.parent) as stage:
+        staged = Path(stage) / "report.pdf"
+        doc.filename = str(staged)
+        doc.multiBuild(story, onFirstPage=header_footer, onLaterPages=header_footer,
+                       canvasmaker=NumberedCanvas)
+        for index in count(1):
+            candidate = target if index == 1 else target.with_name(f"{target.stem}_{index}.pdf")
+            try:
+                candidate.open("xb").close()
+            except FileExistsError:
+                continue
+            try:
+                os.replace(staged, candidate)
+            except OSError:
+                candidate.unlink(missing_ok=True)
+                raise
+            return str(candidate)
+
+
+@localized_report
 def build_multi_report(sections, user, project, out_dir, sys_config=None,
-                       comment="", fname_prefix=""):
+                       comment="", fname_prefix="", *, report_language=None):
     """Assemble un rapport consolidé multi-analyses en un seul PDF.
 
     ``sections`` est une liste de tuples ``(kind, source_path, status)`` :
@@ -2548,8 +2601,6 @@ def build_multi_report(sections, user, project, out_dir, sys_config=None,
     Structure : page d'accueil commune → sommaire → une section par analyse
     → page de signature.
     """
-    if sys_config is None:
-        sys_config = load_system_config()
 
     styles = build_styles()
     story = []
@@ -2665,20 +2716,16 @@ def build_multi_report(sections, user, project, out_dir, sys_config=None,
         subject=meta["doc_subject"],
     )
     header_footer = make_header_footer(sys_config, meta["header"])
-    doc.multiBuild(story, onFirstPage=header_footer,
-                   onLaterPages=header_footer,
-                   canvasmaker=NumberedCanvas)
-    return out_path
+    return publish_pdf(doc, story, header_footer, out_path)
 
 
+@localized_report
 def build_report(kind, source_path, user, project, out_dir,
-                 sys_config=None, action="", options="", comment="", report_name=""):
+                 sys_config=None, action="", options="", comment="", report_name="", *, report_language=None):
     """Assemble le rapport PDF : page d'accueil commune + section résultats."""
     if kind not in REPORT_META:
         raise ValueError(f"Type de rapport inconnu : {kind}")
     meta = _report_meta(kind)
-    if sys_config is None:
-        sys_config = load_system_config()
 
     styles = build_styles()
     story = []
@@ -2734,7 +2781,7 @@ def build_report(kind, source_path, user, project, out_dir,
                         signature = json.loads(line.removeprefix(prefix))
             except (OSError, ValueError):
                 pass
-            en = os.environ.get("VIGIL_LANG") == "en"
+            en = _english()
             append_signature_status(story, styles, signature, lambda fr, en_text: en_text if en else fr)
         _section_clamav(story, styles, logs, action, options)
 
@@ -2763,9 +2810,7 @@ def build_report(kind, source_path, user, project, out_dir,
         subject=meta["doc_subject"],
     )
     header_footer = make_header_footer(sys_config, meta["header"])
-    doc.multiBuild(story, onFirstPage=header_footer, onLaterPages=header_footer,
-              canvasmaker=NumberedCanvas)
-    return out_path
+    return publish_pdf(doc, story, header_footer, out_path)
 
 
 def append_signature_status(story, styles, database, tr):
@@ -2915,14 +2960,15 @@ def append_file_findings(story, styles, summary, parsed_logs, tr):
                                styles["StatusDesc"]))
 
 
-def build_antivirus_report(path, run, summary, started, user, project, *, sys_config=None):
+@localized_report
+def build_antivirus_report(path, run, summary, started, user, project, *, sys_config=None, report_language=None):
     """Reuse the Vigil cover, USB and ClamAV sections for a single workflow PDF."""
     english = _english()
 
     def tr(fr, en):
         return en if english else fr
 
-    config = sys_config if sys_config is not None else load_system_config(os.environ.get("VIGIL_DATA_DIR"))
+    config = sys_config
     meta = _report_meta("clamav")
     styles = build_styles()
     styles["SectionTitle"].keepWithNext = 1
@@ -3275,6 +3321,7 @@ def main():
                          "rapport_multi (ex. rapport_menaces)")
     ap.add_argument("--config-dir", default="",
                     help="Répertoire de données Vigil (contient config/system.json)")
+    ap.add_argument("--report-language", choices=("fr", "en"), help="Override the report language")
     args = ap.parse_args()
     sys_config = load_system_config(args.config_dir)
 
@@ -3301,7 +3348,7 @@ def main():
         out = build_multi_report(sections, args.user, args.project,
                                 args.dir, sys_config=sys_config,
                                 comment=args.comment,
-                                fname_prefix=args.fname_prefix)
+                                fname_prefix=args.fname_prefix, report_language=args.report_language)
         print(out)
         return
 
@@ -3316,7 +3363,8 @@ def main():
 
     out = build_report(args.kind, source_path, args.user, args.project,
                        args.dir, sys_config=sys_config, action=args.action,
-                       options=args.options, comment=args.comment, report_name=args.fname_prefix)
+                       options=args.options, comment=args.comment, report_name=args.fname_prefix,
+                       report_language=args.report_language)
     print(out)
 
 

@@ -130,3 +130,24 @@ do not represent USB or disk performance.
 
 The raw ClamAV log is retained. Its line-delimited text format makes
 reconstruction ambiguous when a filename contains a literal newline.
+
+### Report language
+
+In the GUI and TUI, open **Configuration → System → Reports**. The setting
+is shared across the organization and applies to newly generated PDFs.
+Choose Français, English, or Automatic. Automatic follows the interface
+or session language. A direct generator call without a session language
+defaults to French.
+
+```bash
+vigil --json reports show
+vigil reports set-language en
+vigil reports set-language auto
+vigil antivirus case-scan CASE_ID --operator Analyst --report-language fr
+```
+
+`vigil analysis run` also accepts `--report-language fr|en`. The option
+takes precedence for the current operation and leaves the organization
+preference intact. PDFs identify their language, and new consolidated
+antivirus reports also record it in their JSON metadata. Technical logs,
+forensic data, and existing reports retain their original content.

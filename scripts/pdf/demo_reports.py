@@ -3,7 +3,6 @@ import argparse
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
@@ -72,18 +71,18 @@ def build_demos(output, file_count):
         summary = scan_summary(run, 0, 0, requires_triage=False)
         summary["report_name"] = "Démonstration_Atlas.pdf"
         for language in ("fr", "en"):
-            with patch.dict("os.environ", {"VIGIL_LANG": language}):
-                folder = output / language
-                folder.mkdir(exist_ok=True)
-                vigil_pdf.build_antivirus_report(folder / "antivirus.pdf", run, summary, date,
-                                                "Camille Test", "ATLAS-026", sys_config=config)
-                result = vigil_pdf.build_report("census", census, "Camille Test", "ATLAS-026", folder, config)
-                Path(result).replace(folder / "census.pdf")
-                kinds = [("census", census, "ok"), ("bigfiles", sample, "ok"),
-                         ("clamav", str(log), "ok"), ("custody", custody, "ok")]
-                result = vigil_pdf.build_multi_report(kinds, "Camille Test", "ATLAS-026", folder, config,
-                                                      fname_prefix="Démonstration Atlas")
-                Path(result).replace(folder / "multi.pdf")
+            folder = output / language
+            folder.mkdir(exist_ok=True)
+            vigil_pdf.build_antivirus_report(folder / "antivirus.pdf", run, summary, date,
+                                            "Camille Test", "ATLAS-026", sys_config=config, report_language=language)
+            result = vigil_pdf.build_report("census", census, "Camille Test", "ATLAS-026", folder, config,
+                                           report_language=language)
+            Path(result).replace(folder / "census.pdf")
+            kinds = [("census", census, "ok"), ("bigfiles", sample, "ok"),
+                     ("clamav", str(log), "ok"), ("custody", custody, "ok")]
+            result = vigil_pdf.build_multi_report(kinds, "Camille Test", "ATLAS-026", folder, config,
+                                                  fname_prefix="Démonstration Atlas", report_language=language)
+            Path(result).replace(folder / "multi.pdf")
 
 
 def main():

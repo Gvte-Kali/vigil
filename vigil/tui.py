@@ -33,6 +33,7 @@ from .module_scaffold import create_module_draft
 from .clamav import ONLINE_CONFIRMATION
 from .quick_actions import (acquisition_command, legacy_mount_command, offline_update_command,
                             storage_command, update_workflow_command)
+from .report_settings import LANGUAGE_LABELS, get_report_language, set_report_language
 from .reporting import case_pdf_reports, case_report, pdf_analysis_kind
 from .shutdown_state import check_shutdown_state
 from .tui_screens import Form, Operation
@@ -295,6 +296,11 @@ class Workspace(App):
                                              value="", allow_blank=False, id="terminal-preference")
                                 yield Static(id="detected-terminal", classes="panel")
                                 yield b("save-terminal", "Enregistrer le terminal", "Save terminal")
+                                yield Static(t("Rapports", "Reports"), classes="heading")
+                                yield Static(t("Langue des rapports", "Report language"))
+                                yield Select([(t(fr, en), value) for value, fr, en in LANGUAGE_LABELS],
+                                             value=get_report_language(), allow_blank=False, id="report-language")
+                                yield b("save-report-language", "Enregistrer la langue des rapports", "Save report language")
                                 yield Static(t("Session et environnement graphique", "Session and graphical environment"), classes="heading")
                                 yield Static(id="configuration-session", classes="panel")
                                 yield Static(t("Protections système", "System protections"), classes="heading")
@@ -910,6 +916,8 @@ class Workspace(App):
     def on_tabbed_content_tab_activated(self, event):
         if event.tabbed_content.id == "configuration-tabs":
             self.current_configuration_tab = event.pane.id
+            if event.pane.id == "configuration-system":
+                self.query_one("#report-language", Select).value = get_report_language()
 
     def show_page(self, page):
         self.current_page = page
@@ -1393,6 +1401,10 @@ class Workspace(App):
                 preference = self.query_one("#terminal-preference", Select).value
                 await asyncio.to_thread(set_terminal_preference, self.state, preference)
                 self.refresh_configuration()
+            case "save-report-language":
+                selection = self.query_one("#report-language", Select)
+                await asyncio.to_thread(set_report_language, selection.value)
+                self.notify(t("Langue des rapports enregistrée", "Report language saved"))
             case "diagnose":
                 self.diagnostic = await asyncio.to_thread(doctor)
                 self.refresh_configuration()

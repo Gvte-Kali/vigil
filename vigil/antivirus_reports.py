@@ -15,6 +15,12 @@ try:
 except ImportError:
     from av_correlation import clamav_detection, correlated_files, recorded_indicators
 
+if not __package__:
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from vigil.report_settings import read_system_config, report_language_scope
+
 METADATA = "antivirus-report.json"
 
 
@@ -229,7 +235,7 @@ def scan_summary(run, scan_status, operation_status, *, requires_triage=True):
 
 
 def publish_report(run, name, started, user, project, generator, scan_status, operation_status, *,
-                   requires_triage=True):
+                   requires_triage=True, report_language=None):
     if run.resolve() != run.absolute() or run.resolve().is_relative_to("/investigation"):
         raise ValueError("Invalid antivirus report directory")
     summary = scan_summary(run, scan_status, operation_status, requires_triage=requires_triage)
@@ -245,7 +251,9 @@ def publish_report(run, name, started, user, project, generator, scan_status, op
     with tempfile.TemporaryDirectory(prefix=".antivirus-", dir=run) as directory:
         staged = Path(directory)
         pdf, index = staged / "report.pdf", staged / METADATA
-        generator(pdf, run, summary, started, user, project)
+        with report_language_scope(read_system_config(), explicit=report_language) as language:
+            metadata["report_language"] = language
+            generator(pdf, run, summary, started, user, project)
         index.write_text(json.dumps(metadata, ensure_ascii=False), encoding="utf-8")
         for file in (pdf, index):
             with file.open("rb") as stream:
@@ -390,6 +398,7 @@ def main():
     publish.add_argument("scan_status", type=int)
     publish.add_argument("operation_status", type=int)
     publish.add_argument("--no-triage", action="store_true")
+    publish.add_argument("--report-language", choices=("fr", "en"))
     args = parser.parse_args()
     if args.command == "name":
         print(report_name(args.value, args.started))
@@ -409,7 +418,7 @@ def main():
             None, f"PDF report{dots} | elapsed {duration(elapsed)}")) as progress:
         target, status = publish_report(args.run, args.name, args.started, args.operator, args.project,
                                         module.build_antivirus_report, args.scan_status, args.operation_status,
-                                        requires_triage=not args.no_triage)
+                                        requires_triage=not args.no_triage, report_language=args.report_language)
         progress.outcome({"complete": "Completed", "partial": "Partial", "failed": "Failed"}[status])
     language = os.environ.get("VIGIL_LANG")
     summary = read_json(args.run / METADATA)

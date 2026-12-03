@@ -1,4 +1,6 @@
 """Shared Vigil 1.0 entity configuration and atomic writes."""
+from contextlib import contextmanager
+import fcntl
 import json
 import stat
 import os
@@ -16,7 +18,7 @@ def legacy_base():
 
 
 def data_directory(base=None):
-    return Path(os.environ.get("VIGIL_DATA_DIR") or (base or legacy_base()) / "data")
+    return Path(os.environ.get("VIGIL_DATA_DIR") or (base or Path(os.environ.get("VIGIL_BASE") or legacy_base())) / "data")
 
 
 def load_entity(data):
@@ -44,6 +46,19 @@ def atomic_write(path, content):
             temporary.unlink(missing_ok=True)
 
 
+@contextmanager
+def edit_system_config(data):
+    """Serialize read/merge/write transactions across all local interfaces."""
+    path = data / "config/system.json"
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW
+    with os.fdopen(os.open(path.with_suffix(".lock"), flags, 0o600), "wb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        config = load_entity(data)
+        yield config
+        atomic_write(path, (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode())
+
+
 def read_logo_png(path):
     """Validate a bounded organization logo and normalize it to PNG."""
     import io
@@ -68,20 +83,16 @@ def read_logo_png(path):
 
 
 def save_entity(data, fields, logo=None):
-    config = load_entity(data)
-    config.update({key: fields[key] for key in FIELDS})
-    config["configured_at"] = datetime.now(UTC).isoformat()
     new_logo = None
-    if logo is not None:
-        if logo:
-            config["logo"] = f"config/logo/entity-{uuid4().hex}.png"
-            new_logo = data / config["logo"]
-            atomic_write(new_logo, logo)
-        else:
-            config["logo"] = ""
     try:
-        atomic_write(data / "config/system.json",
-                     (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode())
+        with edit_system_config(data) as config:
+            config.update({key: fields[key] for key in FIELDS})
+            config["configured_at"] = datetime.now(UTC).isoformat()
+            if logo is not None:
+                config["logo"] = f"config/logo/entity-{uuid4().hex}.png" if logo else ""
+                if logo:
+                    new_logo = data / config["logo"]
+                    atomic_write(new_logo, logo)
     except OSError:
         if new_logo is not None:
             new_logo.unlink(missing_ok=True)

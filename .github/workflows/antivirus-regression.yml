@@ -13,6 +13,9 @@ on:
       - "tests/test_acquisition.py"
       - "tests/test_live_activity.py"
       - "vigil/antivirus_reports.py"
+      - "vigil/report_settings.py"
+      - "vigil/entity.py"
+      - "tests/test_report_settings.py"
       - "vigil/desktop.py"
       - "vigil/tui.py"
       - "vigil/quick_actions.py"
@@ -95,6 +98,7 @@ jobs:
           python -m unittest discover -s tests -p test_antivirus_dependencies.py -v
           python -m unittest discover -s tests -p test_pdf_localization.py -v
           python -m unittest discover -s tests -p test_pdf_layout.py -v
+          python -m unittest discover -s tests -p test_report_settings.py -v
           python -m unittest discover -s tests -p "test_yara_*.py" -v
       - name: Validate bundled YARA rules
         run: |

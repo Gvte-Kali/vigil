@@ -120,6 +120,9 @@ def render_result(kind, data, console=None):
         if scripts["issues"]:
             fields(console, "Script issues", scripts["issues"])
         console.print("Tool presence alone does not establish operational readiness.", style="dim")
+    elif kind == "reports.language":
+        table(console, "Report settings", ("Setting", "Value"),
+              (("Report language", data["report_language"]),))
     elif kind == "reports.antivirus":
         table(console, "Antivirus reports", ("Scan date", "Verdict", "Coverage status", "PDF"),
               ((row["started"], row["verdict"], row["status"], row["path"]) for row in data),

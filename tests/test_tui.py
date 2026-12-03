@@ -107,6 +107,24 @@ class TerminalWorkspaceTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([button.id for button in workspace.query("#acquisition-group Button")],
                                  ["clone", "raw"])
 
+    async def test_report_language_setting_is_independent_of_tui_language(self):
+        import os
+        from unittest.mock import patch
+        from textual.widgets import Select, TabbedContent
+        from vigil.report_settings import get_report_language
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"VIGIL_DATA_DIR": tmp}):
+            workspace = Workspace(Path(tmp) / "cases.sqlite", language="fr", operator="Alice")
+            async with workspace.run_test(size=(110, 42)) as pilot:
+                self.assertTrue(await pilot.click("#nav-configuration"))
+                workspace.query_one("#configuration-tabs", TabbedContent).active = "configuration-system"
+                await pilot.pause()
+                workspace.query_one("#report-language", Select).value = "en"
+                self.assertTrue(await pilot.click("#save-report-language"))
+                await pilot.pause()
+                self.assertEqual(get_report_language(), "en")
+                self.assertEqual(workspace.language, "fr")
+
     async def test_embedded_terminal_disables_visible_echo_for_secret_prompt(self):
         import sys
 

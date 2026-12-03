@@ -165,6 +165,11 @@ class ContextCompleter(Completer):
 
     def values(self, name, param, prefix=""):
         shell = self.shell
+        from .report_settings import DocumentLanguage, ReportLanguage
+        descriptor = getattr(param, "type_descriptor", None)
+        annotation = getattr(descriptor, "annotation", None)
+        if annotation in (DocumentLanguage, ReportLanguage):
+            return [(value.value, "Report language") for value in annotation]
         if name == "profile":
             return [("standard", "Standard checks"), ("deep", "Additional checks")]
         if name == "integrity":
@@ -181,8 +186,7 @@ class ContextCompleter(Completer):
             return [(key, "Built-in analysis") for key in shell.modules]
         if name == "target":
             return [(row["mountpoint"], safe(row["zone"])) for row in shell.mounts or ()]
-        descriptor = getattr(param, "type_descriptor", None)
-        if (getattr(descriptor, "annotation", None) is Path
+        if (annotation is Path
                 or getattr(getattr(param, "type", None), "name", "") in {"path", "file", "directory"}):
             expanded = Path(prefix or ".")
             if not prefix or prefix.endswith("/"):

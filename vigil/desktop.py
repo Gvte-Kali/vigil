@@ -37,6 +37,7 @@ from .desktop_integration import (checked_descriptor, dispatch_viewing_copy, gra
                                   prepare_view, reveal_in_file_manager)
 from . import dev_mode
 from .entity import data_directory, legacy_base
+from .report_settings import LANGUAGE_LABELS, get_report_language, set_report_language
 from .entity_panel import EntityPanel
 from .history import PAGE_SIZE, case_events
 from .reporting import case_pdf_reports, case_report, pdf_analysis_kind
@@ -488,6 +489,19 @@ class Workspace(QMainWindow):
         system.addWidget(self.terminal_status)
         self.button_for_terminal = self.button(system, "Choisir le terminal…", "Choose terminal…",
                                                self.choose_terminal)
+        self.section_heading(system, "Rapports", "Reports")
+        report_language_label = QLabel()
+        self.bind(report_language_label.setText, "Langue des rapports", "Report language")
+        system.addWidget(report_language_label)
+        self.report_language = QComboBox()
+        report_language_label.setBuddy(self.report_language)
+        for index, (value, french, english) in enumerate(LANGUAGE_LABELS):
+            self.report_language.addItem(self.tr_pair(french, english), value)
+            self.bind(lambda label, i=index: self.report_language.setItemText(i, label), french, english)
+        self.refresh_report_language()
+        self.report_language.activated.connect(self.save_report_language)
+        self.configuration_tabs.currentChanged.connect(lambda _: self.refresh_report_language())
+        system.addWidget(self.report_language)
         self.section_heading(system, "Session et environnement graphique", "Session and graphical environment")
         self.session_status = QLabel()
         self.session_status.setTextFormat(Qt.TextFormat.PlainText)
@@ -855,6 +869,16 @@ class Workspace(QMainWindow):
         icon.setPixmap(self.action_icon(glyph, color).pixmap(16, 16))
         label.setText(text)
         label.setStyleSheet(f"color: {color}; font-weight: 600;")
+
+    def refresh_report_language(self):
+        self.report_language.setCurrentIndex(self.report_language.findData(get_report_language()))
+
+    def save_report_language(self, index):
+        try:
+            set_report_language(self.report_language.itemData(index))
+        except (OSError, ValueError) as error:
+            self.refresh_report_language()
+            self.fail(error)
 
     def tr_pair(self, french, english):
         return english if self.language == "en" else french

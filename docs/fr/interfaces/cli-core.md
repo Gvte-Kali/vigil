@@ -133,3 +133,25 @@ corpus synthétique en cache ne représentent pas les débits USB ou disque.
 Le journal brut ClamAV est conservé. Son format texte délimité par des
 retours à la ligne ne permet pas de reconstituer de façon certaine un nom
 de fichier qui contient lui-même un saut de ligne.
+
+### Langue des rapports
+
+Dans la GUI et la TUI, ouvrez **Configuration → Système → Rapports**.
+Le réglage est commun à l’entité et concerne les prochains PDF. Les choix
+sont Français, English ou Automatique. En mode automatique, le rapport suit
+la langue de l’interface ou de la session. Une invocation directe du
+générateur sans contexte de langue utilise le français.
+
+```bash
+vigil --json reports show
+vigil reports set-language fr
+vigil reports set-language auto
+vigil antivirus case-scan ID_AFFAIRE --operator Analyste --report-language en
+```
+
+`vigil analysis run` accepte aussi `--report-language fr|en`. Cette option
+est prioritaire pour l’opération et ne modifie pas le réglage de l’entité.
+Les PDF portent leur code de langue et les nouveaux rapports antivirus
+consolidés l’indiquent aussi dans leurs métadonnées JSON. Les journaux, les
+données forensiques et les anciens rapports restent disponibles sous leur
+forme originale.

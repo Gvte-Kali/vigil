@@ -22,6 +22,7 @@ from rich.text import Text
 from typer.core import TyperGroup, TyperCommand, TyperArgument
 from typer.main import get_command
 
+from .report_settings import DocumentLanguage, ReportLanguage, get_report_language, set_report_language
 from . import clamav, device_manager, storage
 from .quick_actions import scan_command
 from .case_export import export_case
@@ -592,6 +593,19 @@ def system_status():
     device_status()
 
 
+@reports.command("show", cls=CompactCommand, help="Show the global report language preference.",
+                 epilog="Example: vigil --json reports show")
+def show_report_language():
+    emit({"report_language": get_report_language()}, "reports.language")
+
+
+@reports.command("set-language", cls=CompactCommand, help="Set the global report language.",
+                 epilog="Example: vigil reports set-language fr")
+def configure_report_language(language: Annotated[ReportLanguage, typer.Argument(help="fr, en or auto")]):
+    with command():
+        emit({"report_language": set_report_language(language)}, "reports.language")
+
+
 @analysis.command("list", cls=CompactCommand, help="List built-in analysis modules.",
                   epilog="Example: vigil analysis list")
 def list_analyses():
@@ -604,13 +618,17 @@ def run_analysis(case_id: Annotated[str, typer.Argument(help="Case identifier.")
                  module_id: Annotated[str, typer.Argument(help="Built-in analysis module ID.")],
                  operator: str = typer.Option(..., help="Operator name."),
                  profile: str = typer.Option("standard", help="Antivirus profile: standard or deep."),
-                 db: DatabaseOption = None):
+                 db: DatabaseOption = None,
+                 report_language: Optional[DocumentLanguage] = typer.Option(None, help="Override the report language.")):
     from . import adapters, dev_mode
 
     with command():
         if dev_mode.active():
             raise ValueError(dev_mode.BLOCKED)
-        argv = adapters.analysis_command(db or storage.default_database(), case_id, operator, module_id, profile=profile)
+        argv = adapters.analysis_command(
+            db or storage.default_database(), case_id, operator, module_id, profile=profile,
+            report_language=report_language, interface_language=os.environ.get("VIGIL_LANG") or "en",
+        )
         raise typer.Exit(device_manager.run_job(argv, analysis=True))
 
 
@@ -619,8 +637,9 @@ def run_analysis(case_id: Annotated[str, typer.Argument(help="Case identifier.")
 def antivirus_case_scan(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
                         operator: str = typer.Option(..., help="Operator name."),
                         profile: str = typer.Option("standard", help="Antivirus profile: standard or deep."),
-                        db: DatabaseOption = None):
-    run_analysis(case_id, "vigil.clamav", operator, profile, db)
+                        db: DatabaseOption = None,
+                        report_language: Optional[DocumentLanguage] = typer.Option(None, help="Override the report language.")):
+    run_analysis(case_id, "vigil.clamav", operator, profile, db, report_language)
 
 
 @acquisition.command("inspect", cls=CompactCommand, help="Inspect a RAW image without mounting it.",

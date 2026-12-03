@@ -32,6 +32,26 @@ class WorkspaceTest(unittest.TestCase):
             self.assertLessEqual(window.minimumSizeHint().height(), 640)
             self.close_workspace(window)
 
+    def test_report_language_is_shared_across_gui_restarts_and_translations(self):
+        from vigil.desktop import Workspace
+        from vigil.report_settings import get_report_language
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"VIGIL_DATA_DIR": tmp}):
+            root = Path(tmp)
+            prefs = QSettings(str(root / "prefs"), QSettings.Format.IniFormat)
+            prefs.setValue("language", "en")
+            window = Workspace(prefs, root / "cases.sqlite")
+            combo = window.report_language
+            self.assertEqual(combo.currentData(), "auto")
+            combo.setCurrentIndex(combo.findData("fr"))
+            combo.activated.emit(combo.currentIndex())
+            self.assertEqual(get_report_language(), "fr")
+            self.close_workspace(window)
+            prefs.setValue("language", "fr")
+            window = Workspace(prefs, root / "cases.sqlite")
+            self.assertEqual(window.report_language.currentData(), "fr")
+            self.close_workspace(window)
+
     def test_isolated_gui_never_starts_privileged_terminal(self):
         from vigil.desktop import Workspace
 

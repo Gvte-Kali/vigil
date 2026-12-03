@@ -49,6 +49,8 @@ class RegistryTest(unittest.TestCase):
         def candidates(command):
             return {item.text for item in completer.get_completions(Document(command), CompleteEvent())}
         self.assertIn("case-scan", candidates("antivirus ca"))
+        self.assertEqual(candidates("reports set-language "), {"fr", "en", "auto"})
+        self.assertEqual(candidates("antivirus case-scan --report-language "), {"fr", "en"})
         self.assertIn("deep", candidates("antivirus case-scan --profile d"))
         self.assertIn("record", candidates("devices integrity r"))
         self.assertIn("fast", candidates("devices mount --integrity f"))

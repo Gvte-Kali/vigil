@@ -18,7 +18,12 @@ developpement ils peuvent etre rediriges via les variables d'environnement
 import json
 import os
 import shutil
+import sys
 from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from vigil.entity import edit_system_config, load_entity
 
 BASE_DIR = os.environ.get("VIGIL_BASE", "/opt/vigil")
 DATA_DIR = os.environ.get("VIGIL_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -27,7 +32,6 @@ USERS_DIR = os.path.join(DATA_DIR, "users")
 PROJECTS_DIR = os.path.join(DATA_DIR, "projects")
 SCRIPTS_DIR = os.path.join(BASE_DIR, "scripts")
 
-CONFIG_FILE = os.path.join(CONFIG_DIR, "system.json")
 LOGO_DIR = os.path.join(CONFIG_DIR, "logo")
 
 ACTIVE_USER = os.path.join(DATA_DIR, "active_user")
@@ -72,9 +76,7 @@ def _write_json(path, data):
 def load_config():
     """Retourne le dictionnaire de configuration statique du systeme."""
     _ensure_dirs()
-    if not os.path.isfile(CONFIG_FILE):
-        return dict(DEFAULT_CONFIG)
-    config = _read_json(CONFIG_FILE)
+    config = load_entity(Path(DATA_DIR))
     merged = dict(DEFAULT_CONFIG)
     merged.update(config)
     return merged
@@ -84,7 +86,8 @@ def save_config(data):
     """Enregistre la configuration statique du systeme."""
     _ensure_dirs()
     data.setdefault("configured_at", datetime.now().isoformat())
-    _write_json(CONFIG_FILE, data)
+    with edit_system_config(Path(DATA_DIR)) as config:
+        config.update({key: data[key] for key in DEFAULT_CONFIG if key in data})
 
 
 def save_logo(src_path):

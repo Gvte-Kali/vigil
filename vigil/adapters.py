@@ -44,11 +44,18 @@ def query_census(state, case_id, operator, index):
     return completed.stdout
 
 
-def analysis_command(state, case_id, operator, module_id, *, profile="standard"):
+def analysis_command(state, case_id, operator, module_id, *, profile="standard", report_language=None, interface_language=None):
     """Build a non-privileged command for a trusted built-in case adapter."""
     from .core import BUILTIN_MODULES, discover
     from .entity import data_directory, legacy_base
 
+    from .report_settings import DocumentLanguage
+
+    report_environment = []
+    if report_language is not None:
+        report_environment.append(f"VIGIL_REPORT_LANGUAGE={DocumentLanguage(report_language).value}")
+    if interface_language is not None:
+        report_environment.append(f"VIGIL_LANG={interface_language}")
     manifests, _ = discover(BUILTIN_MODULES)
     module = manifests.get(module_id)
     if module is None or module.category != "analysis" or set(module.capabilities) != {
@@ -94,7 +101,7 @@ def analysis_command(state, case_id, operator, module_id, *, profile="standard")
         'printf "%s\\n" "$rc" > "$VIGIL_ANALYSIS_RESULTS/exit-code"; exit "$rc"'
     )
     return [
-        "/usr/bin/env", *report_sync_context(custody), f"VIGIL_BASE={base}", f"VIGIL_DATA_DIR={data_directory(base)}",
+        "/usr/bin/env", *report_environment, *report_sync_context(custody), f"VIGIL_BASE={base}", f"VIGIL_DATA_DIR={data_directory(base)}",
         "VIGIL_CASE_ANALYSIS=1", f"VIGIL_CASE_CENSUS={int(module_id == 'vigil.census')}",
         "VIGIL_INVESTIGATION_DIR=/investigation", f"VIGIL_LEGACY_PROJECT={case['name']}",
         f"VIGIL_ACTIVE_USER={operator}", f"VIGIL_ANALYSIS_RESULTS={output}",
