@@ -119,7 +119,9 @@ vigil_triage_selection_panel() {
     vigil_menu_field "$(vigil_text 'Entrées admissibles' 'Eligible entries')" "${DEVICE_NUM:-—}"
     if [ -n "${TRIAGE_COMPATIBILITY:-}" ]; then vigil_menu_emphasis "$TRIAGE_COMPATIBILITY"; fi
     if [ -n "${TRIAGE_DEVICE_DETAILS:-}" ]; then
-        while IFS= read -r entry; do vigil_menu_row 39 '' "$entry"; done <<< "$TRIAGE_DEVICE_DETAILS"
+        while IFS= read -r entry; do
+            [ -z "$entry" ] || vigil_menu_field "$(vigil_text USB USB)" "$entry"
+        done <<< "$TRIAGE_DEVICE_DETAILS"
     fi
     if [ -n "${VIGIL_MOUNT_TRIAGE_JSON_OUT:-}" ]; then
         vigil_menu_field "$(vigil_text Rapport Report)" "$(vigil_text Consolidé Consolidated)"

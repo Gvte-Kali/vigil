@@ -324,7 +324,11 @@ display_usb_devices_body() {
     for _disk_key in ${_DISK_SEQ[@]+"${_DISK_SEQ[@]}"}; do
         _dsize=${PARENT_SIZE["$_disk_key"]:-?}
         _dmodel=${PARENT_MODEL["$_disk_key"]:-?}
-        vigil_menu_row 39 '' ''
+        if [ "${TRIAGE_COMPACT_SELECTION:-0}" = 1 ]; then
+            printf '\036VIGIL_TRIAGE_DISK\n'
+        else
+            vigil_menu_row 39 '' ''
+        fi
         vigil_menu_emphasis "$(vigil_text Disque Disk) · /dev/$_disk_key"
         vigil_menu_field "$(vigil_text 'Capacité / modèle' 'Capacity / model')" "$_dsize · $_dmodel"
         for i in "${!USB_DEVICES[@]}"; do
@@ -332,6 +336,9 @@ display_usb_devices_body() {
             if [ "$KIND" = "part" ]; then _key="$PKNAME"; else _key="$DEVICE_NAME"; fi
             [ "$_key" != "$_disk_key" ] && continue
             mode=${DEVICE_ACCESS[$DEVICE_NAME]:-?}
+            if [ "${TRIAGE_COMPACT_SELECTION:-0}" = 1 ]; then
+                printf '\036VIGIL_TRIAGE_ENTRY\n'
+            fi
             if [ "$KIND" = "whole" ]; then
                 vigil_device_choice "$((i+1))" "$(vigil_text "Monter tout le disque" "Mount entire disk") /dev/$DEVICE_NAME"
                 vigil_menu_field "$(vigil_text Partitions Partitions)" "$FSTYPE"
@@ -349,6 +356,7 @@ display_usb_devices_body() {
         done
     done
     vigil_menu_end
+    if [ "${TRIAGE_COMPACT_SELECTION:-0}" = 1 ]; then printf '\036VIGIL_TRIAGE_END_DISKS\n'; fi
     # --- Périphériques HID détectés au triage (non montables) ---
     if [ "${HID_ALERT_COUNT:-0}" -gt 0 ]; then
         vigil_menu_heading "$(vigil_text 'Alertes HID · exclus de la sélection' 'HID alerts · excluded from selection')"

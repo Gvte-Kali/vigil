@@ -34,9 +34,32 @@ def main():
         parts.extend([Text("ACTION ATTENDUE" if french else "ACTION REQUIRED", style="bold bright_yellow"),
                       Text(instructions[step][0 if french else 1], style="bold bright_white"), Text("")])
     info, actions = [], []
+    disk = None
     destination = parts
+
+    def close_disk():
+        nonlocal disk
+        if disk:
+            heading, *body = disk
+            parts.append(Panel(Group(*body), title=Text(heading.plain, style="bold bright_white"),
+                               title_align="left", border_style="bright_cyan", box=ROUNDED,
+                               padding=(0, 1)))
+        disk = None
     for raw in sys.stdin:
-        if raw.rstrip("\r\n") == "\x1eVIGIL_TRIAGE_INFO":
+        marker = raw.rstrip("\r\n")
+        if marker == "\x1eVIGIL_TRIAGE_DISK":
+            close_disk()
+            disk = []
+            destination = disk
+            continue
+        if marker == "\x1eVIGIL_TRIAGE_ENTRY":
+            continue
+        if marker == "\x1eVIGIL_TRIAGE_END_DISKS":
+            close_disk()
+            destination = parts
+            continue
+        if marker == "\x1eVIGIL_TRIAGE_INFO":
+            close_disk()
             destination = info
             continue
         if raw.rstrip("\r\n") == "\x1eVIGIL_TRIAGE_ACTIONS":
@@ -54,7 +77,28 @@ def main():
             line = line[1:]
         if line.plain.strip() == title:
             continue
-        if line.plain.strip().startswith("["):
+        if destination is disk and disk is not None:
+            content = line.plain.strip()
+            match = re.match(r"^\[(\d+)\]\s*(.*)$", content)
+            if match:
+                # Preserve the actual selectable index; never renumber disks.
+                if any(re.match(r"^\[\d+\]", item.plain.strip()) for item in disk):
+                    disk.append(Text(""))
+                choice = Text(f"[{match[1]}]", style="bold black on bright_cyan")
+                choice.append("  " + match[2], style="bold bright_white")
+                disk.append(choice)
+                continue
+            if not content:
+                continue
+            if content.startswith("[RO]"):
+                line = Text(content, style="bold bright_green")
+            elif content.startswith("[?]"):
+                line = Text(content, style="bold bright_yellow")
+            elif content.startswith("[RW]"):
+                line = Text(content, style="bold bright_white")
+            else:
+                line = Text(content, style="bright_white" if not disk else "grey70")
+        elif line.plain.strip().startswith("["):
             line.stylize("bold")
         if step in {"1/7", "2/7"} and ("appuyez sur Entrée" in line.plain or "press Enter" in line.plain):
             continue
@@ -64,6 +108,7 @@ def main():
             destination.append(Text(line.plain, style="bright_white"))
         else:
             destination.append(line)
+    close_disk()
     console.print(panel(("VIGIL / TRIAGE USB" if french else "VIGIL / USB TRIAGE") + " · " + step,
                         Group(*parts)))
     if info:

@@ -41,3 +41,34 @@ class TerminalPanelsTest(unittest.TestCase):
         self.assertIn("red", value_style("Errors (target)", 2))
         self.assertIn("green", value_style("Errors (target)", 0))
         self.assertIn("cyan", value_style("Progress", "3%"))
+
+    def test_triage_groups_disks_and_preserves_selection_indices(self):
+        import subprocess
+        import os
+        import sys
+        from pathlib import Path
+        from rich.text import Text
+        root = Path(__file__).resolve().parents[1]
+        fixture = "\n".join([
+            "\x1eVIGIL_TRIAGE_DISK", "│ Disque · /dev/sdb",
+            "│ Capacité / modèle · 29,3G · PHILIPS",
+            "\x1eVIGIL_TRIAGE_ENTRY", "│ [2] /dev/sdb1", "│ [RO] Accès bloc",
+            "\x1eVIGIL_TRIAGE_DISK", "│ Disque · /dev/sdc",
+            "\x1eVIGIL_TRIAGE_ENTRY", "│ [1] /dev/sdc1",
+            "\x1eVIGIL_TRIAGE_END_DISKS",
+            "\x1eVIGIL_TRIAGE_INFO", "│ Alertes HID · 0",
+            "\x1eVIGIL_TRIAGE_ACTIONS", "[all] Tout sélectionner",
+        ])
+        result = subprocess.run(
+            [sys.executable, str(root / "vigil/triage_view.py"), "5/7", "Sélection du support", "100"],
+            input=fixture, capture_output=True, text=True, check=True,
+            env={**os.environ, "VIGIL_LANG": "fr"})
+        output = Text.from_ansi(result.stdout).plain
+        self.assertIn("Disque · /dev/sdb", output)
+        self.assertIn("Disque · /dev/sdc", output)
+        self.assertIn("[2]  /dev/sdb1", output)
+        self.assertIn("[1]  /dev/sdc1", output)
+        self.assertLess(output.index("/dev/sdb1"), output.index("Disque · /dev/sdc"))
+        self.assertLess(output.index("/dev/sdc1"), output.index("Informations de triage"))
+        self.assertLess(output.index("Informations de triage"), output.index("[all]"))
+        self.assertNotIn("VIGIL_TRIAGE_DISK", output)
