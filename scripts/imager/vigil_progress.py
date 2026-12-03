@@ -8,6 +8,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vigil.progress import LiveActivity, TransferProgress, duration, interactive, embedded_progress
 
 
+def graphical_acquisition():
+    if not (interactive(sys.stdout) and os.environ.get("VIGIL_VISUAL_PANELS") == "1"
+            and not embedded_progress() and os.environ.get("VIGIL_SCAN_VERBOSE") != "1"
+            and not os.environ.get("VIGIL_RENDER_SOCKET")):
+        return False
+    try:
+        import rich
+    except ImportError:
+        return False
+    return True
+
+
 def begin_acquisition():
     """Enable shared panels only after the operator confirms the destination."""
     os.environ["VIGIL_VISUAL_PANELS"] = "1"
@@ -53,15 +65,30 @@ def human_size(value):
 
 class Progress(TransferProgress):
     def __init__(self, label, total):
-        super().__init__(label, total, human_size)
+        super().__init__(label, total, human_size, quiet_success=graphical_acquisition())
 
 
 @contextmanager
-def indeterminate(label, *, clock=time.monotonic):
+def indeterminate(label, *, clock=time.monotonic, notice=None):
     heading = f"{label}…"
-    if not (interactive(sys.stdout) and os.environ.get("VIGIL_VISUAL_PANELS") == "1" and not embedded_progress() and os.environ.get("VIGIL_SCAN_VERBOSE") != "1"):
+    graphical = graphical_acquisition()
+    dashboard = None
+    if graphical:
+        from rich.console import Group
+        from rich.text import Text
+        from vigil.terminal_panels import operation_frame, key_values, information_panel
+        def dashboard(state, elapsed, dots, percent, detail):
+            rows = key_values([(tr("Statut", "Status"), label + dots),
+                               ("Elapsed", duration(elapsed))])
+            if notice:
+                rows = Group(rows, information_panel(tr("Informations complémentaires", "Additional information"), Text(notice)))
+            return operation_frame("VIGIL / " + label.upper(), rows)
+    else:
+        if notice:
+            print("\n" + notice, flush=True)
         print("\n" + (accent(heading) if interactive(sys.stdout) else heading), flush=True)
-    with LiveActivity(label, stream=sys.stdout, clock=clock,
+    with LiveActivity(label, stream=sys.stdout, clock=clock, dashboard=dashboard,
+                      quiet_success=graphical,
                       formatter=lambda state, elapsed, dots:
                       (None, label + dots + " | " + duration(elapsed))) as activity:
         yield

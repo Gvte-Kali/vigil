@@ -105,3 +105,16 @@ class TerminalPanelsTest(unittest.TestCase):
                 self.assertIn("Copy...", frames[2][1])
                 self.assertEqual(frames[0][2:], frames[1][2:])
                 self.assertEqual(frames[1][2:], frames[2][2:])
+
+    def test_quiet_success_only_suppresses_completed_live_message(self):
+        from unittest.mock import Mock
+        from vigil.progress import LiveActivity
+        for status in ("Completed", "Failed", "Partial", "Cancelled"):
+            activity = LiveActivity("Copy", stream=io.StringIO(), tty=True,
+                                    embedded=False, quiet_success=True)
+            activity.started = activity.clock()
+            activity.live = Mock()
+            activity.message = Mock()
+            activity.outcome(status)
+            activity.__exit__(None, None, None)
+            self.assertEqual(activity.message.called, status != "Completed")

@@ -71,7 +71,7 @@ def emit_progress(stream, label, *, percent=None, detail="", done=False, status=
 class LiveActivity:
     """Indeterminate progress on stderr; safe for machine-readable stdout."""
     def __init__(self, stage, *, stream=None, interval=0.5, tty=None, embedded=None,
-                 formatter=None, clock=time.monotonic, plain=False, dashboard=None):
+                 formatter=None, clock=time.monotonic, plain=False, dashboard=None, quiet_success=False):
         self.stage = stage
         self.stream = sys.stderr if stream is None else stream
         self.interval = interval
@@ -79,6 +79,7 @@ class LiveActivity:
         self.tty = interactive(self.stream) if tty is None else tty
         self.formatter = formatter
         self.dashboard = dashboard
+        self.quiet_success = quiet_success
         self.remote = False
         self.remote_send = None
         self.remote_render = None
@@ -214,6 +215,7 @@ class LiveActivity:
         if exc_type is not None and not (isinstance(exc, SystemExit) and exc.code in {None, 0}):
             cancelled = isinstance(exc, KeyboardInterrupt) or isinstance(exc, SystemExit) and exc.code in {130, 143}
             self.result = ("Cancelled" if cancelled else "Failed", "", None)
+        had_live = self.live is not None
         if self.live is not None:
             self.live.stop()
             self.live = None
@@ -226,7 +228,7 @@ class LiveActivity:
                 text += " | " + detail
             if self.embedded:
                 emit_progress(self.stream, self.stage, detail=safe(text), done=True, status=status, percent=percent)
-            else:
+            elif not (self.quiet_success and had_live and status == "Completed"):
                 self.message(text)
         if self.drawn:
             self.stream.write("\n")
@@ -240,13 +242,14 @@ def progress_bar(processed, total):
 
 
 class TransferProgress:
-    def __init__(self, label, total, human_size, *, stream=None, dashboard=None):
+    def __init__(self, label, total, human_size, *, stream=None, dashboard=None, quiet_success=False):
         self.human_size = human_size
         self.label = label
         self.total = total
         self.start = self.last = time.monotonic()
         self.stream = sys.stdout if stream is None else stream
         self.dashboard = dashboard
+        self.quiet_success = quiet_success
         self.tty = interactive(self.stream)
         self.drawn = False
         self.embedded = embedded_progress()
@@ -281,7 +284,8 @@ class TransferProgress:
                 except ImportError:
                     pass
             self.activity = LiveActivity(self.label, stream=self.stream, tty=self.tty,
-                                         embedded=self.embedded, formatter=format_frame, dashboard=dashboard)
+                                         embedded=self.embedded, formatter=format_frame, dashboard=dashboard,
+                                         quiet_success=self.quiet_success)
             self.activity.set_state(0)
             self.activity.__enter__()
         return self

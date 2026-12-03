@@ -26,7 +26,7 @@ from vigil.block_inventory import (
 )
 from vigil.device_manager import device_lease
 from vigil.destination import writable_destination
-from vigil_progress import Progress, sync_notice, duration, human_size, indeterminate, tr, begin_acquisition, result
+from vigil_progress import Progress, sync_notice, duration, human_size, indeterminate, tr, begin_acquisition, result, graphical_acquisition
 
 BLOCK_RO_SET = 0x125D
 BLOCK_RO_GET = 0x125E
@@ -154,9 +154,8 @@ def transfer(source, target, size, timings=None):
     start = time.monotonic()
     reference = checksum(source, size, output=target, label=tr("Copie", "Copy"))
     timings["copy"] = time.monotonic() - start
-    print(f"\n{sync_notice()}", flush=True)
     start = time.monotonic()
-    with indeterminate(tr("Synchronisation des écritures sur la destination", "Synchronizing writes sur la destination")):
+    with indeterminate(tr("Synchronisation des écritures sur la destination", "Synchronizing writes to destination"), notice=sync_notice()):
         target.flush()
         os.fsync(target.fileno())
     timings["sync"] = time.monotonic() - start
@@ -167,7 +166,8 @@ def transfer(source, target, size, timings=None):
             except OSError:
                 pass
     target.seek(0)
-    print(tr("\nRelecture de la destination et calcul du SHA-256", "\nReading back the destination and calculating SHA-256"), flush=True)
+    if not graphical_acquisition():
+        print(tr("\nRelecture de la destination et calcul du SHA-256", "\nReading back the destination and calculating SHA-256"), flush=True)
     start = time.monotonic()
     actual = checksum(target, size, label=tr("Vérification SHA-256", "SHA-256 verification"))
     timings["verify"] = time.monotonic() - start
@@ -179,14 +179,15 @@ def transfer(source, target, size, timings=None):
 
 def acquisition_summary(kind, source, destination, size, digest, timings, started, *, manifest=None, unmounted=False):
     rows = [
+        (tr("Statut", "Status"), tr("Terminée", "Completed")),
         (tr("Intégrité", "Integrity"), tr("Vérifiée · SHA-256 identiques", "Verified · SHA-256 values match")),
         ("Type", kind), ("Source", source), ("Destination", destination),
         ("Volume", f"{human_size(size)} ({size} {tr('octets', 'bytes')})"),
         ("SHA-256 source", digest),
         ("SHA-256 destination", timings["destination_hash"]),
-        (tr("Copie", "Copy"), duration(timings["copy"])),
-        (tr("Synchronisation", "Sync"), duration(timings["sync"])),
-        (tr("Vérification", "Verification"), duration(timings["verify"])),
+        (tr("Copie", "Copy"), tr("Terminée", "Completed") + " · " + duration(timings["copy"])),
+        (tr("Synchronisation", "Sync"), tr("Terminée", "Completed") + " · " + duration(timings["sync"])),
+        (tr("Vérification SHA-256", "SHA-256 verification"), tr("Terminée", "Completed") + " · " + duration(timings["verify"])),
         ("Total", duration(time.monotonic() - started)),
     ]
     if timings["copy"] >= 3:
@@ -456,7 +457,8 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
                 with external_directory(target, target_sequence, selected, owner) as directory:
                     digest = create_image(origin, size, directory, filename,
                                           owner if selected["fstype"] == "ext4" else None, timings)
-            print(terminal_style(f"Destination démontée : {selected['name']}", "92"))
+            if not graphical_acquisition():
+                print(terminal_style(f"Destination démontée : {selected['name']}", "92"))
     image_path = str(local / filename) if mode == "1" else f"{selected['name']} : /{filename}"
     acquisition_summary("Image RAW", source["name"], image_path, size, digest, timings, started,
                         manifest=image_path + ".sha256", unmounted=mode == "2")
