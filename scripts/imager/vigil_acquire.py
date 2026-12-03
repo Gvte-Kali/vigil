@@ -390,13 +390,16 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
     if operation == "clone":
         with tempfile.TemporaryDirectory(prefix="vigil-destination-") as directory:
             target, _, target_sequence = choose_target(source, sequence, directory, data_directory)
-        section(tr("Confirmation du clonage", "Confirm cloning"))
-        print(f"\n  Source : {menu_text(source['name'])} · {menu_size(size)}")
-        print(tr("  Cible  :", "  Target:") + f" {menu_text(target['name'])} · {menu_size(target['size'])}\n")
-        print(terminal_style(tr("Les données de la cible seront écrasées sur la longueur de la source.", "Target data will be overwritten up to the size of the source."), "1;91"))
+        triage_command(
+            "confirm", SCRIPT_DIR, tr("Confirmation du clonage", "Confirm cloning"),
+            f"{menu_text(source['name'])} · {menu_size(size)}",
+            f"{menu_text(target['name'])} · {menu_size(target['size'])}",
+            tr("Les données de la cible seront écrasées sur la longueur de la source.",
+               "Target data will be overwritten up to the size of the source."), "1;91",
+        )
         confirmation = f"ECRASER {target['name']}"
         displayed_confirmation = menu_text(confirmation)
-        if input(terminal_style(tr(f"\nSaisissez {displayed_confirmation} : ", f"\nType {displayed_confirmation}: "), "1;93")).strip() != confirmation:
+        if input(terminal_style(tr(f"\nSaisissez {displayed_confirmation} : ", f"\nType {displayed_confirmation}: "), "1;96")).strip() != confirmation:
             raise InterruptedError(tr("Clonage annulé.", "Cloning cancelled."))
         timings, started = {}, time.monotonic()
         with block_device(source, sequence, source=True) as origin:
@@ -411,9 +414,8 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
     elif external:
         mode = "2"
     else:
-        section(tr("Destination de l’image", "Image destination"))
-        print(tr("  [1] Dossier local\n  [2] Partition USB externe\n  [q] Annuler\n", "  [1] Local folder\n  [2] External USB partition\n  [q] Cancel\n"))
-        mode = input(terminal_style(tr("Choix : ", "Choice: "), "1;93")).strip()
+        triage_command("destinations", SCRIPT_DIR)
+        mode = input(terminal_style(tr("Choix : ", "Choice: "), "1;96")).strip()
     if mode not in {"1", "2"}:
         raise InterruptedError(tr("Imagerie annulée.", "Imaging cancelled."))
     owner = int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"])
@@ -426,12 +428,14 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
     else:
         with tempfile.TemporaryDirectory(prefix="vigil-destination-") as directory:
             target, selected, target_sequence = choose_target(source, sequence, directory, data_directory, image=True)
-    section(tr("Confirmation de l’imagerie", "Confirm imaging"))
-    print(f"\n  Source : {menu_text(source['name'])} · {menu_size(size)}")
     destination = local if mode == "1" else selected["name"]
-    print(f"  Destination : {menu_text(destination)}\n")
-    filename = filename or input(terminal_style(tr("Nom de l’image [acquisition.raw] : ", "Image filename [acquisition.raw] : "), "1;93")).strip() or "acquisition.raw"
-    if input(terminal_style(tr("Saisissez COPIER pour lancer l’acquisition : ", "Type COPIER to start acquisition : "), "1;93")).strip() != "COPIER":
+    triage_command(
+        "confirm", SCRIPT_DIR, tr("Confirmation de l’imagerie", "Confirm imaging"),
+        f"{menu_text(source['name'])} · {menu_size(size)}", menu_text(destination),
+        tr("Une image sera écrite sur la destination.", "An image will be written to the destination."), "1;93",
+    )
+    filename = filename or input(terminal_style(tr("Nom de l’image [acquisition.raw] : ", "Image filename [acquisition.raw] : "), "1;96")).strip() or "acquisition.raw"
+    if input(terminal_style(tr("Saisissez COPIER pour lancer l’acquisition : ", "Type COPIER to start acquisition : "), "1;96")).strip() != "COPIER":
         raise InterruptedError(tr("Imagerie annulée.", "Imaging cancelled."))
     timings, started = {}, time.monotonic()
     with block_device(source, sequence, source=True) as origin:

@@ -9,6 +9,10 @@ on:
       - "tests/test_av_correlation.py"
       - "vigil/terminal_panels.py"
       - "tests/test_terminal_panels.py"
+      - "scripts/lib/vigil-terminal.sh"
+      - "scripts/lib/vigil-device-*.sh"
+      - "tests/test_legacy_menu.py"
+      - "tests/test_usb_triage_selection.py"
       - "scripts/imager/**"
       - "tests/test_acquisition.py"
       - "tests/test_live_activity.py"
@@ -88,6 +92,7 @@ jobs:
           python -m unittest discover -s tests -p test_scan_progress.py -v
           python -m unittest discover -s tests -p test_live_activity.py -v
           python -m unittest discover -s tests -p test_legacy_menu.py -v
+          python -m unittest discover -s tests -p test_usb_triage_selection.py -v
           python -m unittest discover -s tests -p test_av_correlation.py -v
           python -m unittest discover -s tests -p test_terminal_panels.py -v
           python -m unittest discover -s tests -p test_acquisition.py -v

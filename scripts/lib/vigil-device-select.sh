@@ -6,11 +6,12 @@ here=$(dirname -- "${BASH_SOURCE[0]}")
 . "$here/vigil-device-ops.sh"
 
 exec 3>&1 1>&2
-print_banner() { vigil_logo; }
+print_banner() { vigil_logo "$here/../../data/icons/vigil.svg"; }
 log_action() { :; }
 if [ "$1" = --mounted ]; then
     shift
     DEVICE_NUM=$#
+    print_banner
     while true; do
         vigil_menu_heading "$(vigil_text "Périphériques montés" "Mounted resources")"
         index=0

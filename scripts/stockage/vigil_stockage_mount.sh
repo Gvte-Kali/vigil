@@ -357,11 +357,15 @@ IFS='|' read -r SELECTED_KIND SELECTED_DEVICE SELECTED_SIZE SELECTED_MODEL SELEC
 VIGIL_DEVICE_IDENTITY=$(vigil_device_check capture /stockage "/dev/$SELECTED_DEVICE") || exit 1
 export VIGIL_DEVICE_IDENTITY
 
-echo "$(vigil_text "Montage en lecture-écriture de /dev/$SELECTED_DEVICE." "Mounting /dev/$SELECTED_DEVICE read/write.")"
-echo "$(vigil_text "Saisissez OUI (ou YES) si ce périphérique est bien un support de travail." "Type YES (or OUI) if this is a confirmed work drive.")"
 if [ "${VIGIL_DEVICE_NONINTERACTIVE:-}" != 1 ]; then
+    vigil_confirmation_panel "$(vigil_text 'Montage en lecture/écriture' 'Read/write mount')" \
+        "/dev/$SELECTED_DEVICE" /stockage \
+        "$(vigil_text 'Confirmez que ce périphérique est un support de travail.' 'Confirm that this device is a work drive.')"
+    vigil_prompt "$(vigil_text 'Saisissez OUI ou YES ›' 'Type YES or OUI ›')"
     read -r confirmation || exit 0
     case "$confirmation" in OUI|YES) ;; *) exit 0 ;; esac
+else
+    echo "$(vigil_text "Montage en lecture-écriture de /dev/$SELECTED_DEVICE." "Mounting /dev/$SELECTED_DEVICE read/write.")"
 fi
 
 selected="/dev/$SELECTED_DEVICE"

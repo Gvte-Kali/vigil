@@ -233,10 +233,10 @@ report_usb_triage() {
     # le JSON est copie vers le chemin demande pour etre assemble plus tard.
     if [ -n "${VIGIL_MOUNT_TRIAGE_JSON_OUT:-}" ]; then
         if cp -f "$USBHID_JSON" "$VIGIL_MOUNT_TRIAGE_JSON_OUT" 2>/dev/null; then
-            echo -e "$(vigil_text "${GREEN}✅ Triage USB consolidé dans le rapport final (pas de PDF séparé).${NC}" "${GREEN}✅ USB triage included in the final report (no separate PDF).${NC}")"
+            vigil_style 96 "$(vigil_text 'Triage USB inclus dans le rapport final.' 'USB triage included in the final report.')"
             log_action "usb_triage_json" "" "$VIGIL_MOUNT_TRIAGE_JSON_OUT" "success" "Triage USB exporté vers le rapport consolidé"
         else
-            echo -e "$(vigil_text "${YELLOW}⚠️  Échec de l'export du triage USB vers le rapport consolidé.${NC}" "${YELLOW}⚠️  Failed to export USB triage to the consolidated report.${NC}")"
+            vigil_style 93 "$(vigil_text 'Échec de l’export du triage USB.' 'Failed to export the USB triage.')"
             log_action "usb_triage_json" "" "" "warning" "Échec de l'export du JSON de triage"
         fi
     fi
@@ -247,13 +247,13 @@ report_usb_triage() {
             --user "$ACTIVE_USER" --project "$ACTIVE_PROJECT" \
             --dir "$VIGIL_BASE/rapports" --config-dir "$VIGIL_DATA_DIR" 2>&1)
         if [ -n "$PDF_OUT" ] && [ -f "$PDF_OUT" ]; then
-            echo -e "$(vigil_text "${GREEN}✅ Rapport de triage USB généré : $PDF_OUT${NC}" "${GREEN}✅ USB triage report generated: $PDF_OUT${NC}")"
+            vigil_menu_field "$(vigil_text 'Rapport de triage généré' 'USB triage report generated')" "$PDF_OUT"
             log_action "usb_triage_pdf" "" "$PDF_OUT" "success" "Rapport de triage USB généré"
             if [ "$ACTIVE_PROJECT" != "(no-project)" ] && [ -d "$PROJECT_LOG_DIR" ] && [ -w "$PROJECT_LOG_DIR" ]; then
                 cp -f "$PDF_OUT" "$PROJECT_LOG_DIR/" 2>/dev/null || true
             fi
         else
-            echo -e "$(vigil_text "${YELLOW}⚠️  Échec de la génération du rapport de triage PDF.${NC}" "${YELLOW}⚠️  Failed to generate the USB triage PDF.${NC}")"
+            vigil_style 93 "$(vigil_text 'Échec de la génération du PDF de triage.' 'Failed to generate the USB triage PDF.')"
             log_action "usb_triage_pdf" "" "" "warning" "Échec de la génération du PDF de triage"
         fi
     fi

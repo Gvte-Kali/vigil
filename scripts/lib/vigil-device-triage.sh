@@ -91,24 +91,16 @@ run_usb_triage() {
     hid_file="$TRIAGE_DIR/usb_hid.txt"
     prot_file="$TRIAGE_DIR/usb_protected.txt"
 
-    echo ""
-    echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo -e "${BLUE}  $(vigil_text "Triage USB (détection Rubber Ducky)" "USB triage (Rubber Ducky detection)")${role:+ · $role}${NC}"
-    echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo ""
-    echo -e "${YELLOW}$(vigil_text "Débranchez les supports USB à examiner avant de relever les périphériques déjà présents." "Disconnect USB media to be examined before recording the already connected devices.")${NC}"
-    echo ""
+    vigil_menu_heading "$(vigil_text 'Triage USB · contrôle HID' 'USB triage · HID check')${role:+ · $role}"
+    vigil_menu_badge '1;93' '!' "$(vigil_text 'Débranchez les supports USB à examiner avant le relevé initial.' 'Disconnect the USB media to examine before the baseline.')"
+    vigil_menu_item "$(vigil_text Entrée Enter)" "$(vigil_text 'Relever les périphériques déjà présents' 'Record the devices already connected')"
     if [ "$allow_internal" = internal ]; then
-        vigil_style '1;96' "  [Entrée / Enter]  $(vigil_text "Support USB · poursuivre le triage par débranchement/rebranchement" "USB media · continue with disconnect/reconnect triage")"
-        vigil_style '1;93' "  [I]               $(vigil_text "Disque interne · afficher les sources admissibles en lecture seule" "Internal disk · list eligible read-only sources")"
-        vigil_style '1;90' "  [Q]               $(vigil_text "Annuler l’opération" "Cancel the operation")"
+        vigil_menu_item I "$(vigil_text 'Disque interne · sources admissibles en lecture seule' 'Internal disk · eligible read-only sources')"
     fi
+    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
+    vigil_menu_end
     while true; do
-        if [ "$allow_internal" = internal ]; then
-            printf '%s ' "$(vigil_text "Votre choix [Entrée/I/Q] :" "Your choice [Enter/I/Q]:")"
-        else
-            printf '%s ' "$(vigil_text "Appuyez sur Entrée après le débranchement, ou Q pour annuler :" "Press Enter after disconnecting, or Q to cancel:")"
-        fi
+        vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
         read -r HID_ANSWER || return 1
         case "$HID_ANSWER" in
             "") break ;;
@@ -120,19 +112,20 @@ run_usb_triage() {
     usb_snapshot > "$base_file"
     baseline_count=$(grep -cve '^[[:space:]]*$' "$base_file" 2>/dev/null)
     baseline_count=${baseline_count:-0}
-    echo -e "${GREEN}✅ $(vigil_text "Baseline USB enregistrée :" "USB baseline recorded:") $baseline_count $(vigil_text "périphérique(s) présents." "device(s) present.")${NC}"
     log_action "usb_triage" "" "$base_file" "success" "Baseline USB : $baseline_count périphérique(s)"
-    echo ""
-    echo -e "${YELLOW}$(vigil_text "BRANCHEZ maintenant les périphériques USB à analyser." "Connect the USB devices to examine now.")${NC}"
-    echo ""
-    echo -ne "${BOLD}${YELLOW}$(vigil_text "Branchez tous les périphériques à analyser, puis appuyez sur Entrée..." "Connect the devices to examine and press Enter...")${NC}"
+    vigil_menu_heading "$(vigil_text 'Branchement des supports' 'Connect media')"
+    vigil_menu_field "$(vigil_text 'Périphériques au relevé initial' 'Devices at baseline')" "$baseline_count"
+    vigil_menu_item "$(vigil_text Entrée Enter)" "$(vigil_text 'Brancher les supports, puis valider' 'Connect the media, then continue')"
+    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
+    vigil_menu_end
+    vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
     read -r HID_ANSWER || return 1
     [[ "$HID_ANSWER" != [qQ] ]] || return 1
     # Attente de la détection noyau : 10 s avec barre de progression.
     # Le tampon clavier est purgé pendant l'attente : des Entrées tapées
     # pendant le décompte ne doivent PAS être réutilisées plus tard comme
     # réponse à un prompt (bug des doubles Entrée).
-    echo -e "${BLUE}$(vigil_text "Attente de la détection par le noyau (10 s)..." "Waiting for kernel detection (10 s)...")${NC}"
+    vigil_style 96 "$(vigil_text 'Détection par le noyau (10 s)…' 'Waiting for kernel detection (10 s)…')"
     local _total=10 _elapsed=0 _fill="" _k _stage=usb
     case "$role" in
         [Ss]ource) _stage=usb-source ;;
@@ -144,7 +137,7 @@ run_usb_triage() {
         if [ "${VIGIL_EMBEDDED_TERMINAL:-}" = 1 ]; then
             vigil_progress_frame "$_stage" "$((_elapsed * 100 / _total))" "$_elapsed / $_total s"
         else
-            printf "\r  ${BLUE}[%-10s] %d s${NC}" "$_fill" "$_elapsed"
+            printf "\r  [%-10s] %d s" "$_fill" "$_elapsed"
         fi
         # Purge du tampon clavier (Entrées anticipées)
         if [ -t 0 ]; then
@@ -156,14 +149,13 @@ run_usb_triage() {
     if [ "${VIGIL_EMBEDDED_TERMINAL:-}" = 1 ]; then
         vigil_progress_frame "$_stage" 100 "$_total / $_total s" true
     else
-        printf "\r  ${BLUE}[%-10s] %d s${NC}\n" "##########" "$_total"
+        printf "\r  [%-10s] %d s\n" "##########" "$_total"
     fi
     usb_snapshot > "$after_file"
     after_count=$(grep -cve '^[[:space:]]*$' "$after_file" 2>/dev/null)
     after_count=${after_count:-0}
-    if [ -t 1 ]; then clear; fi
+    if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then clear; fi
     print_banner
-    echo -e "${GREEN}✅ $after_count $(vigil_text "périphérique(s) USB détecté(s) au total." "USB device(s) detected in total.")${NC}"
 
     : > "$new_file"
     usb_new_devices "$base_file" "$after_file" > "$new_file"
@@ -210,10 +202,10 @@ run_usb_triage() {
                 echo "$ifname" | triage_tee "/sys/bus/usb/drivers/usbhid/unbind" >/dev/null 2>&1 || true
             done < <(usb_hid_keyboard_ifaces "$devdir")
             if echo 0 | triage_tee "$devdir/authorized" >/dev/null 2>&1; then
-                echo -e "$(vigil_text "${RED}🚨 $(vigil_text "Périphérique blacklisté bloqué :" "Blocked denylisted device:")${NC} ${BOLD}${mfr:-?} ${prod:-?}${NC} ${GREY}($vid:$pid)${NC} ${YELLOW}— non analysable (blacklist)${NC}" "${RED}🚨 Blocked denylisted device:${NC} ${BOLD}${mfr:-?} ${prod:-?}${NC} ${GREY}($vid:$pid)${NC} ${YELLOW}— cannot be analyzed (denylist)${NC}")"
+                vigil_menu_badge '1;93' '!' "$(vigil_text 'Périphérique bloqué · liste d’exclusion' 'Denylisted device blocked') · ${mfr:-?} ${prod:-?} · $vid:$pid"
             else
                 unblockable=$((unblockable + 1))
-                echo -e "${RED}🚨 $(vigil_text "Périphérique blacklisté détecté :" "Denylisted device detected:")${NC} ${BOLD}${mfr:-?} ${prod:-?}${NC} ${GREY}($vid:$pid)${NC} ${RED}$(vigil_text "— ÉCHEC du blocage, DÉBRANCHEZ-LE" "— blocking FAILED, DISCONNECT IT")${NC}"
+                vigil_menu_badge '1;91' '!' "$(vigil_text 'Échec du blocage · débranchez le périphérique' 'Blocking failed · disconnect the device') · ${mfr:-?} ${prod:-?} · $vid:$pid"
             fi
             log_action "usb_triage_hid" "" "$devdir" "alert" "Périphérique blacklisté : ${mfr:-?} ${prod:-?} ($vid:$pid) — blocage appliqué"
             HID_BLOCKED_PORTS+=("$port")
@@ -225,23 +217,14 @@ run_usb_triage() {
             if usb_is_listed "$devdir" "$USB_WHITELIST_FILE"; then
                 protected=$((protected + 1))
                 echo "$busdev" >> "$prot_file"
-                echo -e "$(vigil_text "${GREEN}  ✅ $(vigil_text "Clavier HID whitelisté :" "Allowlisted HID keyboard:") ${BOLD}${mfr:-?} ${prod:-?}${NC}  ${GREY}($vid:$pid) — frappes actives (whitelist).${NC}" "${GREEN}  ✅ Allowlisted HID keyboard: ${BOLD}${mfr:-?} ${prod:-?}${NC}  ${GREY}($vid:$pid) — keystrokes enabled (allowlist).${NC}")"
+                vigil_menu_badge '1;92' '!' "$(vigil_text 'Clavier autorisé · frappes actives' 'Allowlisted keyboard · keystrokes enabled') · ${mfr:-?} ${prod:-?} · $vid:$pid"
                 log_action "usb_triage_hid" "" "$devdir" "warning" "Clavier HID whitelisté (non bloqué) : ${mfr:-?} ${prod:-?} ($vid:$pid)"
                 continue
             fi
-            local _bar="" _i
-            for (( _i=0; _i<66; _i++ )); do _bar="${_bar}━"; done
-            echo ""
-            echo -e "${RED}┏${_bar}┓${NC}"
-            echo -e "$(vigil_text "${RED}┃  ⚠ PÉRIPHÉRIQUE SUSPECT DÉTECTÉ${NC}" "${RED}┃  ⚠ SUSPICIOUS DEVICE DETECTED${NC}")"
-            echo -e "${RED}┗${_bar}┛${NC}"
-            echo ""
-            echo -e "  ${BOLD}$(vigil_text "Périphérique détecté :" "Device detected:")${NC} ${BOLD}${mfr:-?} ${prod:-?}${NC}  ${GREY}($vid:$pid)${NC}"
-            echo -e "$(vigil_text "  ${GREY}Un périphérique de stockage ne se présente jamais comme un clavier :${NC}" "  ${GREY}A storage device should not appear as a keyboard:${NC}")"
-            echo -e "$(vigil_text "  ${GREY}par sécurité ses frappes sont BLOQUÉES automatiquement et il ne peut${NC}" "  ${GREY}for safety, its keystrokes are BLOCKED automatically and it${NC}")"
-            echo -e "$(vigil_text "  ${GREY}pas être monté. Pour whitelister un clavier/souris de travail, utilisez${NC}" "  ${GREY}cannot be mounted. To allowlist a trusted keyboard/mouse, use${NC}")"
-            echo -e "$(vigil_text "  ${GREY}la GUI USB (Accueil > Configuration > Périphériques USB).${NC}" "  ${GREY}the USB GUI (Home > Configuration > USB devices).${NC}")"
-            echo ""
+            vigil_menu_heading "$(vigil_text 'Périphérique suspect' 'Suspicious device')"
+            vigil_menu_emphasis "${mfr:-?} ${prod:-?} · $vid:$pid"
+            vigil_menu_badge '1;93' HID "$(vigil_text 'Interface clavier détectée. Vigil tente de bloquer les frappes.' 'Keyboard interface detected. Vigil is attempting to block keystrokes.')"
+            vigil_menu_end
             HID_ALERT_COUNT=$((HID_ALERT_COUNT + 1))
             echo "${busdev}|${vid}|${pid}|${mfr}|${prod}|${ser}" >> "$hid_file"
             HID_LISTING+=("${mfr:-?} ${prod:-?}|${vid}:${pid}|${ser:-}")
@@ -260,11 +243,11 @@ run_usb_triage() {
             done < <(usb_hid_keyboard_ifaces "$devdir")
             if [ "$one_blocked" -gt 0 ] && [ "$interface_failures" -eq 0 ]; then
                 blocked=$((blocked + 1))
-                echo -e "${RED}🚨 $(vigil_text "Clavier HID détecté :" "HID keyboard detected:")${NC} ${BOLD}${mfr:-?} ${prod:-?}${NC} ${GREY}($vid:$pid)${NC} ${YELLOW}$(vigil_text "— frappes bloquées, non montable" "— keystrokes blocked, device cannot be mounted")${NC}"
+                vigil_menu_badge '1;93' '!' "$(vigil_text 'Frappes bloquées · montage exclu' 'Keystrokes blocked · mounting excluded') · ${mfr:-?} ${prod:-?} · $vid:$pid"
                 log_action "usb_triage_hid" "" "$devdir" "alert" "Clavier HID détecté et bloqué : ${mfr:-?} ${prod:-?} ($vid:$pid, série $ser)"
             else
                 unblockable=$((unblockable + 1))
-                echo -e "${RED}🚨 $(vigil_text "Clavier HID détecté :" "HID keyboard detected:")${NC} ${BOLD}${mfr:-?} ${prod:-?}${NC} ${GREY}($vid:$pid)${NC} ${RED}$(vigil_text "— ÉCHEC du blocage, DÉBRANCHEZ-LE" "— blocking FAILED, DISCONNECT IT")${NC}"
+                vigil_menu_badge '1;91' '!' "$(vigil_text 'Échec du blocage · débranchez le clavier' 'Blocking failed · disconnect the keyboard') · ${mfr:-?} ${prod:-?} · $vid:$pid"
                 log_action "usb_triage_hid" "" "$devdir" "alert" "Clavier HID détecté, ÉCHEC du blocage : ${mfr:-?} ${prod:-?} ($vid:$pid)"
             fi
         fi
@@ -274,13 +257,31 @@ run_usb_triage() {
     TRIAGE_NEW_COUNT=$new_count
     TRIAGE_BLOCKED=$blocked
     TRIAGE_UNBLOCKABLE=$unblockable
+    vigil_menu_heading "$(vigil_text 'Résumé du triage USB' 'USB triage summary')"
+    vigil_menu_field "$(vigil_text 'Détectés après branchement' 'Detected after connection')" "$after_count"
+    vigil_menu_field "$(vigil_text 'Nouveaux périphériques' 'New devices')" "$new_count"
+    if [ "$unblockable" -gt 0 ]; then
+        vigil_menu_badge '1;91' HID "$(vigil_text 'Échec du blocage' 'Blocking failed') · $unblockable"
+    elif [ "$HID_ALERT_COUNT" -gt 0 ]; then
+        vigil_menu_badge '1;93' HID "$(vigil_text 'Alertes clavier' 'Keyboard alerts') · $HID_ALERT_COUNT"
+    else
+        vigil_menu_badge '1;92' HID "$(vigil_text 'Aucun clavier suspect détecté' 'No suspicious keyboard detected')"
+    fi
+    if [ "$BL_COUNT" -gt 0 ] || [ "$protected" -gt 0 ] || [ "$blocked" -gt 0 ]; then
+        vigil_menu_field "$(vigil_text 'Claviers bloqués / autorisés' 'Keyboards blocked / allowed')" "$blocked / $protected"
+        vigil_menu_field "$(vigil_text 'Entrées sur liste d’exclusion' 'Denylisted entries')" "$BL_COUNT"
+    fi
+    if ! declare -F report_usb_triage >/dev/null; then
+        vigil_menu_field "$(vigil_text Rapport Report)" "$(vigil_text 'Aucun rapport séparé pour cette opération' 'No separate report for this operation')"
+    elif [ -n "${VIGIL_MOUNT_TRIAGE_JSON_OUT:-}" ]; then
+        vigil_menu_field "$(vigil_text Rapport Report)" "$(vigil_text Consolidé Consolidated)"
+    else
+        vigil_menu_field "$(vigil_text Rapport Report)" "$(vigil_text 'PDF de triage' 'USB triage PDF')"
+    fi
+    vigil_menu_end
     if declare -F report_usb_triage >/dev/null; then
         report_usb_triage "$new_file" "$hid_file" "$prot_file" "$baseline_count" \
             "$after_count" "$new_count" "$protected" "$blocked" "$unblockable"
-    fi
-    if [ "$HID_ALERT_COUNT" -eq 0 ]; then
-        echo ""
-        echo -e "$(vigil_text "${GREEN}✅ Aucun clavier HID détecté parmi les $new_count nouveau(x) périphérique(s).${NC}" "${GREEN}✅ No HID keyboard found among the $new_count new device(s).${NC}")"
     fi
     log_action "usb_triage" "" "$after_file" "success" "Triage terminé : $new_count nouveau(x), $HID_ALERT_COUNT HID clavier, $protected protégé(s), $blocked bloqué(s)"
 }
@@ -295,7 +296,8 @@ display_usb_devices() {
     local -A _DISK_ORDER=()
     local -a _DISK_SEQ=()
     local i KIND DEVICE_NAME DEVICE_SIZE DEVICE_MODEL FSTYPE LABEL PARTTYPE PKNAME
-    local _disk_key _dsize _dmodel _key _partinfo access mode _name _vidpid _ser
+    local _disk_key _dsize _dmodel _key mode _name _vidpid _ser
+    vigil_menu_emphasis "$(vigil_text 'Entrées admissibles' 'Eligible entries') · ${#USB_DEVICES[@]}"
     for i in "${!USB_DEVICES[@]}"; do
         IFS='|' read -r KIND DEVICE_NAME DEVICE_SIZE DEVICE_MODEL FSTYPE LABEL PARTTYPE PKNAME <<< "${USB_DEVICES[$i]}"
         if [ "$KIND" = "part" ]; then
@@ -313,9 +315,8 @@ display_usb_devices() {
     for _disk_key in ${_DISK_SEQ[@]+"${_DISK_SEQ[@]}"}; do
         _dsize=${PARENT_SIZE["$_disk_key"]:-?}
         _dmodel=${PARENT_MODEL["$_disk_key"]:-?}
-        vigil_menu_field "$(vigil_text Disque Disk)" "/dev/$_disk_key"
-        vigil_menu_field "$(vigil_text Taille Size)" "$_dsize"
-        vigil_menu_field "$(vigil_text Modèle Model)" "$_dmodel"
+        vigil_menu_emphasis "$(vigil_text Disque Disk) · /dev/$_disk_key"
+        vigil_menu_field "$(vigil_text 'Capacité / modèle' 'Capacity / model')" "$_dsize · $_dmodel"
         for i in "${!USB_DEVICES[@]}"; do
             IFS='|' read -r KIND DEVICE_NAME DEVICE_SIZE DEVICE_MODEL FSTYPE LABEL PARTTYPE PKNAME <<< "${USB_DEVICES[$i]}"
             if [ "$KIND" = "part" ]; then _key="$PKNAME"; else _key="$DEVICE_NAME"; fi
@@ -326,50 +327,56 @@ display_usb_devices() {
                 vigil_menu_field "$(vigil_text Partitions Partitions)" "$FSTYPE"
             else
                 vigil_menu_item "$((i+1))" "/dev/$DEVICE_NAME"
-                vigil_menu_field "$(vigil_text Taille Size)" "$DEVICE_SIZE"
-                vigil_menu_field "FS" "${FSTYPE:-?}"
-                [ -z "$LABEL" ] || vigil_menu_field "$(vigil_text Volume Volume)" "$LABEL"
+                vigil_menu_field "$(vigil_text 'Taille / FS' 'Size / FS')" "$DEVICE_SIZE · ${FSTYPE:-?}"
+                [ -z "$LABEL" ] || vigil_menu_emphasis "$(vigil_text Volume Volume) · $LABEL"
                 [ -z "$PARTTYPE" ] || vigil_menu_field "$(vigil_text Type Type)" "$PARTTYPE"
             fi
-            vigil_menu_field "$(vigil_text "Accès bloc" "Block access")" "$mode"
+            case "$mode" in
+                RO) vigil_menu_badge '1;92' RO "$(vigil_text 'Accès bloc · lecture seule' 'Block access · read-only')" ;;
+                RW) vigil_menu_badge '1;39' RW "$(vigil_text 'Accès bloc · lecture/écriture' 'Block access · read/write')" ;;
+                *) vigil_menu_badge '1;93' '?' "$(vigil_text 'Accès bloc non confirmé' 'Block access unconfirmed')" ;;
+            esac
         done
     done
     vigil_menu_end
     # --- Périphériques HID détectés au triage (non montables) ---
     if [ "${HID_ALERT_COUNT:-0}" -gt 0 ]; then
-        echo ""
-        echo -e "$(vigil_text "${RED}${BOLD}🚨 PÉRIPHÉRIQUE(S) SUSPECT(S) — exclus de la sélection :${NC}" "${RED}${BOLD}🚨 SUSPICIOUS DEVICE(S) — excluded from selection:${NC}")"
+        vigil_menu_heading "$(vigil_text 'Alertes HID · exclus de la sélection' 'HID alerts · excluded from selection')"
         local _hid
         for _hid in "${HID_LISTING[@]}"; do
             IFS='|' read -r _name _vidpid _ser <<< "$_hid"
-            echo -e "$(vigil_text "  ${RED}${BOLD}• ${_name}${NC}  ${GREY}(réf. ${_vidpid}, n° série ${_ser:-absent})${NC}" "  ${RED}${BOLD}• ${_name}${NC}  ${GREY}(ref. ${_vidpid}, serial ${_ser:-missing})${NC}")"
+            vigil_menu_badge '1;93' HID "$_name · $_vidpid"
+            vigil_menu_field "$(vigil_text Série Serial)" "${_ser:-—}"
         done
-        echo -e "$(vigil_text "${RED}    Ces périphériques se font passer pour des claviers : leurs frappes${NC}" "${RED}    These devices impersonate keyboards: their keystrokes${NC}")"
-        echo -e "$(vigil_text "${RED}    sont bloquées et ils ne peuvent PAS être sélectionnés.${NC}" "${RED}    are blocked and they CANNOT be selected.${NC}")"
-        if declare -F report_usb_triage >/dev/null; then
-            echo -e "$(vigil_text "${RED}    Voir le rapport PDF de triage ou le rapport consolidé.${NC}" "${RED}    See the USB triage PDF or consolidated report.${NC}")"
-        fi
+        vigil_menu_end
     fi
 }
 
 # Return 2 for refresh and 1 for cancellation. The caller owns the inventory.
 select_usb_device() {
     local number
+    vigil_menu_heading "$(vigil_text 'Sélection' 'Selection') · $1"
+    if [ "$DEVICE_NUM" -gt 0 ]; then
+        vigil_menu_item "1–$DEVICE_NUM" "$(vigil_text 'Choisir une entrée' 'Choose an entry')"
+    fi
+    vigil_menu_item R "$(vigil_text Actualiser Refresh)"
+    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
+    vigil_menu_end
     while true; do
-        echo -ne "$(vigil_text "${BOLD}${YELLOW}Entrez le numéro du périphérique $1, \"r\" pour rafraîchir la liste, ou \"q\" pour quitter : ${NC}" "${BOLD}${YELLOW}Enter the device number $1, \"r\" to refresh, or \"q\" to quit: ${NC}")"
+        vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
         if ! read -r number || [[ "$number" == [qQ] ]]; then
-            echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"
+            vigil_style 93 "$(vigil_text 'Annulé.' 'Cancelled.')"
             return 1
         fi
         if [[ "$number" == [rR] ]]; then
-            echo -e "$(vigil_text "${YELLOW}Rafraîchissement de la liste des périphériques...${NC}" "${YELLOW}Refreshing device list...${NC}")"
+            vigil_style 93 "$(vigil_text 'Rafraîchissement de la liste…' 'Refreshing device list…')"
             return 2
         fi
         if [[ "$number" =~ ^[0-9]{1,8}$ ]] && (( 10#$number >= 1 && 10#$number <= DEVICE_NUM )); then
             SELECTED_INDEX=$((10#$number - 1))
             return 0
         fi
-        echo -e "${RED}❌ $(vigil_text "Numéro invalide." "Invalid number.") $(vigil_text "Entrez un numéro entre 1 et $DEVICE_NUM." "Enter a number between 1 and $DEVICE_NUM.")${NC}"
+        vigil_style 91 "$(vigil_text "Entrez un numéro entre 1 et $DEVICE_NUM." "Enter a number between 1 and $DEVICE_NUM.")"
     done
 }
 
@@ -423,8 +430,13 @@ select_usb_devices() {
     local answer number index kind name size model parent
     local -a choices
     local -A selected whole
+    vigil_menu_heading "$(vigil_text 'Sélection multiple' 'Multiple selection')"
+    vigil_menu_item '1,2' "$(vigil_text 'Choisir plusieurs entrées' 'Choose multiple entries')"
+    vigil_menu_item all "$(vigil_text 'Tout sélectionner' 'Select all')"
+    vigil_menu_item Q "$(vigil_text Annuler Cancel)"
+    vigil_menu_end
     while true; do
-        printf '%s ' "$(vigil_text 'Sélection [1,2 / all / q] :' 'Selection [1,2 / all / q]:')"
+        vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
         read -r answer || return 1
         case "$answer" in q|Q) return 1 ;; esac
         selected=(); whole=()
@@ -439,7 +451,7 @@ select_usb_devices() {
             done
         fi
         if [ "${#selected[@]}" -eq 0 ]; then
-            printf '%s\n' "$(vigil_text 'Sélection invalide.' 'Invalid selection.')"
+            vigil_style 91 "$(vigil_text 'Sélection invalide.' 'Invalid selection.')"
             continue
         fi
         for index in "${!selected[@]}"; do

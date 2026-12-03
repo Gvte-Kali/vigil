@@ -9,7 +9,7 @@ LIBRARY = Path(__file__).resolve().parents[1] / "scripts/lib/vigil-device-triage
 
 class USBTriageSelectionTest(unittest.TestCase):
     def shell(self, script, *args, input=""):
-        return subprocess.run(["bash", "-uc", 'source "$1"; shift; ' + script, "_", str(LIBRARY), *args],
+        return subprocess.run(["bash", "-uc", 'source "${1%/*}/vigil-terminal.sh"; source "$1"; shift; ' + script, "_", str(LIBRARY), *args],
                               input=input, text=True, capture_output=True, check=True).stdout
 
     def test_connection_identity_does_not_depend_on_serial(self):
@@ -33,3 +33,49 @@ class USBTriageSelectionTest(unittest.TestCase):
         """
         self.assertTrue(self.shell(script, input="all\n").endswith("[0 3]"))
         self.assertTrue(self.shell(script, input="2,4,2\n").endswith("[1 3]"))
+
+    def test_grouped_render_keeps_original_indexes_and_wraps_special_labels(self):
+        import re
+        import unicodedata
+
+        rows = [
+            "part|sdb1|4G|Disk|ext4|Volume A|Linux|sdb",
+            "whole|sdb|8G|Disk|2",
+            "part|sdc1|4G|Disk|ntfs|Archive B|Data|sdc",
+            "part|sdb2|4G|Disk|ext4|Données 新新新新新新 très longues \\ [!]\x07\u202e|Data|sdb",
+        ]
+        for count, expected in ((1, [1]), (2, [1, 2]), (4, [1, 2, 4, 3])):
+            with self.subTest(count=count):
+                result = self.shell('''
+                    COLUMNS=32
+                    VIGIL_LANG=en
+                    USB_DEVICES=("$@")
+                    DEVICE_NUM=$#
+                    declare -A PARENT_SIZE=([sdb]=8G [sdc]=4G)
+                    declare -A PARENT_MODEL=([sdb]='Fixture A' [sdc]='Fixture B')
+                    declare -A DEVICE_ACCESS=([sdb]=RO [sdb1]=RO [sdb2]=RO [sdc1]=RW)
+                    display_usb_devices
+                    select_usb_device 'to select'
+                    printf '\\nINDEX=%s\\n' "$SELECTED_INDEX"
+                ''', *rows[:count], input=f"{count}\n")
+                inventory, selection = result.split("Selection · to select", 1)
+                self.assertEqual(list(map(int, re.findall(r"│ \[(\d+)\] ", inventory))), expected)
+                self.assertIn(f"INDEX={count - 1}", selection)
+                self.assertNotIn(chr(7), result)
+                self.assertNotIn("\u202e", result)
+                self.assertNotIn("\ufffd", result)
+                if count == 4:
+                    self.assertIn("Données", result)
+                    self.assertIn("[RW]", result)
+                    self.assertIn("[RO]", result)
+                    self.assertEqual(result.count("新"), 6)
+                for line in result.splitlines():
+                    columns = sum(2 if unicodedata.east_asian_width(c) in {"W", "F"} else 1 for c in line)
+                    self.assertLessEqual(columns, 32, line)
+
+    def test_mounted_selector_keeps_machine_output_separate(self):
+        bridge = LIBRARY.with_name("vigil-device-select.sh")
+        result = subprocess.run(["bash", str(bridge), "--mounted", "/investigation/a", "/investigation/b"],
+                                input="2\n", text=True, capture_output=True, check=True)
+        self.assertEqual(result.stdout, "1\n")
+        self.assertIn("[2] /investigation/b", result.stderr)

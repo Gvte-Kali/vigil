@@ -171,10 +171,11 @@ if [ ${#MOUNT_POINTS[@]} -eq 0 ]; then
     exit 0
 fi
 
-echo -e "$(vigil_text "${GREEN}Peripheriques montes detectes :${NC}" "${GREEN}Mounted devices found:${NC}")"
+vigil_menu_heading "$(vigil_text 'Périphériques à démonter' 'Resources to unmount')"
 for mount_point in "${MOUNT_POINTS[@]}"; do
-    echo -e "${BLUE}  - ${mount_point}${NC}"
+    vigil_menu_emphasis "$mount_point"
 done
+vigil_menu_end
 
 # --- 2. Demontage de chaque peripherique ---
 for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do

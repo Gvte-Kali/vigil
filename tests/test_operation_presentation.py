@@ -34,8 +34,8 @@ class OperationPresentationTest(unittest.TestCase):
                                         env={**os.environ, "VIGIL_LANG": "en", "NO_COLOR": "1"})
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertEqual(result.stdout, "")
-                self.assertIn("disconnect/reconnect triage", result.stderr)
-                self.assertIn("list eligible read-only sources", result.stderr)
+                self.assertIn("Disconnect the USB media to examine", result.stderr)
+                self.assertIn("eligible read-only sources", result.stderr)
                 if status == 3:
                     self.assertIn("Invalid choice.", result.stderr)
 

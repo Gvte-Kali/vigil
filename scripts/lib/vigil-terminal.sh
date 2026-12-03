@@ -144,26 +144,111 @@ vigil_maintenance_exit() {
 }
 
 # Presentation only: callers retain all selection and authorization logic.
-# Shell quoting makes control characters in device names visible.
+vigil_menu_width() {
+    local columns=${COLUMNS:-} dimensions
+    if [[ ! "$columns" =~ ^[0-9]{2,4}$ ]] && [ -t 1 ]; then
+        dimensions=$(stty size <&1 2>/dev/null) || dimensions=
+        columns=${dimensions##* }
+    fi
+    [[ "$columns" =~ ^[1-9][0-9]{1,3}$ ]] || columns=72
+    (( columns >= 20 )) || columns=20
+    (( columns <= 72 )) || columns=72
+    printf '%s\n' "$columns"
+}
+
+vigil_menu_literal() {
+    local LC_ALL=C.UTF-8 value=$1 marker
+    # Directional overrides can visually rearrange a device label.
+    for marker in $'\u061c' $'\u200e' $'\u200f' $'\u202a' $'\u202b' $'\u202c' $'\u202d' $'\u202e' $'\u2066' $'\u2067' $'\u2068' $'\u2069'; do
+        value=${value//"$marker"/?}
+    done
+    if [[ "$value" == *[[:cntrl:]]* ]]; then
+        printf '%q' "$value"
+    else
+        printf '%s' "$value"
+    fi
+}
+
+# Wrap on character boundaries. Reserve two columns for non-ASCII characters.
+vigil_menu_wrap() {
+    local LC_ALL=C.UTF-8 value=$1 limit=$2 chunk='' char last=0 used=0 size i=0
+    while [ "$i" -lt "${#value}" ]; do
+        char=${value:i:1}
+        case $char in [\ -~]) size=1 ;; *) size=2 ;; esac
+        if (( used + size > limit )); then
+            if (( last > 0 )); then
+                printf '%s\n' "${chunk:0:last}"
+                i=$((i - ${#chunk} + last + 1))
+                last=0
+                chunk=''
+                used=0
+                continue
+            fi
+            printf '%s\n' "$chunk"
+            chunk=''
+            used=0
+        fi
+        [ "$char" != ' ' ] || last=${#chunk}
+        chunk+=$char
+        used=$((used + size))
+        i=$((i + 1))
+    done
+    printf '%s\n' "$chunk"
+}
+
+vigil_menu_row() {
+    local tone=$1 prefix=$2 value line width label_tone
+    value=$(vigil_menu_literal "$3")
+    width=$(vigil_menu_width)
+    label_tone=${4:-$tone}
+    vigil_menu_wrap "$value" "$((width - 3 - ${#prefix}))" | while IFS= read -r line; do
+        if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR+x}" ]; then
+            printf '\033[96m│\033[0m \033[%sm%s\033[0m\033[%sm%s\033[0m\n' "$tone" "$prefix" "$label_tone" "$line"
+        else
+            printf '│ %s%s\n' "$prefix" "$line"
+        fi
+        prefix=
+    done
+}
+
 vigil_menu_heading() {
-    vigil_style '1;96' "┌─ $1"
+    local width
+    width=$(vigil_menu_width)
+    printf '\n'
+    vigil_menu_rule '┌' "$width"
+    vigil_menu_row '1;96' '' "$1"
+}
+vigil_menu_rule() {
+    local rule
+    printf -v rule '%*s' "$(($2 - 2))" ''
+    vigil_style 96 "$1${rule// /─}"
 }
 vigil_menu_item() {
-    printf '│ [%s] %q\n' "$1" "$2"
+    vigil_menu_row '1;96' "[$1] " "$2" '1'
 }
 vigil_menu_field() {
-    printf '│   %s: %q\n' "$1" "$2"
+    vigil_menu_row 39 '' "$1 · $2"
+}
+vigil_menu_emphasis() {
+    vigil_menu_row '1;39' '' "$1"
+}
+vigil_menu_badge() {
+    vigil_menu_row "$1" "[$2] " "$3" 39
 }
 vigil_menu_end() {
-    vigil_style 96 '└────────────────────────────────────────'
+    vigil_menu_rule '└' "$(vigil_menu_width)"
 }
 vigil_prompt() {
-    printf '%s ' "$1"
+    if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR+x}" ]; then
+        printf '\033[1;96m%s\033[0m ' "$1"
+    else
+        printf '%s ' "$1"
+    fi
 }
 vigil_confirmation_panel() {
     vigil_menu_heading "$1"
-    vigil_menu_field Source "$2"
-    vigil_menu_field Destination "$3"
-    vigil_style '1;91' "│ [!] $4"
+    vigil_menu_emphasis "$(vigil_text Source Source) · $2"
+    vigil_menu_emphasis "$(vigil_text Destination Destination) · $3"
+    vigil_menu_badge "${5:-1;93}" '!' "$4"
     vigil_menu_end
 }

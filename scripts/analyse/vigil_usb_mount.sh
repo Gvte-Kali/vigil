@@ -524,7 +524,10 @@ fi
         vigil_device_check mount /investigation "/dev/$SELECTED_DEVICE" || exit 1
 
         # --- 5/6. Montage selon le kind d'entrée sélectionnée ---
-        echo -e "$(vigil_text "\n${YELLOW}Montage en lecture seule...${NC}" "\n${YELLOW}Mounting read-only...${NC}")"
+        vigil_menu_heading "$(vigil_text 'Montage en lecture seule' 'Read-only mount')"
+        vigil_menu_emphasis "/dev/$SELECTED_DEVICE"
+        vigil_menu_field "$(vigil_text Destination Destination)" /investigation
+        vigil_menu_end
 
         if [ "$SELECTED_KIND" = "whole" ]; then
             # Monter toutes les partitions du disque sous /investigation/<disk>/<part>

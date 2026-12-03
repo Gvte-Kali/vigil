@@ -54,13 +54,21 @@ case "$action" in
         done
         DEVICE_NUM=${#USB_DEVICES[@]}
         if [ "$DEVICE_NUM" -eq 0 ]; then
-            echo -e "${RED}❌ Aucun périphérique admissible : $title.${NC}"
-        else
-            echo -e "${GREEN}✅ $DEVICE_NUM périphérique(s) détecté(s) :${NC}"
+            vigil_style 93 "$(vigil_text 'Aucun périphérique admissible.' 'No eligible device.')"
         fi
         display_usb_devices "$title"
         select_usb_device "$prompt" || exit "$?"
         printf '%s\n' "$SELECTED_INDEX" >&3
+        ;;
+    confirm)
+        vigil_confirmation_panel "$1" "$2" "$3" "$4" "$5"
+        ;;
+    destinations)
+        vigil_menu_heading "$(vigil_text 'Destination de l’image' 'Image destination')"
+        vigil_menu_item 1 "$(vigil_text 'Dossier local' 'Local folder')"
+        vigil_menu_item 2 "$(vigil_text 'Partition USB externe' 'External USB partition')"
+        vigil_menu_item Q "$(vigil_text Annuler Cancel)"
+        vigil_menu_end
         ;;
     *) exit 4 ;;
 esac

@@ -133,7 +133,8 @@ class AcquisitionTest(unittest.TestCase):
                 run_usb_triage Source
             """, "fixture", str(library), tmp],
                 input="\n\n", text=True, capture_output=True, check=True)
-            self.assertIn("Baseline USB enregistrée", result.stdout)
+            self.assertIn("Périphériques au relevé initial · 2", result.stdout)
+            self.assertIn("Nouveaux périphériques · 3", result.stdout)
             self.assertEqual((Path(tmp) / "usb_new.txt").read_text().splitlines(), [
                 "1:8|99-1|1234|5678|||keyboard", "1:9|99-2|1234|5678|||mouse",
                 "1:10|99-3|1234|5678|||drive",
