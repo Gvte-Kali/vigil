@@ -17,7 +17,7 @@ def send(event, path=None):
     if not path:
         return False
     try:
-        payload = (json.dumps({"version": 1, **event}, ensure_ascii=False) + "\n").encode()
+        payload = (json.dumps({"version": 1, "workflow_phase": os.environ.get("VIGIL_WORKFLOW_PHASE", ""), **event}, ensure_ascii=False) + "\n").encode()
         if len(payload) > 1024 * 1024:
             return False
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:

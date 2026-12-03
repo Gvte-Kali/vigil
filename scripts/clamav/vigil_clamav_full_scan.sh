@@ -107,9 +107,10 @@ workflow_render_start() {
 }
 workflow_render_close() {
     if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
-        printf '%s\n' '{"type":"close"}' | python3 "$VIGIL_RENDER_CLIENT" || true
+        local closed=0
+        printf '%s\n' '{"type":"close"}' | python3 "$VIGIL_RENDER_CLIENT" && closed=1
         if [ -n "${WORKFLOW_RENDER_PID:-}" ]; then
-            kill "$WORKFLOW_RENDER_PID" 2>/dev/null || true
+            if [ "$closed" -ne 1 ]; then kill "$WORKFLOW_RENDER_PID" 2>/dev/null || true; fi
             wait "$WORKFLOW_RENDER_PID" 2>/dev/null || true
         fi
         unset VIGIL_RENDER_SOCKET
@@ -120,8 +121,13 @@ workflow_run() {
     if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then "$@"; return; fi
     local -a rc
     # Preserve stdin for explicit operator prompts; only capture diagnostic output.
-    "$@" 2>&1 | python3 "$VIGIL_RENDER_CLIENT" stream
-    rc=("${PIPESTATUS[@]}")
+    if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
+        "$@" 2>&1 | tee -a -- "$VIGIL_ANTIVIRUS_REPORT_RUN/terminal-diagnostics.log" | python3 "$VIGIL_RENDER_CLIENT" stream
+        rc=("${PIPESTATUS[@]}")
+    else
+        "$@" 2>&1 | python3 "$VIGIL_RENDER_CLIENT" stream
+        rc=("${PIPESTATUS[@]}")
+    fi
     return "${rc[0]}"
 }
 workflow_notice() {
@@ -302,6 +308,9 @@ if [ "$GEN_PDF" = 1 ]; then
         phase "$(vigil_text "[5/5] Génération du rapport PDF" "[5/5] PDF report generation")"
         workflow_run python3 "$report_tool" publish "$VIGIL_ANTIVIRUS_REPORT_RUN" "$report_name" "$report_started" \
             "$ACTIVE_USER" "${VIGIL_LEGACY_PROJECT:-}" "$_scan_rc" "$workflow_status" || report_status=$?
+        if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
+            jq -cn --arg title "$(vigil_text 'VIGIL / RÉSULTAT FINAL' 'VIGIL / FINAL RESULT')" --arg scan "$_scan_rc" --arg workflow "$workflow_status" --arg report "$report_status" '{type:"result",title:$title,rows:[["ClamAV", $scan],["Workflow exit code",$workflow],["PDF exit code",$report]]}' | python3 "$VIGIL_RENDER_CLIENT" || true
+        fi
         workflow_render_close
         if [ "$workflow_status" -eq 0 ]; then exit "$report_status"; fi
         if [ "$report_status" -eq 2 ] && [ "$workflow_status" -eq 1 ]; then exit 2; fi
@@ -335,6 +344,7 @@ else
 fi
 
 if [ "$MOUNTED_ONLY" -eq 0 ] && [ ! -f "$MOUNT_SCRIPT" ]; then
+    workflow_render_close
     echo -e "${RED}❌ Script de montage introuvable : $MOUNT_SCRIPT${NC}"
     ERRORS=$((ERRORS + 1))
     echo ""
@@ -371,7 +381,7 @@ else
     _mount_rc=$?
 fi
 if [ "$_mount_rc" -eq 3 ]; then
-    printf '%s\n' "$(vigil_text 'Montage partiel. Analyse des volumes montés et démontage en fin de parcours.' 'Partial mounting. Scanning mounted volumes and unmounting at the end.')"
+    workflow_notice "$(vigil_text 'Montage partiel. Analyse des volumes montés et démontage en fin de parcours.' 'Partial mounting. Scanning mounted volumes and unmounting at the end.')"
     ERRORS=$((ERRORS + 1))
 elif [ "$_mount_rc" -ne 0 ]; then
     workflow_render_close
@@ -410,7 +420,7 @@ fi
 phase "$(vigil_text "[2/5] Analyse antivirus — ClamAV" "[2/5] Antivirus analysis — ClamAV")"
 
 if [ ! -f "$SCAN_SCRIPT" ]; then
-    echo -e "${RED}❌ Script de scan introuvable : $SCAN_SCRIPT${NC}"
+    workflow_notice "❌ $(vigil_text 'Script de scan introuvable' 'Scan script missing') : $SCAN_SCRIPT"
     ERRORS=$((ERRORS + 1))
 else
     # Mode non-interactif : tous les dossiers, confirmation auto, commentaire vide.
@@ -418,7 +428,7 @@ else
     workflow_run bash "$SCAN_SCRIPT" "${SCAN_ARGS[@]}" --all --yes --comment "" --user "$ACTIVE_USER"
     _scan_rc=$?
     if [ "$_scan_rc" -ne 0 ]; then
-        echo -e "${RED}❌ Le scan antivirus a signalé une erreur (code $_scan_rc).${NC}"
+        workflow_notice "❌ $(vigil_text 'Erreur du scan antivirus' 'Antivirus scan error') (code $_scan_rc)."
         ERRORS=$((ERRORS + 1))
     fi
 fi
@@ -444,10 +454,10 @@ if [ -f "$ENRICH_SCRIPT" ]; then
     enrichment_rc=$?
     if [ "$enrichment_rc" -ne 0 ]; then
         ERRORS=$((ERRORS + 1))
-        echo "$(vigil_text "Contrôles complémentaires incomplets (code $enrichment_rc)." "Additional checks incomplete (code $enrichment_rc).")"
+        workflow_notice "$(vigil_text "Contrôles complémentaires incomplets (code $enrichment_rc)." "Additional checks incomplete (code $enrichment_rc).")"
     fi
 else
-    echo "$(vigil_text "Moteur de contrôles complémentaires introuvable." "Additional-check engine missing.")" >&2
+    workflow_notice "$(vigil_text "Moteur de contrôles complémentaires introuvable." "Additional-check engine missing.")"
     if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then
         printf '{"profile":"%s","coverage":"partial","coverage_issues":["enrichment engine missing"],"findings":[],"counts":{},"engines":{}}\n' "$SCAN_PROFILE" > "$enrich_out"
     fi
@@ -461,26 +471,26 @@ else
 fi
 
 if [ "$MOUNTED_ONLY" -eq 1 ]; then
-    echo "$(vigil_text "Supports conservés montés : démontage laissé à l’opérateur." "Devices remain mounted: unmounting is left to the operator.")"
+    workflow_notice "$(vigil_text "Supports conservés montés : démontage laissé à l’opérateur." "Devices remain mounted: unmounting is left to the operator.")"
 elif [ ! -f "$UMOUNT_SCRIPT" ]; then
-    echo -e "${RED}❌ Script de démontage introuvable : $UMOUNT_SCRIPT${NC}"
+    workflow_notice "❌ $(vigil_text 'Script de démontage introuvable' 'Unmount script missing') : $UMOUNT_SCRIPT"
     ERRORS=$((ERRORS + 1))
 else
     VIGIL_CASE_INTEGRITY=auto workflow_run bash "$UMOUNT_SCRIPT"
     _umount_rc=$?
     if [ "$_umount_rc" -ne 0 ]; then
-        echo -e "${RED}❌ Le démontage a signalé une erreur (code $_umount_rc).${NC}"
+        workflow_notice "❌ $(vigil_text 'Erreur du démontage' 'Unmount error') (code $_umount_rc)."
         ERRORS=$((ERRORS + 1))
     fi
 fi
 
 # --- Resume final ---
-echo ""
+if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then echo ""; fi
 if [ "$ERRORS" -gt 0 ]; then
     workflow_notice "$(vigil_text "Scan antivirus complet terminé avec $ERRORS erreur(s)." "Full antivirus scan completed with $ERRORS error(s).")"
 elif [ "$GEN_PDF" = 0 ]; then
     phase "$(vigil_text "[5/5] Rapport PDF désactivé" "[5/5] PDF report disabled")"
-    echo -e "${BLUE}Analyses terminées — consulter les résultats des moteurs.${NC}"
+    workflow_notice "$(vigil_text 'Analyses terminées — consulter les résultats des moteurs.' 'Analysis complete — see engine results.')"
 fi
 if [ "$GEN_PDF" = 0 ]; then
     workflow_render_close

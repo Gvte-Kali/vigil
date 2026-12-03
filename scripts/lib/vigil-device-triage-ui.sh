@@ -2,7 +2,9 @@
 # Repaint only a bounded, owned terminal region. Never erase security events.
 . "$(dirname -- "${BASH_SOURCE[0]}")/vigil-render-session.sh"
 vigil_triage_live() { vigil_render_open; }
-vigil_triage_release() { vigil_render_release; }
+vigil_triage_release() {
+    if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then vigil_render_release; fi
+}
 vigil_triage_erase() { vigil_render_erase; }
 vigil_triage_header() {
     local step=$1 title=$2
@@ -131,4 +133,25 @@ vigil_triage_selection_panel() {
     fi
     printf '\036VIGIL_TRIAGE_ACTIONS\n'
     printf '%s\n' "$(vigil_text '[1,2] Sélection multiple · [all] Tout sélectionner · [Q] Annuler' '[1,2] Multiple selection · [all] Select all · [Q] Cancel')"
+    if [ -n "${TRIAGE_INPUT_TEXT:-}" ]; then printf "%s\n" "$TRIAGE_INPUT_TEXT"; fi
+}
+
+# Echo selection within the renderer itself, never through an active Live cursor.
+# This adapter is presentation-only; the existing selector validates the answer.
+vigil_triage_read_selection() {
+    local target=$1 key typed=""
+    local TRIAGE_INPUT_TEXT=""
+    while true; do
+        TRIAGE_INPUT_TEXT="$(vigil_text 'Votre choix ›' 'Your choice ›') $typed"
+        if ! vigil_triage_render 5/7 "$(vigil_text 'Sélection du support' 'Media selection')" vigil_triage_selection_panel "$(vigil_text 'Stockage compatible' 'Compatible storage')"; then
+            return 1
+        fi
+        IFS= read -rsn1 key || return 1
+        case "$key" in
+            '') printf -v "$target" '%s' "$typed"; return 0 ;;
+            $'\177'|$'\b') typed=${typed%?} ;;
+            [0-9,aAlLqQ]) [ "${#typed}" -ge 1024 ] || typed+="$key" ;;
+            *) ;;
+        esac
+    done
 }

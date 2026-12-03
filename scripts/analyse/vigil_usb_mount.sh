@@ -199,8 +199,7 @@ fi
 
 
 # --- Nettoyer l'écran ---
-if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then clear; fi
-print_banner
+if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then clear; print_banner; fi
 # L’opérateur transmis par la GUI ou la chasse est prioritaire.
 ACTIVE_USER="${VIGIL_ACTIVE_USER:-$ACTIVE_USER}"
 printf '%b%s%b\n' "$BLUE" "$(vigil_text "Projet :" "Project:") $ACTIVE_PROJECT | $(vigil_text "Entité :" "Entity:") $ACTIVE_ENTITY | $(vigil_text "Utilisateur :" "Operator:") $ACTIVE_USER" "$NC"

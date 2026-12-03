@@ -9,6 +9,8 @@ import os
 import sys
 import socket
 import signal
+import re
+from collections import deque
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -17,7 +19,7 @@ from rich.console import Console, Group
 from rich.live import Live
 from rich.text import Text
 from vigil.progress import safe
-from vigil.terminal_panels import operation_frame, key_values, operation_dashboard
+from vigil.terminal_panels import operation_frame, key_values, operation_dashboard, information_panel, phrase
 from vigil.triage_view import triage_frame
 
 MAX_EVENT = 1024 * 1024
@@ -85,6 +87,14 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
     """
     live = None
     current = None
+    notices = deque(maxlen=5)
+
+    def composed():
+        if not notices:
+            return current
+        return Group(current, information_panel(phrase("Informations complémentaires", "Additional information"),
+                           Group(*(Text(item, style="grey70") for item in notices))))
+
     try:
         for line in source:
             try:
@@ -98,15 +108,19 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                         live.stop()
                         live = None
                     current = None
+                    notices.clear()
                     if acknowledge is not None:
                         acknowledge("OK")
                     continue
                 if isinstance(event, dict) and event.get("version") == 1 and event.get("type") == "notice":
-                    message = Text(string(event.get("text", "")))
-                    if live is not None:
-                        live.console.print(message)
+                    message = safe(Text.from_ansi(str(event.get("text", ""))).plain)
+                    # Critical warnings remain permanent; routine diagnostics share a bounded panel.
+                    critical = bool(re.search(r"❌|⚠|🚨|\b(?:error|failed|refused|warning|erreur|échec|refusé|found)\b", message, re.I))
+                    if critical or live is None:
+                        console.print(Text(message, style="yellow" if critical else None))
                     else:
-                        console.print(message)
+                        notices.append(message)
+                        live.update(composed(), refresh=True)
                     if acknowledge is not None:
                         acknowledge("OK")
                     continue
@@ -117,6 +131,10 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                     if acknowledge is not None:
                         acknowledge("OK")
                     break
+                if isinstance(event, dict):
+                    phase = event.get("workflow_phase")
+                    if isinstance(phase, str):
+                        os.environ["VIGIL_WORKFLOW_PHASE"] = safe(phase)
                 frame = event_frame(event)
             except (ValueError, KeyError, TypeError) as error:
                 # A bad presentation event must not be interpreted as success.
@@ -129,12 +147,12 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                 continue
             current = frame
             if live is None:
-                live = live_factory(current, console=console, auto_refresh=False,
+                live = live_factory(composed(), console=console, auto_refresh=False,
                                     transient=False, redirect_stdout=False,
                                     redirect_stderr=False)
                 live.start(refresh=True)
             else:
-                live.update(current, refresh=True)
+                live.update(composed(), refresh=True)
             if acknowledge is not None:
                 acknowledge("OK")
     finally:

@@ -465,11 +465,7 @@ select_usb_devices() {
     fi
     while true; do
         if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
-            # The operator sees the selection prompt on the terminal, not a pipe.
-            # Commit the current frame before echoed input; the service survives.
-            vigil_render_service_boundary release
-            vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')" >&"$VIGIL_WORKFLOW_TERMINAL_FD"
-            read -r answer || return 1
+            vigil_triage_read_selection answer || return 1
         else
             vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
             read -r answer || return 1
@@ -487,7 +483,7 @@ select_usb_devices() {
             done
         fi
         if [ "${#selected[@]}" -eq 0 ]; then
-            vigil_triage_release
+            if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then vigil_triage_release; fi
             vigil_style 91 "$(vigil_text 'Sélection invalide.' 'Invalid selection.')"
             continue
         fi
