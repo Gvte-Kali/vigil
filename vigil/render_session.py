@@ -1,0 +1,122 @@
+"""Persistent terminal renderer; JSON lines in, Rich frames out.
+
+This transport is presentation-only. It executes no commands and does not
+read operator input. The workflow retains device policy and exit status.
+"""
+import json
+import math
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from rich.console import Console, Group
+from rich.live import Live
+from rich.text import Text
+from vigil.progress import safe
+from vigil.terminal_panels import operation_frame, key_values, operation_dashboard
+from vigil.triage_view import triage_frame
+
+MAX_EVENT = 1024 * 1024
+
+
+def string(value):
+    if not isinstance(value, str):
+        raise ValueError("expected string")
+    return safe(value)
+
+
+def rows(value):
+    if not isinstance(value, list):
+        raise ValueError("expected rows")
+    result = []
+    for row in value:
+        if not isinstance(row, list) or len(row) != 2:
+            raise ValueError("expected key/value pair")
+        key, val = row
+        if not isinstance(val, (str, int, float)):
+            raise ValueError("invalid row value")
+        result.append((string(key), val))
+    return result
+
+
+def event_frame(event):
+    if not isinstance(event, dict) or event.get("version") != 1:
+        raise ValueError("unsupported event version")
+    kind = event.get("type")
+    title = string(event.get("title", "VIGIL"))
+    if kind == "triage":
+        step = string(event["step"])
+        if step not in {f"{i}/7" for i in range(1, 8)}:
+            raise ValueError("invalid triage step")
+        lines = event["lines"]
+        if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+            raise ValueError("invalid triage lines")
+        # Legacy triage framing is trusted only on the private workflow channel.
+        return triage_frame(step, title, lines, french=event.get("language") == "fr")
+    if kind == "activity":
+        percent = event.get("percent")
+        if percent is not None and (not isinstance(percent, (int, float))
+                or isinstance(percent, bool) or not math.isfinite(percent)
+                or not 0 <= percent <= 100):
+            raise ValueError("invalid progress")
+        return operation_dashboard(title, rows(event.get("context", [])),
+                                   rows(event.get("metrics", [])),
+                                   (percent, string(event.get("detail", "")),
+                                    rows(event.get("status", []))))
+    if kind == "result":
+        return operation_frame(title, key_values(rows(event.get("rows", []))))
+    raise ValueError("unknown event type")
+
+
+def serve(source, console, *, live_factory=Live):
+    """One Live instance for a sequence; explicit release before input/notices.
+
+    EOF preserves the last frame. A release commits the current frame to the
+    scrollback and suspends the live owner before external terminal writes.
+    """
+    live = None
+    current = None
+    try:
+        for line in source:
+            try:
+                if len(line) > MAX_EVENT:
+                    raise ValueError("event too large")
+                event = json.loads(line)
+                if isinstance(event, dict) and event.get("version") == 1 and event.get("type") == "release":
+                    if live is not None:
+                        live.stop()
+                        live = None
+                    current = None
+                    continue
+                frame = event_frame(event)
+            except (ValueError, KeyError, TypeError) as error:
+                # A bad presentation event must not be interpreted as success.
+                if live is not None:
+                    live.stop()
+                    live = None
+                console.print(Text("Vigil renderer: " + safe(error), style="yellow"))
+                continue
+            current = frame
+            if live is None:
+                live = live_factory(current, console=console, auto_refresh=False,
+                                    transient=False, redirect_stdout=False,
+                                    redirect_stderr=False)
+                live.start(refresh=True)
+            else:
+                live.update(current, refresh=True)
+    finally:
+        if live is not None:
+            live.stop()
+
+
+def main():
+    console = Console(file=sys.stdout, force_terminal=sys.stdout.isatty(),
+                      color_system=None if "NO_COLOR" in os.environ else "auto",
+                      markup=False, highlight=False)
+    serve(sys.stdin, console)
+
+
+if __name__ == "__main__":
+    main()

@@ -28,6 +28,7 @@ exclude:
   - Gemfile
   - Gemfile.lock
   - DEVELOPMENT.md
+  - terminal-ui-roadmap.md
   - vendor
   - .bundle
 

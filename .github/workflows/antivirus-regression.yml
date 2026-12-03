@@ -8,6 +8,10 @@ on:
       - "vigil/av_correlation.py"
       - "tests/test_av_correlation.py"
       - "vigil/terminal_panels.py"
+      - "vigil/render_session.py"
+      - "vigil/triage_view.py"
+      - "scripts/lib/vigil-render-session.sh"
+      - "tests/test_render_session.py"
       - "tests/test_terminal_panels.py"
       - "scripts/lib/vigil-terminal.sh"
       - "scripts/lib/vigil-device-*.sh"
@@ -68,6 +72,8 @@ jobs:
       - name: Check shell syntax
         run: |
           bash -n scripts/clamav/vigil_clamav_full_scan.sh
+          bash -n scripts/lib/vigil-render-session.sh
+          bash -n scripts/lib/vigil-device-triage-ui.sh
           bash -n scripts/analyse/vigil_usb_mount.sh
           bash -n scripts/analyse/vigil_usb_umount.sh
           bash -n scripts/analyse/vigil_census.sh
@@ -95,6 +101,7 @@ jobs:
           python -m unittest discover -s tests -p test_usb_triage_selection.py -v
           python -m unittest discover -s tests -p test_av_correlation.py -v
           python -m unittest discover -s tests -p test_terminal_panels.py -v
+          python -m unittest discover -s tests -p test_render_session.py -v
           python -m unittest discover -s tests -p test_acquisition.py -v
           python -m unittest discover -s tests -p test_device_manager.py -v
           python -m unittest discover -s tests -p test_mount_integrity.py -v

@@ -16,12 +16,8 @@ from rich.box import ROUNDED
 from rich.text import Text
 from vigil.terminal_panels import operation_frame, workflow_overview
 
-def main():
-    step, title, columns = sys.argv[1:]
-    width = max(20, min(int(columns) - 1, 100))
-    console = Console(width=width, force_terminal=True,
-                      color_system=None if "NO_COLOR" in os.environ else "standard")
-    french = os.environ.get("VIGIL_LANG", "fr") != "en"
+def triage_frame(step, title, lines, *, french):
+    """Build a renderable without owning a terminal or starting Live."""
     overview = workflow_overview()
     parts = [overview] if overview is not None else []
     parts.extend([Rule(style="cyan"), Text(title, style="bold bright_cyan"), Text("")])
@@ -45,7 +41,7 @@ def main():
                                title_align="left", border_style="bright_cyan", box=ROUNDED,
                                padding=(0, 1)))
         disk = None
-    for raw in sys.stdin:
+    for raw in lines:
         marker = raw.rstrip("\r\n")
         if marker == "\x1eVIGIL_TRIAGE_DISK":
             close_disk()
@@ -111,9 +107,20 @@ def main():
             destination.append(line)
     close_disk()
     heading = ("Informations de montage" if french else "Mount information") if step == "7/7" else ("Informations de triage" if french else "Triage information")
-    console.print(operation_frame(
+    return operation_frame(
         ("VIGIL / TRIAGE USB" if french else "VIGIL / USB TRIAGE") + " · " + step,
         Group(*parts), information=[(heading, Group(*info))] if info else [],
-        actions=actions))
+        actions=actions)
+
+
+def main():
+    step, title, columns = sys.argv[1:]
+    width = max(20, min(int(columns) - 1, 100))
+    console = Console(width=width, force_terminal=True,
+                      color_system=None if "NO_COLOR" in os.environ else "standard")
+    console.print(triage_frame(step, title, sys.stdin,
+                              french=os.environ.get("VIGIL_LANG", "fr") != "en"))
+
+
 if __name__ == "__main__":
     main()
