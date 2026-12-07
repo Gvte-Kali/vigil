@@ -89,7 +89,9 @@ class WorkflowDisplay:
             raise ValueError("invalid workflow steps")
         self.names = [string(name) for name in names]
         self.states = ["pending"] * len(names)
-        self.active = None
+        self.active = 1
+        self.states[0] = "running"
+        self.pending_logs = []
         self.detail = ""
         self.extra = None
         self.console = console
@@ -136,11 +138,25 @@ class WorkflowDisplay:
                                            f" {index:02} · {self.names[index-1]}",
                                      title_align="left", border_style="grey50", box=ROUNDED))
 
+    def flush_logs(self):
+        if self.pending_logs:
+            self.log(self.active, self.pending_logs)
+            self.pending_logs = []
+
+    def output(self, lines):
+        if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+            raise ValueError("invalid workflow output")
+        self.pending_logs.extend(lines)
+        if len(self.pending_logs) >= 20 or any(re.search(r"❌|⚠|🚨|\b(?:error|failed|erreur|échec|refusé)\b", line, re.I) for line in lines):
+            self.flush_logs()
+
     def step(self, event):
         index = event.get("index")
         state = event.get("state")
         if type(index) is not int or not 1 <= index <= len(self.names) or state not in self.STATES:
             raise ValueError("invalid workflow step")
+        if self.active != index or state != "running":
+            self.flush_logs()
         self.states[index-1] = state
         self.active = index
         self.detail = string(event.get("detail", ""))
@@ -201,11 +217,32 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                             raise ValueError("invalid log step")
                         workflow.log(index, event.get("lines", []))
                         current = workflow.frame()
+                    elif kind == "workflow-output" and workflow is not None:
+                        workflow.output(event.get("lines", []))
+                        current = workflow.frame()
+                    elif kind == "workflow-end" and workflow is not None:
+                        workflow.flush_logs()
+                        code = event.get("code")
+                        if type(code) is not int:
+                            raise ValueError("invalid workflow exit code")
+                        for i, state in enumerate(workflow.states):
+                            if state == "running":
+                                workflow.states[i] = "cancelled" if code in {130, -2} else "failed" if code else "partial"
+                        status = phrase("Terminé", "Completed") if code == 0 and all(state in {"ok", "deferred", "skipped"} for state in workflow.states) else phrase("Incomplet ou interrompu", "Incomplete or interrupted")
+                        current = operation_frame(phrase("VIGIL / BILAN FINAL", "VIGIL / FINAL SUMMARY"),
+                            Group(key_values([(phrase("Résultat", "Result"), status), (phrase("Code de sortie", "Exit code"), code)]), workflow.frame()))
+                        workflow = None
                     elif kind == "workflow-finish" and workflow is not None:
+                        workflow.flush_logs()
                         current = operation_frame(string(event.get("title", "VIGIL")), key_values(rows(event.get("rows", []))))
                         workflow = None
                     elif workflow is not None and kind in {"triage", "activity", "rendered", "result"}:
-                        workflow.extra = event_frame(event)
+                        if kind == "triage":
+                            # Explicit producer steps determine completion; triage frames
+                            # only supply active prompts and details.
+                            workflow.extra = event_frame(event)
+                        else:
+                            workflow.extra = event_frame(event)
                         current = workflow.frame()
                     else:
                         handled = False
@@ -220,6 +257,13 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                             acknowledge("OK")
                         continue
                 if isinstance(event, dict) and event.get("version") == 1 and event.get("type") in {"release", "erase"}:
+                    if workflow is not None:
+                        workflow.extra = None
+                        if live is not None:
+                            live.update(workflow.frame(), refresh=True)
+                        if acknowledge is not None:
+                            acknowledge("OK")
+                        continue
                     if live is not None:
                         if event["type"] == "erase":
                             live.transient = True
@@ -234,7 +278,7 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                     message = safe(Text.from_ansi(str(event.get("text", ""))).plain)
                     if workflow is not None:
                         if workflow.active is not None:
-                            workflow.log(workflow.active, [message])
+                            workflow.output([message])
                         else:
                             console.print(Text(message))
                         if live is not None:
