@@ -101,6 +101,36 @@ class WorkspaceTest(unittest.TestCase):
             self.assertEqual(reopened.case_navigation.tabText(1), "Preuves")
             self.close_workspace(reopened)
 
+    def test_close_active_case_preserves_database_and_refuses_mounted_media(self):
+        from vigil.desktop import QMessageBox, Workspace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            window = Workspace(QSettings(str(root / "prefs"), QSettings.Format.IniFormat),
+                               root / "cases.sqlite")
+            window.add_operator("Alice")
+            window.create_case("Fixture")
+            with patch.object(window, "confirm_case_selection", return_value=True):
+                window.case_clicked(window.cases.currentItem())
+            case_id = window.active_case_id
+            self.assertTrue(case_id)
+            with patch("vigil.desktop.read_zones", return_value={"/investigation": [object()]}), \
+                 patch.object(window, "notify"), patch.object(QMessageBox, "question") as question:
+                window.close_active_case()
+                question.assert_not_called()
+            self.assertEqual(window.active_case_id, case_id)
+            with patch("vigil.desktop.read_zones", return_value={"/investigation": []}), \
+                 patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
+                window.close_active_case()
+            self.assertEqual(window.active_case_id, case_id)
+            with patch("vigil.desktop.read_zones", return_value={"/investigation": []}), \
+                 patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                window.close_active_case()
+            self.assertEqual(window.active_case_id, "")
+            window.refresh_cases()
+            self.assertEqual(window.cases.count(), 1)
+            self.close_workspace(window)
+
     def test_case_manager_filters_preserves_selection_and_requires_explicit_open(self):
         from vigil.desktop import QDialog, Workspace
 
