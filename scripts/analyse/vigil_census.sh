@@ -204,17 +204,12 @@ done
 export VIGIL_VISUAL_PANELS=1
 if [ "${VIGIL_CENSUS_CHAINED:-0}" != 1 ]; then print_banner; fi
 
-echo -e "${BLUE}============================================${NC}"
-echo -e "${BLUE}  Vigil - $(vigil_text "Recensement des fichiers" "File inventory")          ${NC}"
-echo -e "${BLUE}============================================${NC}"
-if [ "$DO_NO_PROJECT" -eq 1 ]; then
-    echo -e "${BLUE}$(vigil_text "Projet :" "Project:") $(vigil_text "(sans projet)" "(no case)")${NC}"
-else
-    echo -e "${BLUE}$(vigil_text "Projet :" "Project:") ${ACTIVE_PROJECT}${NC}"
-fi
+vigil_operation_result "$(vigil_text 'VIGIL / RECENSEMENT' 'VIGIL / INVENTORY')" \
+    "$(vigil_text Affaire Case)" "${ACTIVE_PROJECT:-—}" \
+    "$(vigil_text Entité Entity)" "$ACTIVE_ENTITY" \
+    "$(vigil_text Opérateur Operator)" "$ACTIVE_USER" \
+    "$(vigil_text Cible Target)" "$INVESTIGATION_DIR"
 log_action "start" "Début du recensement"
-echo -e "${BLUE}$(vigil_text "Entité :" "Entity:") ${ACTIVE_ENTITY} | $(vigil_text "Utilisateur :" "Operator:") ${ACTIVE_USER}${NC}"
-echo ""
 
 # --- Verifier que /investigation contient des peripheriques montes ---
 echo -e "${BLUE}=== $(vigil_text "Vérification des périphériques montés" "Checking mounted devices") ===${NC}"
@@ -258,9 +253,7 @@ echo ""
 # --- Etape 1 : recensement des fichiers ---
 CENSUS_PROGRESS_PYTHON="$VIGIL_BASE/.venv/bin/python"
 [ -x "$CENSUS_PROGRESS_PYTHON" ] || CENSUS_PROGRESS_PYTHON=python3
-vigil_menu_heading "$(vigil_text "[1/3] Recensement des fichiers" "[1/3] File inventory")"
-vigil_menu_field "$(vigil_text Cible Target)" /investigation
-vigil_menu_end
+
 
 # Format TSV : chemin \t taille \t atime \t mtime \t ctime \t btime \t mode \t uid \t gid
 # Dates au format find (%Y%m%d%H%M) puis normalisees en UTC par la suite.
@@ -274,9 +267,9 @@ FIND_FORMAT="%p\t%s\t%AY%Am%Ad%AH%AM\t%TY%Tm%Td%TH%TM\t%CY%Cm%Cd%CH%CM\t\t%m\t%u
 FIND_LOG="$WORK_DIR/find-errors.log"
 FIND_STATUS=0
 if [ "${VIGIL_CASE_CENSUS:-}" = "1" ]; then
-    "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" "$(vigil_text "Recensement des fichiers" "File inventory")" "$FIND_LOG" find "${CENSUS_ROOTS[@]}" -xdev -type f -printf "$FIND_FORMAT" > "$RAW_LIST" || FIND_STATUS=$?
+    "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" "$(vigil_text "RECENSEMENT · 1/4 — Fichiers" "INVENTORY · 1/4 — Files")" "$FIND_LOG" find "${CENSUS_ROOTS[@]}" -xdev -type f -printf "$FIND_FORMAT" > "$RAW_LIST" || FIND_STATUS=$?
 else
-    "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" "$(vigil_text "Recensement des fichiers" "File inventory")" "$FIND_LOG" find "$INVESTIGATION_DIR" -type f -printf "$FIND_FORMAT" > "$RAW_LIST" || FIND_STATUS=$?
+    "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" "$(vigil_text "RECENSEMENT · 1/4 — Fichiers" "INVENTORY · 1/4 — Files")" "$FIND_LOG" find "$INVESTIGATION_DIR" -type f -printf "$FIND_FORMAT" > "$RAW_LIST" || FIND_STATUS=$?
 fi
 if [ "$FIND_STATUS" -gt 1 ]; then
     cat "$FIND_LOG" >&2
@@ -333,9 +326,7 @@ EOFJSON
 fi
 
 # --- Etape 2 : detection MIME + normalisation ---
-vigil_menu_heading "$(vigil_text "[2/3] Détection MIME" "[2/3] MIME detection")"
-vigil_menu_field "$(vigil_text Fichiers Files)" "$TOTAL_FILES"
-vigil_menu_end
+
 
 MIME_LIST="$WORK_DIR/mime_list.tsv"
 # Keep diagnostics separate from the machine-readable MIME results.
@@ -344,7 +335,7 @@ MIME_ENCODING_STATUS=0
 MIME_TYPE_LOG="$WORK_DIR/mime-type-errors.log"
 MIME_ENCODING_LOG="$WORK_DIR/mime-encoding-errors.log"
 cut -f 1 "$RAW_LIST" | LC_ALL=C "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" \
-    "$(vigil_text 'Identification des formats' 'File format identification')" "$MIME_TYPE_LOG" \
+    "$(vigil_text 'RECENSEMENT · 2/4 — Formats MIME' 'INVENTORY · 2/4 — MIME formats')" "$MIME_TYPE_LOG" \
     file --mime-type -b -e compress -e tar -e elf -f - \
     > "$WORK_DIR/mime_types.txt" || MIME_TYPE_STATUS=$?
 # Normalisation des types office (identique a scalpel/bin/census).
@@ -358,7 +349,7 @@ sed -i \
 
 # Encodage MIME (optionnel, informatif) via file --mime.
 cut -f 1 "$RAW_LIST" | LC_ALL=C "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" \
-    --quiet-success "$(vigil_text 'Identification des encodages' 'Encoding identification')" "$MIME_ENCODING_LOG" \
+    --quiet-success "$(vigil_text 'RECENSEMENT · 2/4 — Encodages' 'INVENTORY · 2/4 — Encodings')" "$MIME_ENCODING_LOG" \
     file --mime -b -e compress -e tar -e elf -f - \
     | sed 's/.*; charset=//' > "$WORK_DIR/mime_encodings.txt" || MIME_ENCODING_STATUS=$?
 for diagnostic in "$MIME_TYPE_LOG" "$MIME_ENCODING_LOG"; do
@@ -376,9 +367,7 @@ echo -e "${GREEN}✅ ${MIME_COUNT} type(s) MIME déterminé(s).${NC}"
 echo ""
 
 # --- Etape 3 : dedoublonnage + checksafe + stockage SQLite (Python) ---
-vigil_menu_heading "$(vigil_text "[3/3] Construction de l’index" "[3/3] Building the index")"
-vigil_menu_field "$(vigil_text Fichiers Files)" "$TOTAL_FILES"
-vigil_menu_end
+
 
 JSON_FILE="$WORK_DIR/resultat.json"
 DATE_ANALYSIS=$(date +"%d/%m/%Y à %H:%M:%S")
@@ -386,7 +375,7 @@ VIGIL_VERSION="vigil-census-1.0"
 EXT_MAP_FILE="$VIGIL_DATA_DIR/config/ext_mime_map.json"
 [ ! -f "$EXT_MAP_FILE" ] && EXT_MAP_FILE="$VIGIL_BASE/config/ext_mime_map.json"
 
-python3 - "$RAW_LIST" "$WORK_DIR/mime_types.txt" "$WORK_DIR/mime_encodings.txt" \
+"$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" "$(vigil_text 'RECENSEMENT · 3/4 — Index SQLite' 'INVENTORY · 3/4 — SQLite index')" "$WORK_DIR/index-errors.log" python3 - "$RAW_LIST" "$WORK_DIR/mime_types.txt" "$WORK_DIR/mime_encodings.txt" \
           "$JSON_FILE" "$DATE_ANALYSIS" "$ACTIVE_USER" "$ACTIVE_PROJECT" \
           "$ACTIVE_ENTITY" "$PROJECT_LOG_DIR" "$INVESTIGATION_DIR" \
           "$STOCKAGE_DIR" "$DO_DEDUP" "$DO_CHECKSAFE" "$VIGIL_VERSION" \
@@ -922,29 +911,33 @@ result_panel(phrase("VIGIL / RECENSEMENT", "VIGIL / INVENTORY"), [
     (phrase("Fichiers sains filtrés", "Known safe files filtered"), safe_filtered_count),
 ])
 PYCENSUS
+index_status=$?
+if [ -s "$WORK_DIR/index-errors.log" ]; then cat -- "$WORK_DIR/index-errors.log" >&2; fi
 
-if [ $? -ne 0 ]; then
+if [ "$index_status" -ne 0 ]; then
     echo -e "${RED}❌ Échec du traitement (recensement/dédoublonnage/SQLite).${NC}"
     ERRORS=$((ERRORS + 1))
 fi
 echo ""
 
 # --- Generation du rapport PDF ---
-echo -e "${BLUE}=== Génération du rapport PDF ===${NC}"
+
 if [ "$GEN_PDF" -eq 0 ]; then
     echo -e "${YELLOW}⏏️  Génération du rapport PDF désactivée (--no-pdf).${NC}"
 else
 PDF_SCRIPT="$(dirname "$0")/../pdf/vigil_pdf.py"
 if [ -f "$JSON_FILE" ] && [ -f "$PDF_SCRIPT" ] && command -v python3 >/dev/null 2>&1; then
     mkdir -p "$RAPPORTS_DIR" 2>/dev/null || true
-    PDF_OUT=$(python3 "$PDF_SCRIPT" \
+    PDF_OUT=$("$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" "$(vigil_text 'RECENSEMENT · 4/4 — Rapport PDF' 'INVENTORY · 4/4 — PDF report')" "$WORK_DIR/pdf-errors.log" python3 "$PDF_SCRIPT" \
         --kind census \
         --json "$JSON_FILE" \
         --user "$ACTIVE_USER" \
         --project "$ACTIVE_PROJECT" \
         --fname-prefix "rapport_census_${WORK_DIR##*.}" \
-        --dir "$RAPPORTS_DIR" 2>&1)
-    if [ $? -eq 0 ] && [ -n "$PDF_OUT" ] && [ -f "$PDF_OUT" ]; then
+        --dir "$RAPPORTS_DIR")
+    pdf_status=$?
+    if [ -s "$WORK_DIR/pdf-errors.log" ]; then cat -- "$WORK_DIR/pdf-errors.log" >&2; fi
+    if [ "$pdf_status" -eq 0 ] && [ -n "$PDF_OUT" ] && [ -f "$PDF_OUT" ]; then
         echo -e "${GREEN}✅ $(vigil_text "Rapport PDF généré :" "PDF report created:") $PDF_OUT${NC}"
         log_action "success" "Rapport PDF généré : $PDF_OUT"
         # Copie du rapport PDF dans le dossier du projet (pour l'export).
