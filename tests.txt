@@ -559,3 +559,49 @@ Déploiement natif depuis zéro
     Parrot Echo ou Debian avec systemd, sudo et udev réels.
 [ ] Vérifier AppArmor/FreshClam, les lanceurs desktop et la protection d’un
     support synthétique pendant la session et après fermeture.
+
+
+RECETTE MANUELLE — MOTEUR VISUEL COMMUN — LOT 1
+================================================
+Date du retour : 7 décembre 2026.
+Environnement déclaré : Parrot OS. Commit testé : non renseigné.
+Source : résultats déclarés par Kali ; aucune exécution automatisée
+ni vérification indépendante effectuée pour cette recette.
+Bilan : 10 validés, 4 anomalies, 6 non testés (20 essais).
+Légende : [x] validé ; [ ] non validé, statut précisé.
+
+01 — Ouverture et fermeture
+[x] Lancer Vigil et vérifier le terminal d'activation des protections.
+[x] Ouvrir une affaire existante.
+[ ] ANOMALIE : Fermer l'affaire.
+[x] Quitter Vigil et vérifier le bilan de fermeture.
+
+02 — Montage et démontage
+[ ] ANOMALIE : Monter une clé USB dans /investigation.
+[ ] ANOMALIE : Démonter la clé USB.
+[x] Monter un stockage externe dans /stockage.
+[x] Démonter le stockage externe.
+[ ] NON TESTÉ : Annuler une opération depuis le menu de sélection.
+
+03 — Copies locales
+[x] Copier un fichier dans l'affaire.
+[x] Copier un dossier dans l'affaire.
+[ ] ANOMALIE : Vérifier le bilan de copie et le nom du dossier de destination.
+
+04 — Maintenance antivirus
+[x] Lancer la mise à jour ClamAV en ligne.
+[x] Vérifier la mise à jour des signatures depuis USB, si disponible.
+[ ] NON TESTÉ : Tester l'installation ou l'actualisation d'une base YARA.
+[ ] NON TESTÉ : Vérifier l'affichage lorsque les signatures sont déjà à jour.
+
+05 — Recensement et analyse
+[x] Lancer un recensement sur une clé USB.
+[ ] NON TESTÉ : Lancer une analyse des fichiers bureautiques.
+[ ] NON TESTÉ : Lancer une analyse des images.
+[ ] NON TESTÉ : Vérifier l'affichage final et la génération des rapports.
+
+Remarques : aucune précision supplémentaire fournie sur les anomalies.
+Leur nature (visuelle ou fonctionnelle) et leur cause restent à établir.
+Les validations antérieures du scan antivirus, de l'acquisition RAW et
+du clonage restent acquises. L'assertion de présentation USB dans la CI
+est distincte de ces essais manuels ; aucun nouveau résultat CI déclaré.
