@@ -97,6 +97,26 @@ class RenderSessionTest(unittest.TestCase):
         self.assertEqual(event["lines"], ["first", "second"])
         event_frame(event)
 
+    def test_workflow_logs_are_persistent_and_unfinished_steps_not_success(self):
+        events = [
+            {"type": "workflow-start", "steps": ["Mount", "Inventory", "PDF"]},
+            {"type": "workflow-step", "index": 1, "state": "running"},
+            {"type": "workflow-output", "lines": [f"diagnostic {i:03}" for i in range(100)]},
+            {"type": "workflow-step", "index": 1, "state": "ok"},
+            {"type": "workflow-step", "index": 2, "state": "running"},
+            {"type": "workflow-end", "code": 3},
+        ]
+        output = io.StringIO()
+        console = Console(file=output, width=100)
+        serve(io.StringIO("".join(json.dumps({"version": 1, **event}) + "\n" for event in events)),
+              console, live_factory=FakeLive)
+        self.assertEqual(len(FakeLive.instances), 1)
+        for i in range(100):
+            self.assertIn(f"diagnostic {i:03}", output.getvalue())
+        console.print(FakeLive.instances[0].frames[-1])
+        self.assertIn("[FAIL]", output.getvalue())
+        self.assertIn("PDF", output.getvalue())
+
     def test_literal_values(self):
         frame = event_frame({"version": 1, "type": "result", "title": "Result",
                              "rows": [["Target", "[bold]name[/bold]"]]})
