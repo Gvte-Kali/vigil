@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the interactive USB workflow with one renderer and one output owner."""
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -18,9 +19,26 @@ EN = ["Prepare environment", "Detect devices", "USB security checks",
       "MIME detection", "Build index", "Generate PDF report"]
 
 
+def inherited_lease():
+    """Forward only Core's validated lock descriptor, not arbitrary open FDs."""
+    value = os.environ.get("VIGIL_DEVICE_LEASE", "")
+    if not value.isdecimal():
+        return ()
+    fd = int(value)
+    try:
+        info = os.fstat(fd)
+        lock = os.stat("/run/lock")
+        if fd >= 3 and stat.S_ISDIR(info.st_mode) and (info.st_dev, info.st_ino) == (lock.st_dev, lock.st_ino):
+            return (fd,)
+    except (OSError, OverflowError):
+        pass
+    return ()
+
+
 def run(command):
+    lease = inherited_lease()
     if not (sys.stdin.isatty() and sys.stdout.isatty()) or os.environ.get("TERM") == "dumb" or os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1" or os.environ.get("VIGIL_SCAN_VERBOSE") == "1":
-        return subprocess.call(command)
+        return subprocess.call(command, pass_fds=lease)
     import time
     import shutil
     env = os.environ.copy()
@@ -45,9 +63,9 @@ def run(command):
             if not send({"type": "workflow-start", "steps": FR if fr else EN}, endpoint):
                 renderer.terminate()
                 renderer.wait()
-                return subprocess.call(command)
+                return subprocess.call(command, pass_fds=lease)
             # stdin stays on the real terminal; silent reads remain with the shell.
-            child = subprocess.Popen(command, env=env, stdout=subprocess.PIPE,
+            child = subprocess.Popen(command, env=env, pass_fds=lease, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, errors="backslashreplace")
             batch = []
             def flush():
