@@ -56,10 +56,10 @@ def triage_frame(step, title, lines, *, french):
                     elif entry is not None:
                         # Keep field values, label and access mode on one wrapping line.
                         entry.append(" · ")
-                        entry.append_text(item)
+                        entry.append(item.plain, style="not bold grey70")
                     elif header is not None:
                         header.append(" · ")
-                        header.append_text(item)
+                        header.append(item.plain, style="not bold grey70")
                 if header is not None:
                     parts.append(header)
                 if entry is not None:
@@ -99,7 +99,7 @@ def triage_frame(step, title, lines, *, french):
             line = line[2:]
         elif plain.startswith("│"):
             line = line[1:]
-        if line.plain.strip() == title:
+        if line.plain.strip() == title or (step == "4/7" and line.plain.strip() in {"Contrôles de sécurité USB", "USB security checks"}):
             continue
         if destination is disk and disk is not None:
             content = line.plain.strip()
@@ -108,8 +108,8 @@ def triage_frame(step, title, lines, *, french):
                 # Preserve the actual selectable index; never renumber disks.
                 if any(re.match(r"^\[\d+\]", item.plain.strip()) for item in disk):
                     disk.append(Text(""))
-                choice = Text(f"[{match[1]}]", style="bold white on blue")
-                choice.append("  " + match[2], style="bold bright_white on default")
+                choice = Text(f"[{match[1]}]", style="bold bright_green")
+                choice.append("  " + match[2], style="bold bright_green")
                 disk.append(choice)
                 continue
             if not content:
