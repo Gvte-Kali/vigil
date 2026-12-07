@@ -52,8 +52,14 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 - [x] Triage USB : titre sécurité sans doublon et rapport correctement encadré.
 - [x] Recensement : activités fichiers, MIME, index SQLite et PDF correctement identifiées.
 - [ ] Bilan du recensement : fonctionnement validé, présentation finale non validée. Les journaux complet et rapide indiquent 214 fichiers, index complet, 0 diagnostic, 6 extensions trompeuses, PDF créé et copié dans l'affaire, sortie 0.
-- [ ] Évolution du moteur commun demandée : étapes simples numérotées ; journaux dans des cadres gris « Logs – étape X » ajoutés au-dessus du panneau dynamique d'avancement global qui reste en bas pendant l'exécution, y compris avec un historique volumineux. Conserver les détails, diagnostics, preuves, états d'erreur et sorties machine ; à la fin remplacer le panneau par un bilan compact. Maquette à valider avant développement. Appliquer d'abord au parcours triage/montage/recensement puis envisager la généralisation sans invalider les acquis.
+- [ ] Évolution du moteur commun demandée : étapes simples numérotées ; journaux dans des cadres gris « Logs – étape X » ajoutés au-dessus du panneau dynamique d'avancement global qui reste en bas pendant l'exécution, y compris avec un historique volumineux. Conserver les détails, diagnostics, preuves, états d'erreur et sorties machine ; à la fin remplacer le panneau par un bilan compact. Maquette validée par Kali le 7 décembre 2026 ; premier lot d'implémentation livré, recette ouverte. Appliquer d'abord au parcours triage/montage/recensement puis envisager la généralisation sans invalider les acquis.
 - [ ] Tests encore ouverts : sélection multiple effective et annulation Q, terminal étroit, FR/EN, NO_COLOR, stdout machine, contrôles RO et non-régression Qt sur la version courante, cas d'erreur du cycle d'intégrité et CI. Ne pas les déclarer réussis par extrapolation.
+
+### Lot 6 — moteur visuel commun
+
+- [x] Maquette validée : journaux gris par étape, avancement global en bas, bilan final.
+- [ ] Première intégration GUI triage/montage/recensement : session Rich commune, événements explicites, journaux en scrollback et bilan sur résultats réels. Commits `7f34d6f`, `d8a5f30`, `cb739ed`, `89a1b5d`, `a4e15f8`. Recette physique et tests automatiques à confirmer ; les autres parcours conservent leur rendu actuel.
+- [ ] Vérifier sélection/annulation, montage complet/rapide, protections RO, rapport/index, défilement et fenêtre étroite ; vérifier les cas vides, erreurs et fallback sans terminal. Généralisation après validation.
 
 ### Développement et recette
 - [ ] Réconcilier le test USB avec le rendu voulu. Vérifier séparément l’identité de l’entrée, les indices, stderr interactif et stdout machine. Relancer toute la CI antivirus, y compris le contrôle des règles YARA actuellement ignoré.
@@ -125,4 +131,4 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 
 - Source active unique : ce fichier. Les détails historiques sont consultables dans le [snapshot de la consolidation](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/ROADMAP.md), [todo.txt](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/todo.txt), [todo_tests.txt](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/todo_tests.txt), [tests.txt](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/tests.txt) et [post-install-checked.txt](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/post-install-checked.txt). Les anciens statuts ne sont pas automatiquement des exigences actives ; les détails encore pertinents sont à rapprocher des lots lors de leur recette.
 - [Commit de référence](https://github.com/Gvte-Kali/vigil/commit/8e04bd744ce0c2cd23665a754ef4547523706fee) et [job CI USB](https://github.com/Gvte-Kali/vigil/actions/runs/47131910317/job/144343604877) ; [documentation](https://gvte-kali.github.io/vigil/).
-- Prochain lot : valider la maquette des logs par étape et du panneau d'avancement permanent, puis implémenter et recetter ; aucune modification du moteur avant accord.
+- Prochain lot : recetter le moteur visuel lot 6 sur Parrot ; généraliser après validation.
