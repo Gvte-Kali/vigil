@@ -683,3 +683,45 @@ Constats complémentaires tirés des journaux :
 - Aucun nouveau résultat CI déclaré. Les acquis antivirus, RAW et
   clonage restent inchangés. Identifiants de session, empreintes et
   données personnelles omis du dépôt.
+
+RECETTE MANUELLE — MOTEUR VISUEL COMMUN — LOT 3
+================================================
+Date : 7 décembre 2026. Parrot OS. Commit : 3189d74.
+Bilan déclaré : 16 validés, 1 anomalie, 0 non testé (17 essais).
+01 — Stabilité de l’explorateur
+[x] Clics rapides sur une trentaine de preuves.
+[x] Alternance DOCX, PDF, images et texte.
+[x] Aperçu correspondant au dernier fichier sélectionné.
+[x] Ouvertures externes DOCX répétées sans support monté.
+[x] Interface réactive pendant les aperçus.
+[x] Fermeture normale de Vigil sans crash.
+02 — Démontage USB
+[x] Montage USB avec SHA-256 complet (essai nominal).
+[x] Démontage avec affichage dynamique SHA-256.
+[x] Homogénéité des encadrés et étapes.
+[x] Bilan final et compteurs.
+[x] Intégrité SHA-256 et code 0 (essai nominal).
+[ ] ANOMALIE : démontage après montage rapide annonce une intégrité complète conforme.
+03 — Fermeture d’affaire
+[x] Refus de fermer avec support d’investigation monté.
+[x] Démontage puis fermeture normale.
+04 — Non-régression
+[x] Copie fichier et dossier.
+[x] Noms de destination et bilan de copie.
+[x] Métadonnées, HEX et ASCII.
+
+Constats complémentaires (hors décompte des 17 essais) :
+- Aucun nouveau crash Qt signalé.
+- Montage complet distinct : RO bloc et montage réussis ; création de référence
+  refusée « A baseline already exists for this mount », sortie 3.
+- Montage rapide : intégrité annoncée différée, recensement 214 fichiers,
+  index complet, 0 diagnostic, 6 extensions trompeuses, PDF généré, sortie 0.
+- Démontage après ce montage rapide : référence SHA-256 vérifiée sur 214
+  fichiers ; 1 conforme, 0 non vérifiée, 0 erreur, sortie 0. Anomalie confirmée.
+- Analyse de code : defer conserve une référence si identité identique ;
+  démontage auto se fonde sur présence du fichier. Réutilisation éventuelle
+  de l’identité de montage non démontrée par les journaux.
+- Demande : stockage compatible plus compact sans perte d’informations,
+  corriger bordures/rapport orphelin ; recensement, MIME, index dynamiques.
+- Pas de nouveau résultat CI déclaré. Données personnelles, empreintes et
+  identifiants de périphérique/session non reproduits.
