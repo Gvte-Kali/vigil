@@ -108,6 +108,10 @@ class MountIntegrityTest(unittest.TestCase):
             integrity.check("record", target, root)
             old = status()["reference"]
             integrity.check("verify", target, root)
+            with patch("builtins.open", return_value=StringIO("")):
+                # end reads state via Path.read_text and mountinfo via builtins.open.
+                integrity.check("end", target, root)
+            self.assertIsNone(status()["reference"])
             integrity.check("begin-fast", target, root)
             self.assertEqual(status()["status"], "deferred")
             self.assertIsNone(status()["reference"])
