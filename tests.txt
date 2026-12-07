@@ -934,3 +934,15 @@ supprimée ou inconnue, un opérateur vide et une taille de secteur
 invalide ne produisent aucune entrée d’inspection. Après ajout du
 contrôle contre les alias de la base SQLite, test_raw_image seul :
 5 réussis, dont le refus par lien physique avant ouverture de SQLite.
+
+7 décembre 2026 — validation du commit a3c082ecc72f2f39a2bee8c60468358293e0fd67
+Debian 13, Python 3.12.14, Qt offscreen. Suite complète
+python -m unittest discover -s tests -v : 369 réussis, 1 échec, 0 ignoré.
+Échec sur le premier clic du test Textual
+test_tui_picker.PickerTest.test_open_filter_and_keyboard_navigation.
+Le même test a réussi rejoué seul avec un TMPDIR sous /workspace.
+Le module test_tui_picker a également réussi isolément (4 tests).
+Les cinq tests RAW ont réussi dans la suite complète et le job CI
+https://github.com/Gvte-Kali/vigil/actions/runs/47880739289
+a validé les suites CLI et RAW. Le job du shell interactif a réussi.
+Recette physique Parrot et montage d’images RO toujours ouverts.
