@@ -788,3 +788,10 @@ Bilan déclaré : 5 validés, 1 anomalie, 0 non testé sur 6 essais.
 Aucun nouveau résultat CI déclaré. Les tests non réalisés des lots
 précédents restent ouverts. Données personnelles, chemins spécifiques
 et empreintes omis.
+
+LOT 6 — retour de recette initial (7 décembre 2026)
+Parrot OS ; version de référence livrée 416a4a3 (commit réellement testé non renseigné).
+[ ] ANOMALIE : préparation bloquée, « Vigil devices are busy », sortie 1.
+[ ] ANOMALIE : bilan final avec panneau d’avancement imbriqué.
+Aucun montage ni recensement atteint dans ce journal ; aucun test ultérieur validé.
+Analyse : descripteur du verrou Core non transmis par le nouveau wrapper Python ; correctif livré, à recetter. Pas de résultat CI confirmé.
