@@ -247,7 +247,7 @@ report_usb_triage() {
             --user "$ACTIVE_USER" --project "$ACTIVE_PROJECT" \
             --dir "$VIGIL_BASE/rapports" --config-dir "$VIGIL_DATA_DIR" 2>&1)
         if [ -n "$PDF_OUT" ] && [ -f "$PDF_OUT" ]; then
-            vigil_menu_field "$(vigil_text 'Rapport de triage généré' 'USB triage report generated')" "$PDF_OUT"
+            vigil_operation_result "$(vigil_text 'Rapport de triage généré' 'USB triage report generated')" "$(vigil_text Rapport Report)" "$PDF_OUT"
             log_action "usb_triage_pdf" "" "$PDF_OUT" "success" "Rapport de triage USB généré"
             if [ "$ACTIVE_PROJECT" != "(no-project)" ] && [ -d "$PROJECT_LOG_DIR" ] && [ -w "$PROJECT_LOG_DIR" ]; then
                 cp -f "$PDF_OUT" "$PROJECT_LOG_DIR/" 2>/dev/null || true
