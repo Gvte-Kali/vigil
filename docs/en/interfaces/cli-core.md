@@ -151,3 +151,12 @@ takes precedence for the current operation and leaves the organization
 preference intact. PDFs identify their language, and new consolidated
 antivirus reports also record it in their JSON metadata. Technical logs,
 forensic data, and existing reports retain their original content.
+
+### Help and terminal operations
+
+- `vigil` displays CLI help. Use `vigil shell` to open the interactive shell.
+- Manual case inventory and storage unmount from Quick Actions display
+  numbered steps in a regular terminal. Operation logs remain available
+  above the progress panel.
+- Very small terminals, redirected output, and embedded terminals use the
+  existing fallback presentation.

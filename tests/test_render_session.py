@@ -200,6 +200,17 @@ class RenderSessionTest(unittest.TestCase):
         self.assertLess(second, result.stdout.index("fixture-after"))
         self.assertIn("FINAL SUMMARY", result.stdout)
 
+    def test_plain_workflow_exit_codes_match_terminal_conventions(self):
+        from unittest.mock import patch
+        from vigil.usb_workflow import run
+
+        with patch("vigil.usb_workflow.sys.stdin") as stdin:
+            stdin.isatty.return_value = False
+            with patch("vigil.usb_workflow.subprocess.call", side_effect=KeyboardInterrupt):
+                self.assertEqual(run(["synthetic"]), 130)
+            with patch("vigil.usb_workflow.subprocess.call", return_value=-15):
+                self.assertEqual(run(["synthetic"]), 143)
+
     def test_literal_values(self):
         frame = event_frame({"version": 1, "type": "result", "title": "Result",
                              "rows": [["Target", "[bold]name[/bold]"]]})

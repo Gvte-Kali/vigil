@@ -343,6 +343,7 @@ class WorkspaceTest(unittest.TestCase):
             window.show()
             self.app.processEvents()
             window.evidence.setCurrentItem(evidence_item)
+            self.wait_for_task(window, include_preview=True)
             from vigil.desktop import QDesktopServices
 
             self.assertTrue(evidence_item.text(2).startswith("preuves/"))
@@ -998,10 +999,10 @@ class WorkspaceTest(unittest.TestCase):
                              ["Fixture"])
             self.close_workspace(window)
 
-    def wait_for_task(self, window):
+    def wait_for_task(self, window, *, include_preview=False):
         for _ in range(200):
             self.app.processEvents()
             time.sleep(0.01)
-            if window.busy is None:
+            if window.busy is None and (not include_preview or window.preview_request is None):
                 return
         self.fail("background task did not finish")

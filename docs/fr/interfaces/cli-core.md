@@ -155,3 +155,12 @@ Les PDF portent leur code de langue et les nouveaux rapports antivirus
 consolidés l’indiquent aussi dans leurs métadonnées JSON. Les journaux, les
 données forensiques et les anciens rapports restent disponibles sous leur
 forme originale.
+
+### Aide et opérations en terminal
+
+- `vigil` ouvre l’aide de la CLI. Utilisez `vigil shell` pour ouvrir le Shell interactif.
+- Le recensement manuel d’une affaire et le démontage du stockage depuis
+  les actions rapides affichent des étapes numérotées en terminal classique.
+  Le journal de l’opération reste consultable au-dessus de l’avancement.
+- En terminal très réduit, dans une sortie redirigée ou intégrée, le
+  parcours conserve sa présentation de repli.

@@ -41,8 +41,15 @@ def run(command, *, steps=None):
     if steps is None:
         steps = FR if os.environ.get('VIGIL_LANG', 'fr') != 'en' else EN
     lease = inherited_lease()
+    def plain():
+        try:
+            code = subprocess.call(command, pass_fds=lease)
+        except KeyboardInterrupt:
+            return 130
+        return code if code >= 0 else 128 - code
+
     if not (sys.stdin.isatty() and sys.stdout.isatty()) or os.environ.get("TERM") == "dumb" or os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1" or os.environ.get("VIGIL_SCAN_VERBOSE") == "1":
-        return subprocess.call(command, pass_fds=lease)
+        return plain()
     import time
     import shutil
     env = os.environ.copy()
@@ -51,7 +58,7 @@ def run(command, *, steps=None):
     if size.lines < 18 or size.columns < 32:
         # Keep prompts attached directly to small terminals. The legacy views
         # can fall back to plain text without waiting on a buffered pipe.
-        return subprocess.call(command, pass_fds=lease)
+        return plain()
     with tempfile.TemporaryDirectory(prefix="vigil-render-") as directory:
         endpoint = str(Path(directory) / "render.sock")
         marker = "\x1eVIGIL_EVENT_" + secrets.token_hex(16) + " "
@@ -73,7 +80,7 @@ def run(command, *, steps=None):
             if not send({"type": "workflow-start", "steps": steps}, endpoint):
                 renderer.terminate()
                 renderer.wait()
-                return subprocess.call(command, pass_fds=lease)
+                return plain()
             # stdin stays on the real terminal; silent reads remain with the shell.
             # The child uses the same pipe for human output and shell events.
             # Keep its original writer even inside shell redirections/pipelines.
@@ -96,6 +103,9 @@ def run(command, *, steps=None):
                         except ValueError:
                             print(payload, flush=True)
                             continue
+                        if not isinstance(event, dict):
+                            print(payload, flush=True)
+                            continue
                         if not send(event, endpoint):
                             for detail in event.get("lines", []):
                                 print(detail, flush=True)
@@ -104,7 +114,7 @@ def run(command, *, steps=None):
                         print(line, flush=True)
             code = child.wait()
             send({"type": "workflow-end", "code": code}, endpoint)
-            return code if code >= 0 else 128-code
+            return code if code >= 0 else 128 - code
         except KeyboardInterrupt:
             if child is not None and child.poll() is None:
                 try:

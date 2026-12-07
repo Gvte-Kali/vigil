@@ -834,3 +834,22 @@ dans VIGIL_USB_COMMAND, où le lanceur avait déjà déplacé la commande.
 La CI de 035254c échouait encore dans l’étape de tests antivirus. Les
 journaux détaillés distants étaient indisponibles (HTTP 403) ; le défaut
 de l’assertion du lanceur a été reproduit localement et corrigé.
+
+7 décembre 2026 — validation du lot b510498 et correctif d’interruption
+Environnement : Debian 13, Python 3.12.14, Qt offscreen et Textual.
+Suite complète sur b510498 : 358 tests exécutés, 357 réussis, 1 erreur,
+0 ignoré. Le test Qt cliquait pendant un aperçu différé, quand le bouton
+était désactivé. L’attente du travail et de l’aperçu en file a corrigé
+la synchronisation ; les vérifications du chemin et du double-clic sont
+conservées. Le test isolé a ensuite réussi.
+Sous-suites de la CI antivirus exécutées localement : 208 réussis,
+0 échec, 0 ignoré. La vérification du cache YARA avec le home système
+est bloquée dans ce bac à sable. Reprise avec un home de fixture privé :
+330 règles Standard et 380 Approfondi, caches vérifiés. GitHub Actions
+sur b510498 : cinq workflows réussis, validation du cache YARA incluse.
+Référence CI antivirus : https://github.com/Gvte-Kali/vigil/actions/runs/47874640407
+Correctif d’interruption : 25 tests ciblés réussis, 0 échec, 0 ignoré.
+En pseudo-terminal, Ctrl+C renvoie 130 à 80 et à 30 colonnes. À 80
+colonnes, le panneau affiche CANCEL et le bilan final. À 30 colonnes,
+le repli reste interactif et se termine sans trace Python. Aucun
+test de périphérique physique n’a été réalisé par cette session.
