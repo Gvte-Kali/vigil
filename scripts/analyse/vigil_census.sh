@@ -202,7 +202,7 @@ done
 
 # Preserve the preceding triage and security diagnostics.
 export VIGIL_VISUAL_PANELS=1
-print_banner
+if [ "${VIGIL_CENSUS_CHAINED:-0}" != 1 ]; then print_banner; fi
 
 echo -e "${BLUE}============================================${NC}"
 echo -e "${BLUE}  Vigil - $(vigil_text "Recensement des fichiers" "File inventory")          ${NC}"
