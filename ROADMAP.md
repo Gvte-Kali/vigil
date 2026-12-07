@@ -25,7 +25,7 @@ Document de référence pour le développement et les tests de Vigil 2.0. État 
 
 Conserver logo, Graphite/Cyan, FR/EN, accessibilité sans dépendance exclusive à la couleur, JSON et lecture seule. Pas de troisième profil antivirus ni de Centre des tâches GUI.
 
-Dernière CI vérifiée pour le socle des lots 7–9 : cinq workflows au vert sur `783f324`, dont l’antivirus et la compilation YARA. Les échecs historiques restent consignés dans tests.txt.
+Dernière validation des lots 7–10, commit `40442d3` : 360 tests locaux réussis en série, aucun échec ni test ignoré. Quatre workflows GitHub Actions au vert, dont Antivirus regression et la compilation YARA. Les essais physiques restent ouverts. Détails et échecs intermédiaires dans tests.txt.
 
 ## P0. Clôturer les chantiers en cours
 

@@ -863,3 +863,19 @@ Résultat : 28 réussis, 0 échec, 0 ignoré. Une sélection de 20 partitions
 frappe. La saisie et l’avancement global restent dans le cadre visible.
 Sur 783f324, cinq workflows GitHub Actions réussis, dont Antivirus
 regression et la compilation du catalogue YARA.
+
+7 décembre 2026 — validation finale des lots 7–10
+Commit testé : 40442d350d1bc22a9567831d9d0022694e4b468a.
+Debian 13, Python 3.12.14, venv complet, Qt offscreen. Commande en série :
+QT_QPA_PLATFORM=offscreen python -X faulthandler -m unittest discover -s tests -v
+Résultat : 360 réussis, 0 échec, 0 ignoré, 108,151 s. Bash -n sur les
+scripts modifiés et compileall sur vigil et scripts réussis.
+Une exécution intermédiaire a chevauché une vérification du verrou Core
+et a été interrompue ; ses résultats ne sont pas inclus dans le total.
+Le test séparé en pseudo-terminal, avec pass_fds explicite, a confirmé
+la transmission du même verrou Core jusqu’à l’opération enfant.
+GitHub Actions : quatre workflows déclenchés et réussis (Antivirus,
+Shell, aide CLI, déploiement Pages). L’étape de validation des règles
+YARA a réussi dans Antivirus regression, run 47875571698.
+Aucune opération USB physique, recette graphique Parrot ou montage
+privilégié réel n’a été exécuté dans cet environnement.
