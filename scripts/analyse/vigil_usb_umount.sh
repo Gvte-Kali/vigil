@@ -13,6 +13,7 @@ NC='\e[0m'
 
 . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-terminal.sh"
 . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-device-ops.sh"
+. "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-render-session.sh"
 vigil_device_begin
 
 print_banner() {
@@ -161,7 +162,10 @@ list_mounts_under_investigation() {
 final_pause() {
     local rc=0
     [ "$ERRORS" -eq 0 ] || rc=1
-    if [ "${VIGIL_FULL_SCAN:-0}" != 1 ] && [ "${VIGIL_QT_STORAGE:-0}" != 1 ]; then
+    if [ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ]; then
+        local event
+        event=$(jq -cn --arg count "$unmounted_count / ${#MOUNT_POINTS[@]}" --argjson verified "$verified_count" --argjson deferred "$skipped_count" --argjson failed "$integrity_failed" --argjson cleaned "$cleanup_count" --argjson errors "$ERRORS" --arg a "$(vigil_text 'Supports démontés' 'Media unmounted')" --arg b "$(vigil_text 'Intégrités conformes' 'Verified integrity')" --arg c "$(vigil_text 'Intégrités non vérifiées' 'Integrity not checked')" --arg d "$(vigil_text 'Intégrités en erreur' 'Integrity errors')" --arg e "$(vigil_text 'Dossiers nettoyés' 'Directories cleaned')" --arg f "$(vigil_text Erreurs Errors)" '{version:1,type:"workflow-summary",rows:[[$a,$count],[$b,$verified],[$c,$deferred],[$d,$failed],[$e,$cleaned],[$f,$errors]]}') && vigil_render_service_send "$event" || true
+    elif [ "${VIGIL_FULL_SCAN:-0}" != 1 ] && [ "${VIGIL_QT_STORAGE:-0}" != 1 ]; then
         vigil_operation_result "$(vigil_text 'VIGIL / DÉMONTAGE · BILAN' 'VIGIL / UNMOUNT · SUMMARY')" \
             "$(vigil_text Zone Zone)" "/investigation" \
             "$(vigil_text 'Supports démontés' 'Media unmounted')" "$unmounted_count / ${#MOUNT_POINTS[@]}" \
@@ -181,7 +185,7 @@ final_pause() {
 # --- Nettoyer l'écran ---
 # Do not clear the security and antivirus results from the preceding stages.
 if [ "${VIGIL_FULL_SCAN:-0}" != 1 ] || [ "${VIGIL_COMPACT_SCAN:-0}" != 1 ]; then
-    print_banner
+    if [ "${VIGIL_STEP_WORKFLOW:-0}" != 1 ]; then print_banner; fi
     vigil_operation_result "$(vigil_text 'VIGIL / DÉMONTAGE · CONTEXTE' 'VIGIL / UNMOUNT · CONTEXT')" \
         "$(vigil_text Affaire Case)" "$ACTIVE_PROJECT" \
         "$(vigil_text Entité Entity)" "$ACTIVE_ENTITY" \
@@ -205,7 +209,10 @@ while IFS= read -r dir; do
     [ -n "$dir" ] && MOUNT_POINTS+=("$dir")
 done <<< "$mount_inventory"
 
+vigil_workflow_step 1 ok "${#MOUNT_POINTS[@]}"
 if [ ${#MOUNT_POINTS[@]} -eq 0 ]; then
+    vigil_workflow_step 2 skipped
+    vigil_workflow_step 3 running
     echo -e "$(vigil_text "${YELLOW}ℹ️  Aucun périphérique monté dans /investigation.${NC}" "${YELLOW}ℹ️  No devices mounted in /investigation.${NC}")"
     log_action "umount_attempt" "" "/investigation" "info" "Aucun périphérique monté"
 
@@ -225,12 +232,15 @@ if [ ${#MOUNT_POINTS[@]} -eq 0 ]; then
     # Rien n'est monté : le contexte actif est incohérent -> nettoyage.
     if [ "${VIGIL_DEVICE_MANAGED:-}" != 1 ] && [ -z "${VIGIL_LEGACY_CASE_DIR:-}" ]; then rm -f "$ACTIVE_USER_FILE" "$ACTIVE_PROJECT_FILE"; fi 2>/dev/null || true
     log_action "clear_active" "" "/investigation" "success" "Contexte actif efface (rien monte)"
+    vigil_workflow_step 3 ok
     final_pause
     exit $?
 fi
 
+vigil_workflow_step 2 running
 for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
     operation_index=$((operation_index + 1))
+    vigil_workflow_step 2 running "$operation_index / ${#MOUNT_POINTS[@]} · $MOUNT_POINT"
     # --- 2.1. Récupérer le périphérique associé ---
     DEVICE=$(findmnt --noheadings --output SOURCE --mountpoint "$MOUNT_POINT" || true)
 
@@ -328,6 +338,8 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
     fi
 done
 
+if [ "$ERRORS" -eq 0 ]; then vigil_workflow_step 2 ok; else vigil_workflow_step 2 partial; fi
+vigil_workflow_step 3 running
 # --- 3. Vérifier qu'aucun périphérique n'est plus monté dans /investigation ---
 echo ""
 vigil_device_phase "$(vigil_text 'VIGIL / DÉMONTAGE · 3/3' 'VIGIL / UNMOUNT · 3/3')" \
@@ -376,4 +388,5 @@ if [ ${#REMAINING_MOUNTS[@]} -eq 0 ]; then
     log_action "clear_active" "" "/investigation" "success" "Contexte actif (utilisateur/projet) effacé après démontage"
 fi
 
+if [ "$ERRORS" -eq 0 ]; then vigil_workflow_step 3 ok; else vigil_workflow_step 3 partial; fi
 final_pause
