@@ -632,3 +632,54 @@ identifiants de session et empreintes non reproduits dans ce dépôt public.
 Le bilan initial de 20 essais reste inchangé pour la recette graphique.
 Les réussites fonctionnelles USB ci-dessus sont des constats complémentaires,
 non une validation du rendu. Aucun nouveau résultat CI ni test PPT déclaré.
+
+RECETTE MANUELLE — MOTEUR VISUEL COMMUN — LOT 2
+================================================
+Date : 7 décembre 2026.
+Environnement : Parrot OS. Commit testé : 818a7af.
+Version affichée : 2.0.0a1.
+Source : résultats manuels et journaux fournis par Kali.
+Bilan : 15 validés, 2 anomalies, 3 non testés (20 essais).
+Légende : [x] validé ; [ ] non validé, statut précisé.
+
+01 — Stabilité Qt / DOCX
+[x] Ouvrir une affaire contenant une preuve DOCX copiée localement, sans support monté.
+[x] Cliquer une fois sur le DOCX : métadonnées, HEX et ASCII.
+[x] Double-cliquer sur le DOCX : ouverture sans crash.
+[ ] ANOMALIE : cliquer rapidement sur plusieurs preuves différentes.
+[ ] NON TESTÉ : répéter plusieurs fois l'ouverture externe du DOCX.
+[x] Vigil reste ouvert et preuve originale intacte lors de l'essai DOCX.
+
+02 — Fermeture d'affaire
+[x] Présence du bouton Fermer l’affaire.
+[x] Annulation de la confirmation de fermeture.
+[x] Fermeture : sortie du contexte sans suppression.
+[x] Réouverture de l’affaire avec ses preuves.
+[ ] NON TESTÉ : refus de fermeture si un support d’investigation reste monté.
+
+03 — Montage USB
+[x] Monter une clé USB avec SHA-256 complet.
+[x] Présentation et progression du calcul SHA-256.
+[x] Absence de répétition des anciennes lignes de progression dans le bilan.
+[x] Absence de deuxième logo au recensement automatique.
+[x] Messages de fin MIME et rapport PDF.
+
+04 — Démontage USB
+[x] Démonter le support précédemment monté.
+[ ] NON TESTÉ : rendu de la vérification d’intégrité SHA-256.
+[ ] ANOMALIE : encadrés et bilan de démontage.
+[x] Démontage réussi avec code de sortie 0.
+
+Constats complémentaires tirés des journaux :
+- Clics rapides : arrêt inattendu signal 11 (SIGSEGV), 14:58:06 CET.
+  Zones investigation et stockage démontées ; aucun mode à rétablir ;
+  0 périphérique non confirmé. Cause du crash inconnue. La trace Shiboken
+  du SIGBUS antérieur ne constitue pas la trace du nouveau SIGSEGV.
+- Démontage : vérification SHA-256 confirmée sur 214 fichiers, durée
+  affichée 10 s ; démontage et suppression du dossier réussis, sortie 0.
+  Présentation encore mixte : anciens titres, panneaux hétérogènes,
+  bilan et confirmations redondants. Le rendu de progression SHA-256
+  reste non testé selon le résultat déclaré.
+- Aucun nouveau résultat CI déclaré. Les acquis antivirus, RAW et
+  clonage restent inchangés. Identifiants de session, empreintes et
+  données personnelles omis du dépôt.
