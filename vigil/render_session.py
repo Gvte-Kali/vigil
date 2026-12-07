@@ -79,6 +79,75 @@ def event_frame(event):
     raise ValueError("unknown event type")
 
 
+class WorkflowDisplay:
+    """Persistent step states and permanent, untruncated scrollback logs."""
+    STATES = {"pending", "running", "ok", "deferred", "skipped", "partial", "failed", "cancelled"}
+
+    def __init__(self, names, console):
+        from time import monotonic
+        if not isinstance(names, list) or not 1 <= len(names) <= 30:
+            raise ValueError("invalid workflow steps")
+        self.names = [string(name) for name in names]
+        self.states = ["pending"] * len(names)
+        self.active = None
+        self.detail = ""
+        self.extra = None
+        self.console = console
+        self.started = monotonic()
+
+    def frame(self):
+        from time import monotonic
+        from vigil.progress import duration
+        from rich.panel import Panel
+        from rich.box import ROUNDED
+        labels = {"pending": "[ — ]", "running": "[RUN]", "ok": "[OK]",
+                  "deferred": "[DIFF.]", "skipped": "[SKIP]", "partial": "[!]",
+                  "failed": "[FAIL]", "cancelled": "[CANCEL]"}
+        colors = {"pending": "grey70", "running": "bold cyan", "ok": "green",
+                  "deferred": "yellow", "skipped": "grey70", "partial": "yellow",
+                  "failed": "bold red", "cancelled": "yellow"}
+        lines = []
+        for i, (name, state) in enumerate(zip(self.names, self.states), 1):
+            row = Text(f"{i:02} · ")
+            row.append(labels[state], style=colors[state])
+            row.append(" " + name, style="bold cyan" if state == "running" else "default")
+            lines.append(row)
+        done = sum(state not in {"pending", "running"} for state in self.states)
+        lines.append(Text(phrase("Étapes traitées", "Steps processed") +
+                          f" : {done}/{len(self.names)} · " +
+                          phrase("Durée", "Elapsed") + " : " + duration(monotonic()-self.started),
+                          style="cyan"))
+        if self.detail:
+            lines.append(Text(self.detail, style="cyan"))
+        if self.extra is not None:
+            lines.insert(0, self.extra)
+        return Panel(Group(*lines), title=phrase("VIGIL / AVANCEMENT GLOBAL", "VIGIL / OVERALL PROGRESS"),
+                     title_align="left", border_style="cyan", box=ROUNDED)
+
+    def log(self, index, lines):
+        from rich.panel import Panel
+        from rich.box import ROUNDED
+        if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+            raise ValueError("invalid workflow logs")
+        if lines:
+            self.console.print(Panel(Group(*(Text(safe(Text.from_ansi(line).plain), style="grey70")
+                                               for line in lines)),
+                                     title=phrase("Logs — étape", "Logs — step") +
+                                           f" {index:02} · {self.names[index-1]}",
+                                     title_align="left", border_style="grey50", box=ROUNDED))
+
+    def step(self, event):
+        index = event.get("index")
+        state = event.get("state")
+        if type(index) is not int or not 1 <= index <= len(self.names) or state not in self.STATES:
+            raise ValueError("invalid workflow step")
+        self.states[index-1] = state
+        self.active = index
+        self.detail = string(event.get("detail", ""))
+        self.extra = None
+        self.log(index, event.get("lines", []))
+
+
 def serve(source, console, *, live_factory=Live, acknowledge=None):
     """One Live instance for a sequence; explicit release before input/notices.
 
@@ -86,6 +155,7 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
     scrollback and suspends the live owner before external terminal writes.
     """
     live = None
+    workflow = None
     current = None
     notices = deque(maxlen=5)
     findings = deque(maxlen=5)
@@ -116,6 +186,39 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                 if len(line) > MAX_EVENT:
                     raise ValueError("event too large")
                 event = json.loads(line)
+                if isinstance(event, dict) and event.get("version") == 1:
+                    kind = event.get("type")
+                    handled = True
+                    if kind == "workflow-start":
+                        workflow = WorkflowDisplay(event["steps"], console)
+                        current = workflow.frame()
+                    elif kind == "workflow-step" and workflow is not None:
+                        workflow.step(event)
+                        current = workflow.frame()
+                    elif kind == "workflow-log" and workflow is not None:
+                        index = event.get("index", workflow.active)
+                        if type(index) is not int or not 1 <= index <= len(workflow.names):
+                            raise ValueError("invalid log step")
+                        workflow.log(index, event.get("lines", []))
+                        current = workflow.frame()
+                    elif kind == "workflow-finish" and workflow is not None:
+                        current = operation_frame(string(event.get("title", "VIGIL")), key_values(rows(event.get("rows", []))))
+                        workflow = None
+                    elif workflow is not None and kind in {"triage", "activity", "rendered", "result"}:
+                        workflow.extra = event_frame(event)
+                        current = workflow.frame()
+                    else:
+                        handled = False
+                    if handled:
+                        if live is None:
+                            live = live_factory(current, console=console, auto_refresh=False, transient=False,
+                                                redirect_stdout=False, redirect_stderr=False)
+                            live.start(refresh=True)
+                        else:
+                            live.update(current, refresh=True)
+                        if acknowledge is not None:
+                            acknowledge("OK")
+                        continue
                 if isinstance(event, dict) and event.get("version") == 1 and event.get("type") in {"release", "erase"}:
                     if live is not None:
                         if event["type"] == "erase":
@@ -129,6 +232,16 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                     continue
                 if isinstance(event, dict) and event.get("version") == 1 and event.get("type") == "notice":
                     message = safe(Text.from_ansi(str(event.get("text", ""))).plain)
+                    if workflow is not None:
+                        if workflow.active is not None:
+                            workflow.log(workflow.active, [message])
+                        else:
+                            console.print(Text(message))
+                        if live is not None:
+                            live.update(workflow.frame(), refresh=True)
+                        if acknowledge is not None:
+                            acknowledge("OK")
+                        continue
                     # Critical warnings remain permanent; routine diagnostics share a bounded panel.
                     critical = bool(re.search(r"❌|⚠|🚨|\b(?:error|failed|refused|warning|erreur|échec|refusé|found)\b", message, re.I))
                     detection = message.endswith(" FOUND") and ": " in message
