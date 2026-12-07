@@ -285,6 +285,7 @@ if [ -n "${VIGIL_DEVICE_SELECTION:-}" ]; then
     HID_PROTECTED_COUNT=0
 else
 if ! run_usb_triage; then
+    vigil_workflow_step 3 cancelled
     echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"
     exit 0
 fi
@@ -463,6 +464,7 @@ fi
     # --- Helper : calcul du hash SHA-256 d'un point de montage ---
     _compute_hash() {
         local dev="$1" mnt="$2" tag="$3"
+        vigil_workflow_step 6 running "$mnt"
         if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "deferred" ]; then
             python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" begin-fast "$mnt" "$INTEGRITY_DIR" || return 1
             echo "$(vigil_text "SHA-256 global différé : montage rapide, sans empreinte complète." "Whole-volume SHA-256 deferred: fast mount without full fingerprint.")"
@@ -502,15 +504,18 @@ fi
     if [ "$DEVICE_NUM" -eq 0 ]; then
         fail "$(vigil_text 'Aucun stockage USB compatible.' 'No compatible USB storage found.')"
     fi
+    vigil_workflow_step 4 running
     if [ -n "${VIGIL_DEVICE_SELECTION:-}" ]; then
         select_device_path "$VIGIL_DEVICE_SELECTION" || fail "$(vigil_text "Périphérique sélectionné indisponible." "Selected device is unavailable.")"
         SELECTED_INDICES=("$SELECTED_INDEX")
     else
         vigil_triage_render 5/7 "$(vigil_text 'Sélection du support' 'Media selection')" vigil_triage_selection_panel "$(vigil_text 'Stockage compatible' 'Compatible storage')"
-        TRIAGE_SELECTION_RENDERED=1 select_usb_devices || { final_pause; exit 0; }
+        TRIAGE_SELECTION_RENDERED=1 select_usb_devices || { vigil_workflow_step 4 cancelled; final_pause; exit 0; }
         if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then vigil_triage_erase; fi
     fi
 
+    vigil_workflow_step 4 ok
+    vigil_workflow_step 5 running
     declare -A selected_identities=()
     for index in "${SELECTED_INDICES[@]}"; do
         IFS='|' read -r kind name _ <<< "${USB_DEVICES[$index]}"
@@ -710,6 +715,13 @@ fi
     fi
     done
     if [ "$mount_status" -ne 0 ] && [ "$mounted_any" -eq 1 ]; then mount_status=3; fi
+    if [ "$mount_status" -eq 0 ] && [ "$mounted_any" -eq 1 ]; then
+        vigil_workflow_step 5 ok
+        if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = deferred ]; then vigil_workflow_step 6 deferred; else vigil_workflow_step 6 ok; fi
+    else
+        vigil_workflow_step 5 partial
+        vigil_workflow_step 6 partial
+    fi
     mount_result_panel() {
     vigil_menu_heading "$(vigil_text 'Résumé du triage et du montage' 'Triage and mount summary')"
     if [ "$mount_status" -eq 0 ] && [ "$mounted_any" -eq 1 ]; then
@@ -731,7 +743,11 @@ fi
         for entry in "${mount_diagnostics[@]}"; do printf "%s\n" "$entry"; done
     fi
     }
-    vigil_triage_render 7/7 "$(vigil_text 'Résultat du montage' 'Mount result')" mount_result_panel
+    if [ "${VIGIL_USB_WORKFLOW:-0}" = 1 ]; then
+        vigil_workflow_log 5 "$(mount_result_panel | sed '/^\x1eVIGIL_TRIAGE_/d')"
+    else
+        vigil_triage_render 7/7 "$(vigil_text 'Résultat du montage' 'Mount result')" mount_result_panel
+    fi
     if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then vigil_triage_release; fi
     if [ "$mount_status" -ne 0 ]; then
         ERRORS=1
