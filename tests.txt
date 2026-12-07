@@ -605,3 +605,30 @@ Leur nature (visuelle ou fonctionnelle) et leur cause restent à établir.
 Les validations antérieures du scan antivirus, de l'acquisition RAW et
 du clonage restent acquises. L'assertion de présentation USB dans la CI
 est distincte de ces essais manuels ; aucun nouveau résultat CI déclaré.
+
+COMPLÉMENT DE RECETTE — 7 décembre 2026
+========================================
+Parrot OS ; version affichée 2.0.0a1 ; commit non renseigné.
+Source : journaux terminal et précisions utilisateur. Données personnelles,
+identifiants de session et empreintes non reproduits dans ce dépôt public.
+
+[x] Montage USB d'investigation : journal indiquant RO bloc confirmé,
+    référence SHA-256 calculée sur 214 fichiers ; recensement complet,
+    0 diagnostic, PDF généré et copié dans l'affaire ; sortie 0.
+[ ] Rendu montage : bordures orphelines, progression SHA-256 répétée,
+    ordre du résultat et des détails incohérent, styles et largeurs mixtes.
+[ ] Rendu du recensement automatique : bannière répétée, anciens titres,
+    double message de fin MIME ; génération PDF observée, contenu non audité.
+[x] Démontage USB : référence SHA-256 vérifiée sur 214 fichiers,
+    démontage et suppression du dossier de montage réussis ; sortie 0.
+[ ] Rendu démontage : mélange de panneaux et de sorties historiques.
+[ ] Fermeture d'affaire : aucune action permettant de quitter le contexte actif.
+[ ] Bilan de copie et nom de destination : détail spécifique toujours attendu.
+[ ] Nouvelle anomalie : ouverture d'une preuve DOCX sans support monté,
+    arrêt inattendu signal 7 rapporté ; cause et processus fautif non établis.
+    Bilan de restauration : zones démontées, 2 périphériques vérifiés,
+    0 non confirmé. Reproduction et diagnostic nécessaires.
+
+Le bilan initial de 20 essais reste inchangé pour la recette graphique.
+Les réussites fonctionnelles USB ci-dessus sont des constats complémentaires,
+non une validation du rendu. Aucun nouveau résultat CI ni test PPT déclaré.
