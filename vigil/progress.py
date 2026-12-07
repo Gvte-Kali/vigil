@@ -85,7 +85,10 @@ class LiveActivity:
         self.remote_render = None
         if not self.embedded and os.environ.get("VIGIL_RENDER_SOCKET") and os.environ.get("VIGIL_SCAN_VERBOSE") != "1":
             try:
-                from vigil.render_client import send, send_renderable
+                if __package__:
+                    from vigil.render_client import send, send_renderable
+                else:
+                    from render_client import send, send_renderable
                 self.remote = True
                 self.remote_send, self.remote_render = send, send_renderable
             except ImportError:
