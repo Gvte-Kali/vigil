@@ -306,6 +306,8 @@ class Workspace(QMainWindow):
         self.explorer_case_id = None
         self.preview_request = None
         self.preview_generation = 0
+        self.passive_preview_running = False
+        self.pending_external_preview = None
         self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
         self.preview_timer.timeout.connect(self.start_queued_preview)
@@ -1584,12 +1586,18 @@ class Workspace(QMainWindow):
 
     def external_explorer_action(self, action, resource):
         case_id = self.active_case_id
-        if case_id and self.busy is None:
-            self.preview_timer.stop()
-            self.preview_request = None
-            self.preview_generation += 1
-            # A modal dialog must not interrupt QTreeWidget's item activation.
-            QTimer.singleShot(0, self, lambda: self.open_explorer_resource(case_id, action, resource))
+        if not case_id:
+            return
+        self.preview_timer.stop()
+        self.preview_request = None
+        self.preview_generation += 1
+        # A modal dialog must not interrupt QTreeWidget's item activation.
+        # A passive preview may already be reading: defer rather than lose the click.
+        if self.busy is not None:
+            if self.passive_preview_running:
+                self.pending_external_preview = (case_id, action, resource)
+            return
+        QTimer.singleShot(0, self, lambda: self.open_explorer_resource(case_id, action, resource))
 
     def open_explorer_resource(self, case_id, action, resource):
         if self.active_case_id != case_id or self.busy is not None:
@@ -1763,6 +1771,7 @@ class Workspace(QMainWindow):
 
         # Use the retained QThread worker for explicit and passive previews.
         # Avoid auto-deleting QRunnable/Signal wrappers racing queued delivery.
+        self.passive_preview_running = generation is not None
         self.run_task(inspect, display, on_error=preview_failed)
 
     def reset_history(self, *_):
@@ -2408,12 +2417,16 @@ class Workspace(QMainWindow):
         for button in self.buttons:
             button.setEnabled(True)
         result, error = self.task_result
+        self.passive_preview_running = False
+        pending, self.pending_external_preview = self.pending_external_preview, None
         self.refresh_dashboard()
         if error is not None:
             logging.getLogger(__name__).warning("Background operation failed: %s", error)
             self.on_task_error(error)
         else:
             self.on_success(result)
+        if pending is not None:
+            QTimer.singleShot(0, self, lambda: self.open_explorer_resource(*pending))
 
     def refresh_hotplug_status(self):
         pid = os.environ.get("VIGIL_SESSION_GUARD", str(os.getpid()))
