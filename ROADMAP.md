@@ -29,6 +29,13 @@ CI de référence : `8e04bd7`, aide CLI, shell et localisation au vert ; `tests/
 
 ## P0. Clôturer les chantiers en cours
 
+### Correctifs livrés, recette encore ouverte (7 décembre 2026)
+- [ ] `82f1dc5`, `b49eb34` : bouton Fermer l’affaire, refus en présence de montages ou d’opérations ; sérialisation des aperçus Qt et report des demandes d’ouverture externe. La trace SIGBUS pointe vers Shiboken::Object::destroy ; hypothèse de durée de vie des objets Qt, cause non démontrée. Recette DOCX sans support et fermeture requises.
+- [ ] `29f0b5a`, `8453c73`, `b160942`, `9e441fc`, `1e23b63`, `839dc62` : réduction des instantanés SHA-256 répétés dans le bilan, suppression de la seconde bannière du recensement enchaîné, réduction des annonces MIME et harmonisation partielle du démontage. Session visuelle unique, bordures orphelines et intégration dynamique complète encore à vérifier/terminer.
+- [ ] `2275ece`, `870ab74` : test de fermeture d’affaire ajouté et assertion de présentation USB ajustée, sans modifier la sortie machine. Exécution CI non confirmée.
+- [ ] Bilan et nom de destination des copies : anomalie distincte encore sans détail ; aucun correctif spécifique validé.
+
+
 ### Développement et recette
 - [ ] Réconcilier le test USB avec le rendu voulu. Vérifier séparément l’identité de l’entrée, les indices, stderr interactif et stdout machine. Relancer toute la CI antivirus, y compris le contrôle des règles YARA actuellement ignoré.
 - [ ] Recette antivirus ciblée sur Parrot (recette du 7 décembre : anomalies déclarées au montage/démontage USB d'investigation, erreur PPT non retestée) : fichier de test non dangereux, fichier sain, archive chiffrée, Office ancien ou non lisible, gros fichier, moteur silencieux, erreur partielle, interruption et affaire avec support déjà monté. Vérifier le traitement de l’erreur .ppt et du démontage signalés dans Vigil 4 sur la version réellement installée, sans affirmer qu’ils persistent. Garder la détection positive même si un contrôle échoue ; séparer verdict, couverture, exclusions, erreurs et codes de sortie. Comparer terminal, JSON, PDF et journaux.
