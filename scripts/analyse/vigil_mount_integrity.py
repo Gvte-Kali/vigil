@@ -122,12 +122,20 @@ def store_object(path, data, *, archive=False):
 def check(operation, target, directory):
     if not target.startswith("/investigation/") or os.path.normpath(target) != target:
         raise ValueError("point de montage hors de la zone d’investigation")
-    identity = mount_identity(target)
     key = hashlib.sha256(os.fsencode(target)).hexdigest()
     path = directory / f"integrity-{key}.json"
     state_path = directory / f".integrity-{key}.state"
     reference = read_object(path)
     state = read_object(state_path)
+    if operation == "end":
+        # Called only after the guarded unmount succeeds; never retire a live mount.
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as mounts:
+            if any(decode(line.split(" - ", 1)[0].split()[4]) == target for line in mounts):
+                raise ValueError("Cannot retire a live mount integrity cycle")
+        if state is not None:
+            store_object(state_path, dict(state, status="closed", closed_at=time.time()))
+        return 0
+    identity = mount_identity(target)
     # A kernel mount ID can be reused after unmount. Each successful mount
     # explicitly starts a new cycle, independent of the kernel identifier.
     import uuid
@@ -244,7 +252,7 @@ def check(operation, target, directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("record", "verify", "status", "defer", "begin-full", "begin-fast"))
+    parser.add_argument("operation", choices=("record", "verify", "status", "defer", "begin-full", "begin-fast", "end"))
     parser.add_argument("target")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
