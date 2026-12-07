@@ -464,7 +464,7 @@ fi
     _compute_hash() {
         local dev="$1" mnt="$2" tag="$3"
         if [ "${VIGIL_CASE_INTEGRITY:-deferred}" = "deferred" ]; then
-            python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" defer "$mnt" "$INTEGRITY_DIR" || return 1
+            python3 "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" begin-fast "$mnt" "$INTEGRITY_DIR" || return 1
             echo "$(vigil_text "SHA-256 global différé : montage rapide, sans empreinte complète." "Whole-volume SHA-256 deferred: fast mount without full fingerprint.")"
             log_action "hash_calculation" "$dev" "$mnt" "skipped" "Empreinte complète non calculée (mode rapide)"
             return 0
@@ -476,6 +476,7 @@ fi
             progress_log=$(mktemp) || return 1
             local python="$VIGIL_BASE/.venv/bin/python"
             [ -x "$python" ] || python=python3
+            "$python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" begin-full "$mnt" "$INTEGRITY_DIR" || { rm -f -- "$progress_log"; return 1; }
             # Keep live stderr on the terminal; preserve the result separately for custody.
             if [ -t 2 ] && [ "${VIGIL_SCAN_VERBOSE:-0}" != 1 ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ]; then
                 "$python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" record "$mnt" "$INTEGRITY_DIR" > "$progress_log" || status=$?
