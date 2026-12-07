@@ -190,7 +190,7 @@ log_action() {
 }
 
 # --- Verification des dependances ---
-echo -e "${BLUE}=== Vérification des dépendances ===${NC}"
+
 MISSING=0
 for cmd in file find python3; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
@@ -212,7 +212,7 @@ vigil_operation_result "$(vigil_text 'VIGIL / RECENSEMENT' 'VIGIL / INVENTORY')"
 log_action "start" "Début du recensement"
 
 # --- Verifier que /investigation contient des peripheriques montes ---
-echo -e "${BLUE}=== $(vigil_text "Vérification des périphériques montés" "Checking mounted devices") ===${NC}"
+
 MOUNTED_DIRS=0
 MOUNT_INFO=""
 CENSUS_ROOTS=()
@@ -381,7 +381,7 @@ EXT_MAP_FILE="$VIGIL_DATA_DIR/config/ext_mime_map.json"
           "$STOCKAGE_DIR" "$DO_DEDUP" "$DO_CHECKSAFE" "$VIGIL_VERSION" \
           "$EXT_MAP_FILE" "$DO_NO_PROJECT" "$(dirname -- "$0")" "${WORK_DIR##*.}" \
           "$FIND_LOG" "$FIND_STATUS" "$MIME_TYPE_LOG" "$MIME_TYPE_STATUS" \
-          "$MIME_ENCODING_LOG" "$MIME_ENCODING_STATUS" <<'PYCENSUS'
+          "$MIME_ENCODING_LOG" "$MIME_ENCODING_STATUS" > "$WORK_DIR/index-output.log" <<'PYCENSUS'
 import os
 import sys
 import json
@@ -901,17 +901,29 @@ result = {
 with open(out_json, "w", encoding="utf-8") as fh:
     json.dump(result, fh, ensure_ascii=False, indent=2)
 
-result_panel(phrase("VIGIL / RECENSEMENT", "VIGIL / INVENTORY"), [
-    (phrase("Fichiers recensés", "Files inventoried"), len(records)),
-    (phrase("État de l’index", "Index status"),
-     phrase("Partiel", "Partial") if inventory_errors else phrase("Complet", "Complete")),
-    (phrase("Diagnostics", "Diagnostics"), len(inventory_errors)),
-    (phrase("Extensions trompeuses", "Misleading extensions"), mismatch_count),
-    (phrase("Doublons marqués", "Marked duplicates"), duplicate_count),
-    (phrase("Fichiers sains filtrés", "Known safe files filtered"), safe_filtered_count),
-])
+
 PYCENSUS
 index_status=$?
+cat -- "$WORK_DIR/index-output.log"
+if [ "$index_status" -eq 0 ] && [ -f "$JSON_FILE" ]; then
+    "$CENSUS_PROGRESS_PYTHON" - "$VIGIL_BASE" "$JSON_FILE" <<'PYCENSUSBILAN'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from vigil.terminal_panels import phrase, result_panel
+with open(sys.argv[2], encoding="utf-8") as stream:
+    data = json.load(stream)
+result_panel(phrase("VIGIL / RECENSEMENT", "VIGIL / INVENTORY"), [
+    (phrase("Fichiers recensés", "Files inventoried"), data["total_files"]),
+    (phrase("État de l’index", "Index status"),
+     phrase("Partiel", "Partial") if data["scan_status"] == "partial" else phrase("Complet", "Complete")),
+    (phrase("Diagnostics", "Diagnostics"), data["error_count"]),
+    (phrase("Extensions trompeuses", "Misleading extensions"), data["mismatch_count"]),
+    (phrase("Doublons marqués", "Marked duplicates"), data["duplicate_count"]),
+    (phrase("Fichiers sains filtrés", "Known safe files filtered"), data["safe_filtered_count"]),
+])
+PYCENSUSBILAN
+    if [ "$?" -ne 0 ]; then ERRORS=$((ERRORS + 1)); fi
+fi
 if [ -s "$WORK_DIR/index-errors.log" ]; then cat -- "$WORK_DIR/index-errors.log" >&2; fi
 
 if [ "$index_status" -ne 0 ]; then
