@@ -79,6 +79,11 @@ vigil_render_service_start() {
 }
 vigil_render_service_send() {
     local event=$1 answer
+    if [ -n "${VIGIL_WORKFLOW_MARKER:-}" ] && [ -n "${VIGIL_WORKFLOW_EVENT_FD:-}" ]; then
+        # One ordered stream for shell events and logs in the global workflow.
+        (trap '' PIPE; printf '%s%s\n' "$VIGIL_WORKFLOW_MARKER" "$event" >&"$VIGIL_WORKFLOW_EVENT_FD") 2>/dev/null
+        return
+    fi
     if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
         printf "%s\n" "$event" | python3 "$VIGIL_RENDER_CLIENT"
         return

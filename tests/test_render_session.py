@@ -133,6 +133,73 @@ class RenderSessionTest(unittest.TestCase):
                     "import os,fcntl; fd=int(os.environ['VIGIL_DEVICE_LEASE']); "
                     "fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)"]), 0)
 
+    def test_long_workflow_does_not_repaint_each_log_line(self):
+        events = [
+            {"type": "workflow-start", "steps": ["Inventory"]},
+            *({"type": "workflow-output", "lines": [f"record-{i:03}"]} for i in range(310)),
+            {"type": "workflow-output", "lines": ["┌────", "│ /dev/sdb", "└────"]},
+            {"type": "workflow-step", "index": 1, "state": "cancelled"},
+            {"type": "workflow-end", "code": 0},
+        ]
+        output = io.StringIO()
+        console = Console(file=output, width=32, color_system=None)
+        serve(io.StringIO("".join(json.dumps({"version": 1, **event}) + "\n" for event in events)),
+              console, live_factory=FakeLive)
+        self.assertEqual(len(FakeLive.instances[0].frames), 3)
+        for i in range(310):
+            self.assertEqual(output.getvalue().count(f"record-{i:03}"), 1)
+        self.assertNotIn("│ ┌", output.getvalue())
+        self.assertIn("/dev/sdb", output.getvalue())
+        console.print(FakeLive.instances[0].frames[-1])
+        self.assertIn("[CANCEL]", output.getvalue())
+        self.assertNotIn(chr(27), output.getvalue())
+
+    def test_eof_flushes_pending_workflow_log(self):
+        output = io.StringIO()
+        serve(io.StringIO('{"version":1,"type":"workflow-start","steps":["Test"]}\n'
+                          '{"version":1,"type":"workflow-output","lines":["last output"]}\n'),
+              Console(file=output), live_factory=FakeLive)
+        self.assertIn("last output", output.getvalue())
+        self.assertTrue(FakeLive.instances[0].stopped)
+
+    def test_shell_workflow_orders_logs_and_preserves_exit_code_in_pty(self):
+        import os
+        import shutil
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        if not (shutil.which("script") and shutil.which("jq")):
+            self.skipTest("util-linux script and jq are required")
+        import shlex
+
+        root = Path(__file__).resolve().parents[1]
+        library = root / "scripts/lib/vigil-render-session.sh"
+        producer = f"""
+            . {shlex.quote(str(library))}
+            printf 'fixture-before\n'
+            (vigil_workflow_step 1 ok; vigil_workflow_step 2 running) >/dev/null
+            printf 'fixture-after\n'
+            vigil_workflow_step 2 failed
+            exit 23
+        """
+        command = shlex.join([
+            sys.executable, "-m", "vigil.usb_workflow", "--steps", '["First", "Second"]',
+            "--", "bash", "-c", producer,
+        ])
+        result = subprocess.run(
+            ["script", "-qec", f"stty rows 30 cols 80; exec {command}", "/dev/null"],
+            text=True, capture_output=True, timeout=20, cwd=root,
+            env={**os.environ, "TERM": "xterm", "NO_COLOR": "", "VIGIL_LANG": "en"},
+        )
+        self.assertEqual(result.returncode, 23, result.stdout + result.stderr)
+        first = result.stdout.index("Logs — step 01")
+        second = result.stdout.index("Logs — step 02")
+        self.assertLess(first, result.stdout.index("fixture-before"))
+        self.assertLess(result.stdout.index("fixture-before"), second)
+        self.assertLess(second, result.stdout.index("fixture-after"))
+        self.assertIn("FINAL SUMMARY", result.stdout)
+
     def test_literal_values(self):
         frame = event_frame({"version": 1, "type": "result", "title": "Result",
                              "rows": [["Target", "[bold]name[/bold]"]]})

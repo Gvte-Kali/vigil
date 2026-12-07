@@ -70,7 +70,7 @@ final_pause() {
     if [ "$ERRORS" -gt 0 ]; then
         echo -e "$(vigil_text "${RED}❌ Script terminé avec $ERRORS erreur(s).${NC}" "${RED}❌ Script finished with $ERRORS error(s).${NC}")"
         echo -e "${YELLOW}$(vigil_text "Appuyez sur Entrée pour fermer ce terminal..." "Press Enter to close this terminal...")${NC}"
-        read -r
+        if [ "${VIGIL_STEP_WORKFLOW:-0}" != 1 ]; then read -r; fi
         exit 1
     else
         echo -e "$(vigil_text "${GREEN}✅ Script terminé sans erreur.${NC}" "${GREEN}✅ Script finished without errors.${NC}")"

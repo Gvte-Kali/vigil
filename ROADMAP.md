@@ -57,6 +57,9 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 
 ### Lot 6 — moteur visuel commun
 
+- [x] Lot 7, moteur commun : les événements Bash et leurs journaux passent par un flux ordonné. Les lignes sont conservées en scrollback par étape, les cadres de repli sont aplatis et les logs courants ne repeignent plus le panneau à chaque ligne. Tests à 32 colonnes, avec 310 lignes, annulation et sortie 23 en pseudo-terminal.
+- [ ] Recette de ce lot sur Parrot : sélection multiple et annulation Q, Ctrl+C, redimensionnement pendant la sélection, montage complet/rapide et démontage correspondant. Sous 32 colonnes ou 18 lignes au lancement, le terminal utilise le rendu de repli interactif.
+
 - [ ] Retours de recette : montage complet et rapide, recensement et PDF fonctionnels, sortie 0 ; panneau global et logs observés. Annulation Q et défilement volumineux non confirmés. Finitions demandées : prompt jaune compact, gras et indicateur clignotant selon terminal, WAIT, DIFFÉRÉ explicite.
 - [ ] Extension livrée : étapes personnalisables (`70b6ca6`), prompt (`c59ca81`, `d4c2094`), démontage depuis affaire (`31d0661`, `3958d95`). Vérifier montage, saisie, annulation et démontage complet/rapide ; tests physiques et CI non confirmés. Regroupement exhaustif des logs et suppression des cadres imbriqués dans les logs encore ouverts.
 

@@ -795,3 +795,15 @@ Parrot OS ; version de référence livrée 416a4a3 (commit réellement testé no
 [ ] ANOMALIE : bilan final avec panneau d’avancement imbriqué.
 Aucun montage ni recensement atteint dans ce journal ; aucun test ultérieur validé.
 Analyse : descripteur du verrou Core non transmis par le nouveau wrapper Python ; correctif livré, à recetter. Pas de résultat CI confirmé.
+
+7 décembre 2026 — contrôle automatisé du moteur visuel, lot 7
+Debian 13, Python 3.12.14, venv local, supports synthétiques.
+Base eca5212, correctif du lot 7 « Order visual workflow events and logs ».
+Commande : PYTHONPATH=tests python -m unittest test_render_session
+test_usb_triage_selection test_legacy_menu -q (venv dans PATH).
+Résultat : 24 réussis, 0 échec, 0 ignoré. Pseudo-terminal et NO_COLOR,
+310 lignes, séparation des logs par étape, états de fin, EOF, largeur
+32 et maintien des indices. Aucun branchement ni montage réel effectué.
+La CI de référence da95d5a échouait dans les tests antivirus ; le contrôle
+YARA qui suivait a été ignoré par le pipeline. Compilation YARA et état de
+la CI après correctif consignés dans la suite de ce journal.

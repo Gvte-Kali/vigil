@@ -1,9 +1,11 @@
 """Private workflow render client. Failures are presentation-only."""
+import errno
 import io
 import json
 import os
 import socket
 import sys
+import time
 
 
 def endpoint():
@@ -22,7 +24,14 @@ def send(event, path=None):
             return False
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(3)
-            client.connect(path)
+            for attempt in range(5):
+                try:
+                    client.connect(path)
+                    break
+                except OSError as error:
+                    if error.errno not in {errno.ENOENT, errno.ECONNREFUSED} or attempt == 4:
+                        raise
+                    time.sleep(.025)
             client.sendall(payload)
             with client.makefile("rb") as incoming:
                 return incoming.readline(32).strip() == b"OK"

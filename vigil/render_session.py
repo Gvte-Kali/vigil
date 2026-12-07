@@ -131,11 +131,22 @@ class WorkflowDisplay:
     def log(self, index, lines):
         from rich.panel import Panel
         from rich.box import ROUNDED
-        if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
-            raise ValueError("invalid workflow logs")
-        if lines:
-            self.console.print(Panel(Group(*(Text(safe(Text.from_ansi(line).plain), style="grey70")
-                                               for message in lines for line in message.splitlines())),
+
+        # Shell fallback can emit its own box. Keep the text inside the
+        # workflow log panel, while standalone diagnostics remain literal.
+        body = []
+        inside = False
+        for message in lines:
+            for line in message.split("\n"):
+                line = Text.from_ansi(line).plain
+                if re.fullmatch(r"┌[─]+(?:┐)?", line):
+                    inside = True
+                elif inside and re.fullmatch(r"└[─]+(?:┘)?", line):
+                    inside = False
+                else:
+                    body.append(Text(safe(line.removeprefix("│ ") if inside else line), style="grey70"))
+        if body:
+            self.console.print(Panel(Group(*body),
                                      title=phrase("Logs — étape", "Logs — step") +
                                            f" {index:02} · {self.names[index-1]}",
                                      title_align="left", border_style="grey50", box=ROUNDED))
@@ -163,7 +174,9 @@ class WorkflowDisplay:
         self.active = index
         self.detail = string(event.get("detail", ""))
         self.extra = None
-        self.log(index, event.get("lines", []))
+        lines = event.get("lines", [])
+        if lines:
+            self.output(lines)
 
 
 def serve(source, console, *, live_factory=Live, acknowledge=None):
@@ -208,6 +221,8 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                     kind = event.get("type")
                     handled = True
                     if kind == "workflow-start":
+                        if workflow is not None:
+                            workflow.flush_logs()
                         workflow = WorkflowDisplay(event["steps"], console)
                         current = workflow.frame()
                     elif kind == "workflow-step" and workflow is not None:
@@ -217,11 +232,22 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                         index = event.get("index", workflow.active)
                         if type(index) is not int or not 1 <= index <= len(workflow.names):
                             raise ValueError("invalid log step")
-                        workflow.log(index, event.get("lines", []))
-                        current = workflow.frame()
+                        if index == workflow.active:
+                            workflow.output(event.get("lines", []))
+                        else:
+                            workflow.flush_logs()
+                            lines = event.get("lines", [])
+                            if not isinstance(lines, list) or not all(isinstance(item, str) for item in lines):
+                                raise ValueError("invalid workflow logs")
+                            workflow.log(index, lines)
+                        if acknowledge is not None:
+                            acknowledge("OK")
+                        continue
                     elif kind == "workflow-output" and workflow is not None:
                         workflow.output(event.get("lines", []))
-                        current = workflow.frame()
+                        if acknowledge is not None:
+                            acknowledge("OK")
+                        continue
                     elif kind == "workflow-summary" and workflow is not None:
                         workflow.summary = rows(event.get("rows", []))
                         current = workflow.frame()
@@ -234,6 +260,10 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                             if state in {"running", "waiting"}:
                                 workflow.states[i] = "cancelled" if code in {130, -2} else "failed" if code else "partial"
                         status = phrase("Terminé", "Completed") if code == 0 and all(state in {"ok", "deferred", "skipped"} for state in workflow.states) else phrase("Incomplet ou interrompu", "Incomplete or interrupted")
+                        if code in {130, -2}:
+                            status = phrase("Annulé", "Cancelled")
+                        elif "cancelled" in workflow.states:
+                            status = phrase("Annulé", "Cancelled")
                         workflow.extra = None
                         current = operation_frame(phrase("VIGIL / BILAN FINAL", "VIGIL / FINAL SUMMARY"),
                             Group(key_values([(phrase("Résultat", "Result"), status), (phrase("Code de sortie", "Exit code"), code), *workflow.summary]), workflow.frame(final=True)))
@@ -244,6 +274,7 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                         workflow = None
                     elif workflow is not None and kind in {"triage", "activity", "rendered", "result"}:
                         if kind == "triage":
+                            workflow.flush_logs()
                             # Explicit producer steps determine completion; triage frames
                             # only supply active prompts and details.
                             prompt = event.get("step") in {"1/7", "2/7", "5/7"}
@@ -267,6 +298,7 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                         continue
                 if isinstance(event, dict) and event.get("version") == 1 and event.get("type") in {"release", "erase"}:
                     if workflow is not None:
+                        workflow.flush_logs()
                         workflow.extra = None
                         if live is not None:
                             live.update(workflow.frame(), refresh=True)
@@ -290,8 +322,6 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                             workflow.output([message])
                         else:
                             console.print(Text(message))
-                        if live is not None:
-                            live.update(workflow.frame(), refresh=True)
                         if acknowledge is not None:
                             acknowledge("OK")
                         continue
@@ -345,6 +375,8 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
             if acknowledge is not None:
                 acknowledge("OK")
     finally:
+        if workflow is not None:
+            workflow.flush_logs()
         if live is not None:
             live.stop()
 
@@ -362,8 +394,12 @@ def serve_socket(path, console):
             while True:
                 connection, _ = listener.accept()
                 with connection:
-                    with connection.makefile("r", encoding="utf-8") as incoming:
-                        line = incoming.readline(MAX_EVENT + 1)
+                    connection.settimeout(3)
+                    try:
+                        with connection.makefile("r", encoding="utf-8") as incoming:
+                            line = incoming.readline(MAX_EVENT + 1)
+                    except (OSError, UnicodeError):
+                        continue
                     if line:
                         yield line
                 connection = None
@@ -385,6 +421,8 @@ def main():
                           markup=False, highlight=False)
         def stop(signum, frame):
             raise KeyboardInterrupt
+        # The operation owns Ctrl+C and emits its final cancellation event.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, stop)
         try:
             serve_socket(sys.argv[2], console)
