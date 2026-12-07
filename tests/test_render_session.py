@@ -117,6 +117,22 @@ class RenderSessionTest(unittest.TestCase):
         self.assertIn("[FAIL]", output.getvalue())
         self.assertIn("PDF", output.getvalue())
 
+    def test_usb_wrapper_preserves_core_lock_descriptor(self):
+        import os
+        import subprocess
+        import sys
+        from unittest.mock import patch
+        from vigil.device_manager import device_lease
+        from vigil.usb_workflow import inherited_lease, run
+
+        with device_lease() as fd, patch.dict(os.environ, {"VIGIL_DEVICE_LEASE": str(fd)}):
+            self.assertEqual(inherited_lease(), (fd,))
+            with patch("vigil.usb_workflow.sys.stdin") as stdin:
+                stdin.isatty.return_value = False
+                self.assertEqual(run([sys.executable, "-c",
+                    "import os,fcntl; fd=int(os.environ['VIGIL_DEVICE_LEASE']); "
+                    "fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)"]), 0)
+
     def test_literal_values(self):
         frame = event_frame({"version": 1, "type": "result", "title": "Result",
                              "rows": [["Target", "[bold]name[/bold]"]]})
