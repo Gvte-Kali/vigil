@@ -109,6 +109,8 @@ run_usb_triage() {
     baseline_count=$(grep -cve '^[[:space:]]*$' "$base_file" 2>/dev/null)
     baseline_count=${baseline_count:-0}
     log_action "usb_triage" "" "$base_file" "success" "Baseline USB : $baseline_count périphérique(s)"
+    vigil_workflow_step 1 ok
+    vigil_workflow_step 2 running
     vigil_triage_render 2/7 "$(vigil_text 'Attente du périphérique' 'Waiting for media')" vigil_triage_connect_panel "$baseline_count"
     if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then read -rs HID_ANSWER || return 1; else read -r HID_ANSWER || return 1; fi
     [[ "$HID_ANSWER" != [qQ] ]] || return 1
@@ -156,6 +158,8 @@ run_usb_triage() {
     usb_new_devices "$base_file" "$after_file" > "$new_file"
     new_count=$(grep -cve '^[[:space:]]*$' "$new_file" 2>/dev/null)
     new_count=${new_count:-0}
+    vigil_workflow_step 2 ok
+    vigil_workflow_step 3 running
     vigil_triage_render 4/7 "$(vigil_text 'Contrôles de sécurité' 'Security checks')" vigil_triage_security_panel "$after_count" "$new_count"
     # Security notices must remain visible; release only when a notice is emitted.
     # The ordinary no-alert path retains the stage-4 frame until selection.
@@ -294,6 +298,7 @@ run_usb_triage() {
             "$after_count" "$new_count" "$protected" "$blocked" "$unblockable"
     fi
     log_action "usb_triage" "" "$after_file" "success" "Triage terminé : $new_count nouveau(x), $HID_ALERT_COUNT HID clavier, $protected protégé(s), $blocked bloqué(s)"
+    if [ "$unblockable" -gt 0 ]; then vigil_workflow_step 3 partial; else vigil_workflow_step 3 ok; fi
 }
 
 display_usb_devices() {
