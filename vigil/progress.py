@@ -223,7 +223,7 @@ class LiveActivity:
             status, detail, percent = self.result
             label = {"Completed": "Terminé", "Partial": "Partiel", "Failed": "Échec", "Cancelled": "Annulé"}.get(status, status) if os.environ.get("VIGIL_LANG") == "fr" else status
             elapsed_label = "durée" if os.environ.get("VIGIL_LANG") == "fr" else "elapsed"
-            text = f"{label} | {elapsed_label} {duration(self.clock() - self.started)}"
+            text = f"{self.stage} · {label} | {elapsed_label} {duration(self.clock() - self.started)}"
             if detail:
                 text += " | " + detail
             if self.embedded:
