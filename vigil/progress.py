@@ -353,12 +353,13 @@ def main():
 
     signal.signal(signal.SIGTERM, terminate)
     parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("--quiet-success", action="store_true")
     parser.add_argument("label")
     parser.add_argument("error_log")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     with open(args.error_log, "wb") as errors:
-        with LiveActivity(args.label, formatter=lambda state, elapsed, dots: (
+        with LiveActivity(args.label, quiet_success=args.quiet_success, formatter=lambda state, elapsed, dots: (
                 None, f"{args.label}{dots} | {'durée' if os.environ.get('VIGIL_LANG') == 'fr' else 'elapsed'} {duration(elapsed)}")) as activity:
             try:
                 child = subprocess.Popen(args.command, stderr=errors)
