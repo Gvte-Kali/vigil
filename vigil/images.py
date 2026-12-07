@@ -5,7 +5,7 @@ import stat
 import struct
 from pathlib import Path
 
-from .storage import file_identity
+from .storage import audit, database, file_identity, require_active_case
 
 EXTENDED_MBR = {0x05, 0x0F, 0x85}
 
@@ -55,3 +55,27 @@ def inspect_raw(path: Path, sector_size: int = 512):
             raise ValueError("image changed during inspection")
     return {"partition_table": table, "sector_size": sector_size,
             "partitions": partitions, "size": before.st_size, "sha256": digest}
+
+
+def inspect_case_raw(state: Path, case_id: str, operator: str, path: Path, sector_size: int = 512):
+    """Record a successful read-only inspection in the case audit."""
+    if not case_id.strip() or not operator.strip():
+        raise ValueError("case identifier and operator must not be empty")
+    path = path.absolute()
+    image = path.stat(follow_symlinks=False)
+    if not stat.S_ISREG(image.st_mode):
+        raise ValueError("image must be a regular file")
+    state = state.resolve()
+    for suffix in ("", "-journal", "-wal", "-shm"):
+        try:
+            candidate = state.with_name(state.name + suffix).stat()
+        except FileNotFoundError:
+            continue
+        if os.path.samestat(image, candidate):
+            raise ValueError("image must be separate from the case database")
+    with database(state) as connection:
+        require_active_case(connection, case_id)
+    result = inspect_raw(path, sector_size)
+    with database(state) as connection:
+        audit(connection, operator, case_id, "evidence.inspect-raw", {"path": str(path), **result})
+    return result

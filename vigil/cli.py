@@ -28,7 +28,7 @@ from .quick_actions import scan_command
 from .case_export import export_case
 from .case_import import import_archive, verify_archive
 from .core import BUILTIN_MODULES, discover, doctor
-from .images import inspect_raw
+from .images import inspect_case_raw, inspect_raw
 from .terminal import show_logo
 from .cli_output import render_result
 
@@ -585,9 +585,21 @@ def verify(evidence_id: Annotated[str, typer.Argument(help="Evidence identifier.
 
 @evidence.command("inspect-raw", cls=CompactCommand, help="Inspect a RAW image without mounting it.",
                   epilog="Example: vigil evidence inspect-raw image.raw")
-def inspect_raw_command(path: Annotated[Path, typer.Argument(help="Input file or directory path.")], sector_size: int = typer.Option(512, help="Logical sector size in bytes.")):
+def inspect_raw_command(
+    path: Annotated[Path, typer.Argument(help="RAW image path.")],
+    sector_size: int = typer.Option(512, help="Logical sector size in bytes."),
+    case_id: Annotated[Optional[str], typer.Option("--case-id", help="Case to record the inspection in.")] = None,
+    operator: Annotated[Optional[str], typer.Option("--operator", help="Operator recording the inspection.")] = None,
+    db: DatabaseOption = None,
+):
     with command():
-        emit(inspect_raw(path, sector_size), "evidence.inspect-raw")
+        if case_id is None and operator is None:
+            result = inspect_raw(path, sector_size)
+        else:
+            if case_id is None or operator is None:
+                raise ValueError("--case-id and --operator must be provided together")
+            result = inspect_case_raw(db or storage.default_database(), case_id, operator, path, sector_size)
+        emit(result, "evidence.inspect-raw")
 
 
 @system.command("doctor", cls=CompactCommand, help="Check system dependencies and configuration.",

@@ -924,3 +924,13 @@ Images synthétiques : partitions adjacentes hors ordre préservées à
 4096 octets par secteur, chevauchement rejeté, contenu préservé, lien
 symbolique final refusé et remplacement détecté pendant le SHA-256.
 Aucun montage ou accès à un périphérique physique dans ce lot.
+
+7 décembre 2026 — audit de l’inspection RAW par affaire
+Suite ciblée test_raw_image, test_native_workspace, test_cli_help et
+test_interactive_shell : 20 réussis. Une inspection valide journalise
+le chemin, le SHA-256 et la table de partitions avec l’affaire et
+l’opérateur, sans modifier l’image ni la sortie JSON. Une affaire
+supprimée ou inconnue, un opérateur vide et une taille de secteur
+invalide ne produisent aucune entrée d’inspection. Après ajout du
+contrôle contre les alias de la base SQLite, test_raw_image seul :
+5 réussis, dont le refus par lien physique avant ouverture de SQLite.
