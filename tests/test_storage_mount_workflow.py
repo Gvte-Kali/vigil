@@ -39,7 +39,10 @@ class StorageMountWorkflowTest(unittest.TestCase):
             vigil_mounts_in_zone() {
                 if [ "$SCENARIO" = occupied ]; then printf '/stockage/fixture\\n'; fi
             }
+            run_usb_triage() { :; }
             detect_usb_devices() {
+                printf 'inventory\\n' >> "$CALLS"
+                DEVICE_NUM=1
                 USB_DEVICES=('rawdisk|vigil-fixture|1G|Fixture|ext4|||')
                 SELECTED_INDEX=0
             }
@@ -68,7 +71,7 @@ class StorageMountWorkflowTest(unittest.TestCase):
             findmnt() { printf 'rw,nosuid,nodev,noexec\\n'; }
         """)
 
-    def simulate(self, scenario, confirmation="YES\n"):
+    def simulate(self, scenario, confirmation="YES\n", *, interactive_selection=False):
         event_log = self.base / "events"
         calls_log = self.base / "calls"
         env = {**os.environ, "VIGIL_BASE": str(self.base), "VIGIL_DATA_DIR": str(self.base / "data"),
@@ -77,6 +80,8 @@ class StorageMountWorkflowTest(unittest.TestCase):
                "VIGIL_LEGACY_PROJECT": "(no-project)", "VIGIL_LANG": "en", "NO_COLOR": "",
                "VIGIL_DEVICE_SELECTION": "/dev/vigil-fixture", "VIGIL_DEVICE_NONINTERACTIVE": "0",
                "SCENARIO": scenario, "EVENTS": str(event_log), "CALLS": str(calls_log)}
+        if interactive_selection:
+            env["VIGIL_DEVICE_SELECTION"] = ""
         event_log.write_text("")
         calls_log.write_text("")
         result = subprocess.run(["bash", str(self.operation)], env=env, input=confirmation,
@@ -98,6 +103,27 @@ class StorageMountWorkflowTest(unittest.TestCase):
         self.assertIn("5:cancelled", events)
         self.assertNotIn("mount /stockage", calls)
         self.assertNotIn("--setrw", calls)
+
+    def test_selection_cancel_or_eof_never_accesses_selected_device(self):
+        for command, inventories in (("q\n", 1), ("R\nQ\n", 2), ("", 1)):
+            with self.subTest(command=command):
+                result, events, calls = self.simulate("ok", command, interactive_selection=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls.splitlines().count("inventory"), inventories)
+                self.assertIn("4:cancelled", events)
+                self.assertNotIn("5:running", events)
+                self.assertNotIn("capture /stockage", calls)
+                self.assertNotIn("--setrw", calls)
+                self.assertNotIn("mount /stockage", calls)
+
+    def test_confirmation_eof_never_enables_write_or_mounts(self):
+        result, events, calls = self.simulate("ok", "1\n", interactive_selection=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("5:waiting", events)
+        self.assertIn("5:cancelled", events)
+        self.assertNotIn("6:running", events)
+        self.assertNotIn("--setrw", calls)
+        self.assertNotIn("mount /stockage", calls)
 
     def test_occupied_zone_refused_before_device_access(self):
         result, events, calls = self.simulate("occupied")
