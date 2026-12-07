@@ -41,6 +41,11 @@ def send_renderable(renderable):
     return send({"type": "rendered", "lines": output.getvalue().splitlines()})
 
 
+def workflow_event(kind, **fields):
+    """Optional presentation transport; never changes forensic return codes."""
+    return send({"type": "workflow-" + kind, **fields})
+
+
 def main():
     if len(sys.argv) == 2 and sys.argv[1] == "stream":
         # Raw diagnostics remain in existing operation logs. Preserve each visible
