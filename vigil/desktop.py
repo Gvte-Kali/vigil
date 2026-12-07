@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from uuid import uuid4
 
-from PySide6.QtCore import QByteArray, QLibraryInfo, QRectF, QSize, QObject, QSettings, QThread, QThreadPool, QTimer, QTranslator, QUrl, Qt, Signal, Slot
+from PySide6.QtCore import QByteArray, QLibraryInfo, QRectF, QSize, QObject, QSettings, QThread, QTimer, QTranslator, QUrl, Qt, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -24,7 +24,7 @@ from .action_card import ActionCard
 from .clamav import ONLINE_CONFIRMATION
 from .case_export import export_case
 from .case_import import import_archive, verify_archive
-from .case_manager import CaseLoad, CaseManager, NewCaseDialog
+from .case_manager import CaseManager, NewCaseDialog
 from .case_removal import purge_case
 from .adapters import CENSUS_LIMIT, analysis_command, query_census
 from .core import BUILTIN_MODULES, discover, doctor
@@ -286,6 +286,7 @@ class Workspace(QMainWindow):
         self.case_title.setWordWrap(True)
         case_header.addWidget(self.case_title, 1)
         self.button(case_header, "Choisir l’affaire", "Choose case", self.choose_case)
+        self.button(case_header, "Fermer l’affaire", "Close case", self.close_active_case)
         self.case_folder_button = self.button(case_header, "Ouvrir le dossier de l’affaire", "Open case folder",
                                               self.open_case_folder)
         self.case_folder_button.hide()
@@ -305,7 +306,6 @@ class Workspace(QMainWindow):
         self.explorer_case_id = None
         self.preview_request = None
         self.preview_generation = 0
-        self.preview_jobs = {}
         self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
         self.preview_timer.timeout.connect(self.start_queued_preview)
@@ -1201,6 +1201,39 @@ class Workspace(QMainWindow):
             self.case_picker = None
             dialog.deleteLater()
 
+    def close_active_case(self):
+        if not self.active_case_id:
+            return
+        self.refresh_external_runs()
+        if self.busy is not None or self.external_runs:
+            self.notify("Attendez la fin des opérations.", "Wait for operations to finish.")
+            return
+        try:
+            zones = read_zones()
+            if "/investigation" not in zones or zones["/investigation"]:
+                self.notify("Démontez les supports d’investigation avant de fermer l’affaire.",
+                            "Unmount investigation media before closing the case.")
+                return
+        except (OSError, ValueError) as error:
+            self.fail(error)
+            return
+        if QMessageBox.question(self, "Vigil",
+                self.tr_pair("Fermer l’affaire active sans la supprimer ?",
+                             "Close the active case without deleting it?"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self.preview_timer.stop()
+        self.preview_request = None
+        self.preview_generation += 1
+        self.active_case_id = ""
+        self.skip_viewing_copy_confirmation = False
+        self.settings.remove("active_case_id")
+        self.cases.setCurrentRow(-1)
+        self.save_session_context()
+        self.refresh_evidence()
+        self.reset_history()
+
     def open_managed_case(self, case_id):
         item = next((self.cases.item(i) for i in range(self.cases.count())
                      if self.cases.item(i).data(Qt.ItemDataRole.UserRole) == case_id), None)
@@ -1541,6 +1574,9 @@ class Workspace(QMainWindow):
     def start_queued_preview(self):
         if self.preview_request is None:
             return
+        if self.busy is not None:
+            self.preview_timer.start(100)
+            return
         case_id, resource, generation = self.preview_request
         self.preview_request = None
         if self.active_case_id == case_id:
@@ -1549,6 +1585,9 @@ class Workspace(QMainWindow):
     def external_explorer_action(self, action, resource):
         case_id = self.active_case_id
         if case_id and self.busy is None:
+            self.preview_timer.stop()
+            self.preview_request = None
+            self.preview_generation += 1
             # A modal dialog must not interrupt QTreeWidget's item activation.
             QTimer.singleShot(0, self, lambda: self.open_explorer_resource(case_id, action, resource))
 
@@ -1669,7 +1708,7 @@ class Workspace(QMainWindow):
         self.run_task(prepare, launch, on_error=failed)
 
     def preview_evidence(self, name, digest, mount=None, *, evidence_id=None, generation=None):
-        if self.busy is not None and generation is None:
+        if self.busy is not None:
             return
         case_id = self.active_case_id
 
@@ -1722,21 +1761,9 @@ class Workspace(QMainWindow):
                     view.clear()
                 self.explorer.hint.setText(str(error))
 
-        if generation is None:
-            self.run_task(inspect, display, on_error=preview_failed)
-        else:
-            self.preview_jobs[generation] = (display, preview_failed)
-            job = CaseLoad(generation, inspect)
-            job.signals.completed.connect(self.complete_preview)
-            QThreadPool.globalInstance().start(job)
-
-    @Slot(int, object, object)
-    def complete_preview(self, generation, snapshot, error):
-        success, failure = self.preview_jobs.pop(generation)
-        if error is not None:
-            failure(error)
-        else:
-            success(snapshot)
+        # Use the retained QThread worker for explicit and passive previews.
+        # Avoid auto-deleting QRunnable/Signal wrappers racing queued delivery.
+        self.run_task(inspect, display, on_error=preview_failed)
 
     def reset_history(self, *_):
         self.history_rows.clear()
