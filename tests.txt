@@ -907,3 +907,13 @@ d’origine. Suite ciblée test_storage_mount_workflow, test_render_session,
 test_terminal_panels, test_usb_triage_selection, test_workspace_tools,
 test_device_manager et test_acquisition. 73 réussis, 0 échec, 0 ignoré.
 La recette physique Parrot reste ouverte.
+
+7 décembre 2026 — validation finale des lots stockage
+Commit ff15cdc127e6bd45a6024943faab2f30f80357ba.
+Debian 13, Python 3.12.14, venv complet, Qt offscreen. Suite complète
+python -m unittest discover -s tests -v : 366 réussis, 0 échec, 0 ignoré.
+Bash -n sur les scripts modifiés et compileall sur vigil réussis.
+Cinq workflows GitHub Actions réussis sur le même commit.
+Rapport CI antivirus : https://github.com/Gvte-Kali/vigil/actions/runs/47878017836
+Montage et état bloc simulés. Recette avec supports physiques sous
+Parrot et montage d’images RO non exécutés.
