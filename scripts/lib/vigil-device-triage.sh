@@ -315,7 +315,7 @@ display_usb_devices_body() {
     if [ "${TRIAGE_COMPACT_SELECTION:-0}" != 1 ]; then
         vigil_menu_emphasis "$(vigil_text 'Entrées admissibles' 'Eligible entries') · ${#USB_DEVICES[@]}"
     fi
-    for i in "${!USB_DEVICES[@]}"; do
+    for ((i=0; i<DEVICE_NUM; i++)); do
         IFS='|' read -r KIND DEVICE_NAME DEVICE_SIZE DEVICE_MODEL FSTYPE LABEL PARTTYPE PKNAME <<< "${USB_DEVICES[$i]}"
         if [ "$KIND" = "part" ]; then
             _disk_key="$PKNAME"
@@ -339,7 +339,7 @@ display_usb_devices_body() {
         fi
         vigil_menu_emphasis "$(vigil_text Disque Disk) · /dev/$_disk_key"
         vigil_menu_field "$(vigil_text 'Capacité / modèle' 'Capacity / model')" "$_dsize · $_dmodel"
-        for i in "${!USB_DEVICES[@]}"; do
+        for ((i=0; i<DEVICE_NUM; i++)); do
             IFS='|' read -r KIND DEVICE_NAME DEVICE_SIZE DEVICE_MODEL FSTYPE LABEL PARTTYPE PKNAME <<< "${USB_DEVICES[$i]}"
             if [ "$KIND" = "part" ]; then _key="$PKNAME"; else _key="$DEVICE_NAME"; fi
             [ "$_key" != "$_disk_key" ] && continue
