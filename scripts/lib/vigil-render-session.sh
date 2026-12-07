@@ -123,13 +123,13 @@ vigil_render_service_triage() {
 
 # Explicit state events are emitted only by the opt-in USB workflow.
 vigil_workflow_step() {
-    [ "${VIGIL_USB_WORKFLOW:-0}" = 1 ] || return 0
+    [ "${VIGIL_STEP_WORKFLOW:-${VIGIL_USB_WORKFLOW:-0}}" = 1 ] || return 0
     local index=$1 state=$2 detail=${3:-} event
     event=$(jq -cn --argjson index "$index" --arg state "$state" --arg detail "$detail" '{version:1,type:"workflow-step",index:$index,state:$state,detail:$detail}') || return 0
     vigil_render_service_send "$event" || true
 }
 vigil_workflow_log() {
-    [ "${VIGIL_USB_WORKFLOW:-0}" = 1 ] || return 0
+    [ "${VIGIL_STEP_WORKFLOW:-${VIGIL_USB_WORKFLOW:-0}}" = 1 ] || return 0
     local index=$1 message=$2 event
     event=$(jq -cn --argjson index "$index" --arg message "$message" '{version:1,type:"workflow-log",index:$index,lines:[$message]}') || return 0
     vigil_render_service_send "$event" || true
