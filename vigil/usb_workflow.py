@@ -35,7 +35,9 @@ def inherited_lease():
     return ()
 
 
-def run(command):
+def run(command, *, steps=None):
+    if steps is None:
+        steps = FR if os.environ.get('VIGIL_LANG', 'fr') != 'en' else EN
     lease = inherited_lease()
     if not (sys.stdin.isatty() and sys.stdout.isatty()) or os.environ.get("TERM") == "dumb" or os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1" or os.environ.get("VIGIL_SCAN_VERBOSE") == "1":
         return subprocess.call(command, pass_fds=lease)
@@ -49,7 +51,7 @@ def run(command):
         env.update(VIGIL_RENDER_SOCKET=endpoint,
                    VIGIL_RENDER_CLIENT=str(Path(__file__).with_name("render_client.py")),
                    VIGIL_RENDER_ROWS=str(size.lines), VIGIL_RENDER_WIDTH=str(size.columns),
-                   VIGIL_USB_WORKFLOW="1", VIGIL_LANG="fr" if fr else "en")
+                   VIGIL_STEP_WORKFLOW="1", VIGIL_USB_WORKFLOW="1", VIGIL_LANG="fr" if fr else "en")
         # Print the logo before the single live owner starts.
         subprocess.run(["/usr/bin/bash", "-c", '. "$1"; vigil_logo', "vigil", str(Path(__file__).resolve().parents[1] / "scripts/lib/vigil-terminal.sh")], env=env, check=False)
         renderer = subprocess.Popen([sys.executable, str(Path(__file__).with_name("render_session.py")), "--socket", endpoint],
@@ -60,7 +62,7 @@ def run(command):
                 if Path(endpoint).is_socket() or renderer.poll() is not None:
                     break
                 time.sleep(.025)
-            if not send({"type": "workflow-start", "steps": FR if fr else EN}, endpoint):
+            if not send({"type": "workflow-start", "steps": steps}, endpoint):
                 renderer.terminate()
                 renderer.wait()
                 return subprocess.call(command, pass_fds=lease)
@@ -107,4 +109,18 @@ def run(command):
 
 
 if __name__ == "__main__":
-    sys.exit(run(sys.argv[1:]))
+    import argparse
+    import json
+    parser = argparse.ArgumentParser(description="Run an operation with a shared step renderer")
+    parser.add_argument("--steps", help="JSON array of localized step labels")
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    command = args.command
+    if command[:1] == ["--"]:
+        command = command[1:]
+    if not command:
+        parser.error("command required")
+    steps = json.loads(args.steps) if args.steps else None
+    if steps is not None and (not isinstance(steps, list) or not 1 <= len(steps) <= 30 or not all(isinstance(step, str) and step for step in steps)):
+        parser.error("invalid steps")
+    sys.exit(run(command, steps=steps))
