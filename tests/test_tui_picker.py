@@ -28,7 +28,10 @@ class PickerTest(unittest.IsolatedAsyncioTestCase):
                 await pilot.pause()
                 table = picker.query_one(DataTable)
                 self.assertEqual(table.row_count, 1)
+                self.assertIs(picker.focused, table)
+                first_region = table.region
                 self.assertTrue(await pilot.click(table, offset=(3, 1)))
+                self.assertEqual(table.region, first_region)
                 self.assertEqual(picker.current, root)
                 self.assertTrue(await pilot.click(table, offset=(3, 1), times=2))
                 await pilot.pause()

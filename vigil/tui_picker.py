@@ -47,6 +47,7 @@ class PickerTable(DataTable):
 class FileSystemPicker(ModalScreen[Path | None]):
     """Browse filesystem paths without requiring a graphical session."""
 
+    AUTO_FOCUS = ""
     BINDINGS = [("escape", "cancel", "Annuler / Cancel")]
 
     def __init__(self, title, tr, options, *, initial=None, case_directory=None):
@@ -104,7 +105,9 @@ class FileSystemPicker(ModalScreen[Path | None]):
                 table.move_cursor(row=table.get_row_index(str(path)), animate=False)
                 self.selected = path
                 await self.update_selection()
-        table.focus()
+        # Keep the first clickable rows stationary while the picker opens.
+        self.set_focus(table, scroll_visible=False)
+        table.scroll_visible(animate=False)
 
     def favorites(self):
         t = self.tr
