@@ -224,12 +224,22 @@ def storage_command(operation, state, case_id, name, operator):
     def label(value):
         return "".join(character if character.isprintable() else " " for character in value)
 
+    wrapper = '/usr/bin/sudo -v && exec /usr/bin/bash "$@"'
+    workflow = []
+    if operation == "unmount" and not os.environ.get("VIGIL_RENDER_SOCKET"):
+        fr = os.environ.get("VIGIL_LANG", "fr") != "en"
+        steps = (["Inventaire de /stockage", "Démontage des supports", "Vérification et nettoyage"]
+                 if fr else ["/stockage inventory", "Unmount media", "Verification and cleanup"])
+        workflow = [f"VIGIL_WORKFLOW_PYTHON={sys.executable}",
+                    f"VIGIL_UNMOUNT_STEPS={json.dumps(steps, ensure_ascii=False)}"]
+        wrapper = ('/usr/bin/sudo -v && exec "$VIGIL_WORKFLOW_PYTHON" "$VIGIL_BASE/vigil/usb_workflow.py" '
+                   '--steps "$VIGIL_UNMOUNT_STEPS" -- /usr/bin/bash "$@"')
     return [
-        "/usr/bin/env", "VIGIL_QT_STORAGE=1", f"VIGIL_BASE={base}",
+        "/usr/bin/env", *workflow, "VIGIL_QT_STORAGE=1", f"VIGIL_BASE={base}",
         f"VIGIL_DATA_DIR={data_directory(base)}", f"VIGIL_ACTIVE_USER={label(operator)}",
         f"VIGIL_LEGACY_PROJECT={label(name) if case_id else '(no-project)'}",
         f"VIGIL_LEGACY_CASE_DIR={directory}", "/usr/bin/bash", "-c",
-        '/usr/bin/sudo -v && exec /usr/bin/bash "$@"', "vigil", str(script),
+        wrapper, "vigil", str(script),
     ]
 
 

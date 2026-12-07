@@ -15,6 +15,7 @@ NC='\e[0m'
 
 . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-terminal.sh"
 . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-device-ops.sh"
+. "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-render-session.sh"
 vigil_device_begin
 
 print_banner() {
@@ -22,6 +23,7 @@ print_banner() {
 }
 
 ERRORS=0
+unmounted_count=0
 
 # --- Verifier qu'un utilisateur actif est selectionne ---
 # --- Contexte actif (utilisateur + projet) : non bloquant pour le démontage ---
@@ -115,6 +117,15 @@ list_mounts_under_stockage() {
 
 final_pause() {
     echo ""
+    if [ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ]; then
+        local event
+        event=$(jq -cn --arg count "$unmounted_count" --argjson errors "$ERRORS" \
+            --arg a "$(vigil_text 'Supports démontés' 'Media unmounted')" \
+            --arg b "$(vigil_text Erreurs Errors)" \
+            '{version:1,type:"workflow-summary",rows:[[$a,$count],[$b,$errors]]}') &&
+            vigil_render_service_send "$event" || true
+        return "$((ERRORS != 0))"
+    fi
     if [ "${VIGIL_FULL_SCAN:-0}" != 1 ] && [ "${VIGIL_QT_STORAGE:-0}" != 1 ]; then
         vigil_operation_result "$(vigil_text 'VIGIL / DÉMONTAGE' 'VIGIL / UNMOUNT')" \
             "$(vigil_text Zone Zone)" "$STOCKAGE_DIR" \
@@ -134,7 +145,7 @@ final_pause() {
 
 # --- Nettoyer l'ecran ---
 if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ "${VIGIL_EMBEDDED_TERMINAL:-0}" != 1 ]; then clear; fi
-print_banner
+if [ "${VIGIL_STEP_WORKFLOW:-0}" != 1 ]; then print_banner; fi
 if [ "$ACTIVE_PROJECT" = "(no-project)" ]; then
     echo -e "${BLUE}$(vigil_text "Projet :" "Project:") $(vigil_text "(aucun)" "(none)")${NC}"
 else
@@ -150,11 +161,21 @@ sudo mkdir -p "$STOCKAGE_DIR" 2>/dev/null || true
 echo -e "$(vigil_text "${BLUE}=== Recherche des peripheriques montes dans $STOCKAGE_DIR ===${NC}" "${BLUE}=== Searching for mounted devices in $STOCKAGE_DIR ===${NC}")"
 
 MOUNT_POINTS=()
+if ! mounted=$(list_mounts_under_stockage); then
+    vigil_workflow_step 1 failed
+    echo "$(vigil_text 'Inventaire de /stockage indisponible.' '/stockage inventory unavailable.')" >&2
+    ERRORS=$((ERRORS + 1))
+    final_pause
+    exit 1
+fi
 while IFS= read -r dir; do
     [ -n "$dir" ] && MOUNT_POINTS+=("$dir")
-done < <(list_mounts_under_stockage)
+done <<< "$mounted"
+vigil_workflow_step 1 ok "${#MOUNT_POINTS[@]}"
 
 if [ ${#MOUNT_POINTS[@]} -eq 0 ]; then
+    vigil_workflow_step 2 skipped
+    vigil_workflow_step 3 running
     echo -e "$(vigil_text "${YELLOW}\u2139\ufe0f  Aucun peripherique monte dans $STOCKAGE_DIR.${NC}" "${YELLOW}ℹ️  No devices mounted in $STOCKAGE_DIR.${NC}")"
     log_action "umount_attempt_stockage" "" "$STOCKAGE_DIR" "info" "Aucun peripherique monte"
 
@@ -173,6 +194,7 @@ if [ ${#MOUNT_POINTS[@]} -eq 0 ]; then
     # Rien n'est monté : le contexte actif est incohérent -> nettoyage.
     [ "${VIGIL_QT_STORAGE:-}" = "1" ] || rm -f "$ACTIVE_USER_FILE" "$ACTIVE_PROJECT_FILE" 2>/dev/null || true
     log_action "clear_active" "" "$STOCKAGE_DIR" "success" "Contexte actif efface (rien monte)"
+    vigil_workflow_step 3 ok
     final_pause
     exit 0
 fi
@@ -184,16 +206,21 @@ done
 vigil_menu_end
 
 # --- 2. Demontage de chaque peripherique ---
+vigil_workflow_step 2 running
 operation_index=0
 operation_started=$SECONDS
 for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
     operation_index=$((operation_index + 1))
-    vigil_device_phase "$(vigil_text 'VIGIL / DÉMONTAGE' 'VIGIL / UNMOUNT')" \
+    if [ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ]; then
+        vigil_workflow_step 2 running "$operation_index / ${#MOUNT_POINTS[@]} · $MOUNT_POINT"
+    else
+        vigil_device_phase "$(vigil_text 'VIGIL / DÉMONTAGE' 'VIGIL / UNMOUNT')" \
         "$(vigil_text Zone Zone)" "/stockage" \
         "$(vigil_text Cible Target)" "$MOUNT_POINT" \
         "$(vigil_text Phase Phase)" "$operation_index / ${#MOUNT_POINTS[@]}" \
         "$(vigil_text Durée Elapsed)" "$((SECONDS-operation_started)) s" \
         "$(vigil_text Erreurs Errors)" "$ERRORS"
+    fi
     echo ""
     echo -e "$(vigil_text "${BLUE}--- Traitement de $MOUNT_POINT ---${NC}" "${BLUE}--- Processing $MOUNT_POINT ---${NC}")"
 
@@ -215,6 +242,7 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
     fi
 
     if [ "$UMOUNT_OK" -eq 1 ]; then
+        unmounted_count=$((unmounted_count + 1))
         echo -e "$(vigil_text "${GREEN}\u2705 Peripherique $DEVICE demonte avec succes.${NC}" "${GREEN}✅ Device $DEVICE unmounted successfully.${NC}")"
         log_action "umount_stockage" "$DEVICE" "$MOUNT_POINT" "success" "Peripherique demonte"
 
@@ -239,12 +267,21 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
 done
 
 # --- 3. Verification finale ---
+if [ "$ERRORS" -eq 0 ]; then vigil_workflow_step 2 ok; else vigil_workflow_step 2 partial; fi
+vigil_workflow_step 3 running
 echo ""
 echo -e "$(vigil_text "${BLUE}=== Verification finale ===${NC}" "${BLUE}=== Final verification ===${NC}")"
 REMAINING_MOUNTS=()
+if ! remaining=$(list_mounts_under_stockage); then
+    vigil_workflow_step 3 failed
+    echo "$(vigil_text 'Vérification finale de /stockage indisponible.' 'Final /stockage verification unavailable.')" >&2
+    ERRORS=$((ERRORS + 1))
+    final_pause
+    exit 1
+fi
 while IFS= read -r dir; do
     [ -n "$dir" ] && REMAINING_MOUNTS+=("$dir")
-done < <(list_mounts_under_stockage)
+done <<< "$remaining"
 
 if [ ${#REMAINING_MOUNTS[@]} -eq 0 ]; then
     echo -e "$(vigil_text "${GREEN}\u2705 Tous les peripheriques ont ete demontes avec succes.${NC}" "${GREEN}✅ All devices were unmounted successfully.${NC}")"
@@ -282,4 +319,5 @@ if [ ${#REMAINING_MOUNTS[@]} -eq 0 ]; then
     log_action "clear_active" "" "$STOCKAGE_DIR" "success" "Contexte actif (utilisateur/projet) effacé après démontage"
 fi
 
+if [ "$ERRORS" -eq 0 ]; then vigil_workflow_step 3 ok; else vigil_workflow_step 3 partial; fi
 final_pause

@@ -34,6 +34,7 @@ on:
       - "scripts/analyse/vigil_usb_mount.sh"
       - "scripts/analyse/vigil_usb_umount.sh"
       - "scripts/analyse/vigil_census.sh"
+      - "scripts/stockage/vigil_stockage_umount.sh"
       - "tests/test_census_partial.py"
       - "tests/test_operation_presentation.py"
       - "tests/test_case_actions.py"
@@ -81,6 +82,7 @@ jobs:
           bash -n scripts/lib/vigil-device-triage-ui.sh
           bash -n scripts/analyse/vigil_usb_mount.sh
           bash -n scripts/analyse/vigil_usb_umount.sh
+          bash -n scripts/stockage/vigil_stockage_umount.sh
           bash -n scripts/analyse/vigil_census.sh
           bash -n scripts/clamav/vigil_clamav_scan.sh
           bash -n scripts/lib/vigil-antivirus-packages.sh

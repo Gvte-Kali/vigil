@@ -821,3 +821,16 @@ du code du sous-processus. L’indexeur recensement reçoit désormais des
 fichiers MIME synthétiques dans sa fixture de couverture partielle.
 Le lancement CLI nu est vérifié avec et sans TTY. La recette du nouveau
 rendu du recensement manuel reste ouverte sur Parrot.
+
+7 décembre 2026 — démontage de stockage, lot 9
+Base 035254c, Debian 13, Python 3.12.14, venv complet, appels de montage
+et noyau simulés sur un répertoire temporaire.
+Commande : PYTHONPATH=tests python -m unittest test_workspace_tools
+test_render_session test_device_manager -q (venv dans PATH).
+Résultat : 35 réussis, 0 échec, 0 ignoré. Zone vide, échec de l’inventaire
+initial et échec de l’inventaire final couverts. Le test de montage
+d’affaire contrôle maintenant le garde, les options et l’appel census
+dans VIGIL_USB_COMMAND, où le lanceur avait déjà déplacé la commande.
+La CI de 035254c échouait encore dans l’étape de tests antivirus. Les
+journaux détaillés distants étaient indisponibles (HTTP 403) ; le défaut
+de l’assertion du lanceur a été reproduit localement et corrigé.

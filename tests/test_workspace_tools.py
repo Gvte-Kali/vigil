@@ -25,15 +25,18 @@ class WorkspaceToolsTest(unittest.TestCase):
                 self.assertIn(f"VIGIL_LEGACY_CASE_DIR={root / 'legacy-custody' / 'case'}", argv)
                 self.assertEqual(Path(argv[-1]).name, script)
                 wrapper = argv[argv.index("-c") + 1]
-                self.assertEqual(wrapper.count("VIGIL_CASE_CENSUS=1"), 2 if action == "mount" else 0)
                 if action == "mount":
-                    self.assertIn('VIGIL_CASE_CENSUS=1 /usr/bin/bash "$@"', wrapper)
-                    self.assertIn("--no-dedup --no-checksafe", wrapper)
+                    self.assertIn("usb_workflow.py", wrapper)
+                    command = next(value.split("=", 1)[1] for value in argv if value.startswith("VIGIL_USB_COMMAND="))
+                    self.assertEqual(command.count("VIGIL_CASE_CENSUS=1"), 2)
+                    self.assertIn('VIGIL_CASE_CENSUS=1 /usr/bin/bash "$@"', command)
+                    self.assertIn("--no-dedup --no-checksafe", command)
                     self.assertIn("VIGIL_CASE_INTEGRITY=deferred", argv)
                     full = legacy_mount_command("mount", root / "cases.sqlite", case,
                                                 "../case", "Alice", integrity="full")
                     self.assertIn("VIGIL_CASE_INTEGRITY=1", full)
                 else:
+                    self.assertNotIn("VIGIL_CASE_CENSUS=1", wrapper)
                     self.assertIn("VIGIL_CASE_INTEGRITY=auto", argv)
             self.assertFalse((root / "active_project").exists())
 
@@ -62,7 +65,66 @@ class WorkspaceToolsTest(unittest.TestCase):
             unmount = storage_command("unmount", state, case_id, "Case", "Alice")
             self.assertIn(f"VIGIL_LEGACY_CASE_DIR={state.parent / 'legacy-custody' / 'Case'}", unmount)
             self.assertEqual(Path(unmount[-1]).name, "vigil_stockage_umount.sh")
+            self.assertIn("usb_workflow.py", unmount[unmount.index("-c") + 1])
             self.assertFalse((state.parent / "active_user").exists())
+
+    def test_storage_unmount_distinguishes_empty_inventory_and_unavailable_inventory(self):
+        import json
+        import shutil
+
+        if shutil.which("jq") is None:
+            self.skipTest("jq unavailable")
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lib = root / "scripts/lib"
+            lib.mkdir(parents=True)
+            operation = root / "scripts/stockage/vigil_stockage_umount.sh"
+            operation.parent.mkdir()
+            shutil.copyfile(repo / "scripts/stockage" / operation.name, operation)
+            shutil.copyfile(repo / "scripts/lib/vigil-terminal.sh", lib / "vigil-terminal.sh")
+            (lib / "vigil-render-session.sh").write_text("""
+                vigil_workflow_step() { printf '%s:%s\n' "$1" "$2" >> "$EVENTS"; }
+                vigil_render_service_send() { printf '%s\n' "$1" >> "$EVENTS"; }
+            """)
+            (lib / "vigil-device-ops.sh").write_text("""
+                vigil_device_begin() { :; }
+                vigil_mounts_in_zone() {
+                    case "$SCENARIO" in
+                        failed) return 1 ;;
+                        final-failed)
+                            if [ -e "$MARKER" ]; then return 1; fi
+                            printf '/stockage/vigil-synthetic-volume\n' ;;
+                    esac
+                }
+                vigil_unmount_target() { touch "$MARKER"; }
+                findmnt() { printf '/dev/vigil-test\n'; }
+                sudo() { :; }
+                find() { :; }
+                sleep() { :; }
+            """)
+            for mode, code, missing in (("empty", 0, "2:skipped"), ("failed", 1, "1:failed"),
+                                        ("final-failed", 1, "3:failed")):
+                with self.subTest(mode=mode):
+                    events = root / "events"
+                    events.unlink(missing_ok=True)
+                    marker = root / "fake-unmount"
+                    marker.unlink(missing_ok=True)
+                    result = subprocess.run(
+                        ["bash", str(operation)], capture_output=True, text=True, timeout=10,
+                        env={**os.environ, "VIGIL_BASE": tmp, "VIGIL_QT_STORAGE": "1",
+                             "VIGIL_STEP_WORKFLOW": "1", "VIGIL_ACTIVE_USER": "Alice",
+                             "VIGIL_LEGACY_PROJECT": "(no-project)", "VIGIL_LEGACY_CASE_DIR": tmp,
+                             "VIGIL_LANG": "en", "TERM": "dumb", "SCENARIO": mode,
+                             "EVENTS": str(events), "MARKER": str(marker)},
+                    )
+                    self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                    lines = events.read_text().splitlines()
+                    self.assertIn(missing, lines)
+                    summary = dict(json.loads(lines[-1])["rows"])
+                    self.assertEqual(summary["Errors"], code)
+                    self.assertEqual(summary["Media unmounted"], "1" if mode == "final-failed" else "0")
+                    self.assertEqual(marker.exists(), mode == "final-failed")
 
     def test_antivirus_reuses_dedicated_case_and_isolates_run_outputs(self):
         from vigil.storage import antivirus_case, create_case, database
