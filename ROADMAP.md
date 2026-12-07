@@ -42,6 +42,12 @@ Parrot OS, commit `3189d74` : 16 validés, 1 anomalie, 0 non testé sur 17 essai
 - [ ] Recensement automatique enchaîné : étapes inventaire, MIME et index encore statiques/hétérogènes, titres historiques ; intégrer au moteur dynamique commun, sans fausse progression ni perte de diagnostics, bilan et PDF. Montage rapide fonctionnel dans le journal ; 214 fichiers et index complet, sortie 0.
 - [ ] CI et tests automatiques précédemment ajoutés : résultats non confirmés ; contrôle des opérations en cours lors de fermeture à recetter séparément.
 
+### Correctifs lot 4 livrés, recette ouverte
+
+- [ ] Cycle SHA-256 explicite (`e5b1a6d`, `1665009`, `cda2038`, `fd2147a`, `c775658`) : identifiant par montage, archivage, état différé distinct, clôture après démontage, erreur si référence non confirmée. Anciennes références sans cycle non acceptées comme actuelles ; remonter avec Vigil. Tests synthétiques ajoutés ; exécution non confirmée.
+- [ ] Sélection compacte disque/partition et chemin de rapport dans un cadre complet (`259e42b`, `b9d8178`) ; vérifier détails, indices, sélection multiple et terminal étroit.
+- [ ] Recensement : présentation commune, activités dynamiques fichiers/MIME/index/PDF (`45a58a2`), sans pourcentage inventé. Session persistante unique de bout en bout et parcours vide restent à approfondir ; recette sur support représentatif.
+
 ### Développement et recette
 - [ ] Réconcilier le test USB avec le rendu voulu. Vérifier séparément l’identité de l’entrée, les indices, stderr interactif et stdout machine. Relancer toute la CI antivirus, y compris le contrôle des règles YARA actuellement ignoré.
 - [ ] Recette antivirus ciblée sur Parrot (lot 3 : démontage nominal validé, anomalie de référence après montage rapide et refus de nouvelle référence complète à corriger, erreur PPT non retestée) : fichier de test non dangereux, fichier sain, archive chiffrée, Office ancien ou non lisible, gros fichier, moteur silencieux, erreur partielle, interruption et affaire avec support déjà monté. Vérifier le traitement de l’erreur .ppt et du démontage signalés dans Vigil 4 sur la version réellement installée, sans affirmer qu’ils persistent. Garder la détection positive même si un contrôle échoue ; séparer verdict, couverture, exclusions, erreurs et codes de sortie. Comparer terminal, JSON, PDF et journaux.
