@@ -765,3 +765,26 @@ par chevauchement avec l'activité dynamique. Rapport de triage encadré
 visible ; titre sécurité dupliqué. Aucun résultat CI déclaré.
 Les deux anomalies de montage portent sur le rendu, pas sur le cycle
 fonctionnel d'intégrité. Données personnelles et empreintes omises.
+
+RECETTE MANUELLE — MOTEUR VISUEL COMMUN — LOT 5
+================================================
+Date : 7 décembre 2026. Parrot OS. Commit : b7a251b.
+Bilan déclaré : 5 validés, 1 anomalie, 0 non testé sur 6 essais.
+[x] Montage complet : progression SHA-256 dynamique sans accumulation,
+    référence créée et code 0.
+[x] Montage rapide : affichage propre jusqu'à la fin du recensement.
+[x] Sélection USB : indices croissants, chemins vert gras, détails lisibles,
+    aucun fond bleu.
+[x] Triage USB : titre sécurité sans doublon et rapport bien encadré.
+[x] Recensement : étapes fichiers, MIME, index et PDF identifiées.
+[ ] ANOMALIE : présentation du bilan final du recensement.
+    Fonctionnement confirmé par l'utilisateur ; journaux de montage complet
+    et rapide : 214 fichiers, index complet, 0 diagnostic, 6 extensions
+    trompeuses, PDF généré et copié dans l'affaire, code 0.
+    L'utilisateur souhaite des étapes numérotées simples, des encadrés
+    gris « Logs – étape X » ajoutés au-dessus d'un panneau d'avancement
+    global dynamique conservé en bas du terminal, puis un bilan final.
+    Maquette à valider avant tout développement.
+Aucun nouveau résultat CI déclaré. Les tests non réalisés des lots
+précédents restent ouverts. Données personnelles, chemins spécifiques
+et empreintes omis.
