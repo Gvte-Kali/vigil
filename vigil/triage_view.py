@@ -16,7 +16,7 @@ from rich.box import ROUNDED
 from rich.text import Text
 from vigil.terminal_panels import operation_frame, workflow_overview
 
-def triage_frame(step, title, lines, *, french):
+def triage_frame(step, title, lines, *, french, compact_prompt=False):
     """Build a renderable without owning a terminal or starting Live."""
     overview = workflow_overview()
     parts = [overview] if overview is not None else []
@@ -27,7 +27,7 @@ def triage_frame(step, title, lines, *, french):
         "2/7": ("Branchez les supports à examiner, puis appuyez sur Entrée.", "Connect the media to examine, then press Enter."),
         "5/7": ("Saisissez le numéro du support admissible, puis validez.", "Enter the eligible device number, then confirm."),
     }
-    if step in instructions:
+    if step in instructions and not compact_prompt:
         parts.extend([Text("ACTION ATTENDUE" if french else "ACTION REQUIRED", style="bold bright_yellow"),
                       Text(instructions[step][0 if french else 1], style="bold bright_white"), Text("")])
     info, actions = [], []
@@ -138,6 +138,12 @@ def triage_frame(step, title, lines, *, french):
     frame_title = ("VIGIL / TRIAGE USB" if french else "VIGIL / USB TRIAGE") + " · " + step
     if step in {"confirmation", "destination"}:
         frame_title = "VIGIL / " + title
+    if compact_prompt and step in instructions:
+        prompt = Text(instructions[step][0 if french else 1], style="bold bright_yellow")
+        prompt.append(" ▌", style="bold blink bright_yellow")
+        body = Group(prompt, *(Text(action.plain, style="bold bright_yellow" if "›" in action.plain else "grey70") for action in actions))
+        action_panel = Panel(body, title="ACTION REQUISE" if french else "ACTION REQUIRED", border_style="bright_yellow", box=ROUNDED, padding=(0, 1))
+        return Group(operation_frame(frame_title, Group(*parts), information=[(heading, Group(*info))] if info else []), action_panel)
     return operation_frame(
         frame_title,
         Group(*parts), information=[(heading, Group(*info))] if info else [],
