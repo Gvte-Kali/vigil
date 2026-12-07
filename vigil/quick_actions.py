@@ -1,5 +1,6 @@
 """Command builders for Qt actions that do not require elevated privileges."""
 import os
+import json
 import re
 import shutil
 import stat
@@ -183,6 +184,14 @@ def legacy_mount_command(operation, state, case_id, name, operator, *, run_id=No
                 f'rc=$?; {SYNC_REPORTS} || {{ [ "$rc" -ne 0 ] || rc=1; }}; exit "$rc"'
             )
             context.extend((f"VIGIL_WORKFLOW_PYTHON={sys.executable}", f"VIGIL_USB_COMMAND={inner}"))
+    if operation == "unmount" and not os.environ.get("VIGIL_RENDER_SOCKET"):
+        fr = os.environ.get("VIGIL_LANG", "fr") != "en"
+        steps = (["Inventaire des supports", "Vérification d’intégrité et démontage", "Nettoyage et vérification finale"]
+                 if fr else ["Media inventory", "Integrity verification and unmount", "Cleanup and final verification"])
+        context.extend((f"VIGIL_WORKFLOW_PYTHON={sys.executable}",
+                        f"VIGIL_UNMOUNT_STEPS={json.dumps(steps, ensure_ascii=False)}"))
+        wrapper = ('/usr/bin/sudo -v && exec "$VIGIL_WORKFLOW_PYTHON" "$VIGIL_BASE/vigil/usb_workflow.py" '
+                   '--steps "$VIGIL_UNMOUNT_STEPS" -- /usr/bin/bash "$@"')
     if operation == "scan":
         wrapper = (
             '/usr/bin/sudo -v && /usr/bin/bash "$@"; '
