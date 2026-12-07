@@ -20,12 +20,12 @@ def triage_frame(step, title, lines, *, french, compact_prompt=False, prompt_onl
     """Build a renderable without owning a terminal or starting Live."""
     overview = workflow_overview()
     parts = [overview] if overview is not None else []
-    if step not in {"confirmation", "destination"}:
+    if step not in {"confirmation", "storage-confirmation", "destination"}:
         parts.append(Text(title, style="bold bright_cyan"))
     instructions = {
         "1/7": ("Débranchez les supports à examiner, puis appuyez sur Entrée.", "Disconnect the media to examine, then press Enter."),
         "2/7": ("Branchez les supports à examiner, puis appuyez sur Entrée.", "Connect the media to examine, then press Enter."),
-        "confirmation": ("Support de travail uniquement · Saisissez OUI ou YES.",
+        "storage-confirmation": ("Support de travail uniquement · Saisissez OUI ou YES.",
                          "Work drive only · Type YES or OUI."),
         "5/7": ("Saisissez le numéro du support admissible, puis validez.", "Enter the eligible device number, then confirm."),
     }
@@ -101,7 +101,7 @@ def triage_frame(step, title, lines, *, french, compact_prompt=False, prompt_onl
             line = line[2:]
         elif plain.startswith("│"):
             line = line[1:]
-        if (compact_prompt and step == "confirmation" and line.plain.strip() in instructions[step]):
+        if (compact_prompt and step == "storage-confirmation" and line.plain.strip() in instructions[step]):
             continue
         if line.plain.strip() == title or (step == "4/7" and line.plain.strip() in {"Contrôles de sécurité USB", "USB security checks"}):
             continue
@@ -140,7 +140,7 @@ def triage_frame(step, title, lines, *, french, compact_prompt=False, prompt_onl
     close_disk()
     heading = ("Informations de montage" if french else "Mount information") if step == "7/7" else ("Informations de triage" if french else "Triage information")
     frame_title = ("VIGIL / TRIAGE USB" if french else "VIGIL / USB TRIAGE") + " · " + step
-    if step in {"confirmation", "destination"}:
+    if step in {"confirmation", "storage-confirmation", "destination"}:
         frame_title = "VIGIL / " + title
     if compact_prompt and step in instructions:
         prompt = Text(instructions[step][0 if french else 1], style="bold bright_yellow")

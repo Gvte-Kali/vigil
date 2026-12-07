@@ -899,3 +899,11 @@ RW confirmé, mode final RO ou inconnu, échec du moteur, confirmation
 refusée et zone occupée. Pour un état non confirmé, l’opérateur conserve
 la visibilité sur le nombre de volumes montés et reçoit le code 1.
 Recette Parrot toujours ouverte.
+
+7 décembre 2026 — contrôle croisé des confirmations et du rendu
+Base 276f7e1, Debian 13, Python 3.12.14. Confirmation stockage avec
+invitation à saisir YES/OUI, confirmation acquisition avec son texte
+d’origine. Suite ciblée test_storage_mount_workflow, test_render_session,
+test_terminal_panels, test_usb_triage_selection, test_workspace_tools,
+test_device_manager et test_acquisition. 73 réussis, 0 échec, 0 ignoré.
+La recette physique Parrot reste ouverte.

@@ -52,7 +52,7 @@ def event_frame(event, *, compact_prompt=False, prompt_only=False):
     title = string(event.get("title", "VIGIL"))
     if kind == "triage":
         step = string(event["step"])
-        if step != "confirmation" and step not in {f"{i}/7" for i in range(1, 8)}:
+        if step != "storage-confirmation" and step not in {f"{i}/7" for i in range(1, 8)}:
             raise ValueError("invalid triage step")
         lines = event["lines"]
         if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
@@ -282,7 +282,7 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                             workflow.flush_logs()
                             # Explicit producer steps determine completion; triage frames
                             # only supply active prompts and details.
-                            prompt = event.get("step") in {"1/7", "2/7", "5/7", "confirmation"}
+                            prompt = event.get("step") in {"1/7", "2/7", "5/7", "storage-confirmation"}
                             if workflow.active is not None and workflow.states[workflow.active-1] in {"running", "waiting"}:
                                 workflow.states[workflow.active-1] = "waiting" if prompt else "running"
                             workflow.extra = event_frame(event, compact_prompt=True)

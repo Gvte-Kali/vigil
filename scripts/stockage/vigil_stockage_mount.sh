@@ -394,7 +394,7 @@ if [ "${VIGIL_DEVICE_NONINTERACTIVE:-}" != 1 ]; then
             vigil_menu_emphasis "$(vigil_text 'Support de travail uniquement · Saisissez OUI ou YES.' 'Work drive only · Type YES or OUI.')"
         }
         vigil_workflow_step 5 waiting
-        vigil_triage_render confirmation "$confirmation_title" storage_confirmation_panel
+        vigil_triage_render storage-confirmation "$confirmation_title" storage_confirmation_panel
         read -rs confirmation || { vigil_workflow_step 5 cancelled; exit 0; }
     else
         vigil_operation_result "$confirmation_title" Source "/dev/$SELECTED_DEVICE" Destination /stockage \

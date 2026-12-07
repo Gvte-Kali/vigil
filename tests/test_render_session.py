@@ -235,6 +235,21 @@ class RenderSessionTest(unittest.TestCase):
         self.assertIn("[WAIT]", output.getvalue())
         self.assertIn("OVERALL PROGRESS", output.getvalue())
 
+    def test_storage_confirmation_keeps_its_own_warning(self):
+        from vigil.triage_view import triage_frame
+
+        warning = "Work drive only · Type YES or OUI."
+        for step, lines, expected in (
+            ("storage-confirmation", ["│ Source · /dev/fixture", "│ " + warning], True),
+            ("confirmation", ["│ Type ECRASER for the disposable destination"], False),
+        ):
+            output = io.StringIO()
+            console = Console(file=output, width=80, color_system=None)
+            console.print(triage_frame(step, "Confirm", lines, french=False, compact_prompt=True))
+            self.assertEqual(warning in output.getvalue(), expected)
+            if not expected:
+                self.assertIn("ECRASER", output.getvalue())
+
     def test_literal_values(self):
         frame = event_frame({"version": 1, "type": "result", "title": "Result",
                              "rows": [["Target", "[bold]name[/bold]"]]})
