@@ -92,6 +92,7 @@ class WorkflowDisplay:
         self.active = 1
         self.states[0] = "running"
         self.pending_logs = []
+        self.summary = []
         self.detail = ""
         self.extra = None
         self.console = console
@@ -121,10 +122,9 @@ class WorkflowDisplay:
                           style="cyan"))
         if self.detail:
             lines.append(Text(self.detail, style="cyan"))
-        if self.extra is not None:
-            lines.insert(0, self.extra)
-        return Panel(Group(*lines), title=phrase("VIGIL / AVANCEMENT GLOBAL", "VIGIL / OVERALL PROGRESS"),
+        panel = Panel(Group(*lines), title=phrase("VIGIL / AVANCEMENT GLOBAL", "VIGIL / OVERALL PROGRESS"),
                      title_align="left", border_style="cyan", box=ROUNDED)
+        return Group(self.extra, panel) if self.extra is not None else panel
 
     def log(self, index, lines):
         from rich.panel import Panel
@@ -133,7 +133,7 @@ class WorkflowDisplay:
             raise ValueError("invalid workflow logs")
         if lines:
             self.console.print(Panel(Group(*(Text(safe(Text.from_ansi(line).plain), style="grey70")
-                                               for line in lines)),
+                                               for message in lines for line in message.splitlines())),
                                      title=phrase("Logs — étape", "Logs — step") +
                                            f" {index:02} · {self.names[index-1]}",
                                      title_align="left", border_style="grey50", box=ROUNDED))
@@ -220,6 +220,9 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                     elif kind == "workflow-output" and workflow is not None:
                         workflow.output(event.get("lines", []))
                         current = workflow.frame()
+                    elif kind == "workflow-summary" and workflow is not None:
+                        workflow.summary = rows(event.get("rows", []))
+                        current = workflow.frame()
                     elif kind == "workflow-end" and workflow is not None:
                         workflow.flush_logs()
                         code = event.get("code")
@@ -229,8 +232,9 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                             if state == "running":
                                 workflow.states[i] = "cancelled" if code in {130, -2} else "failed" if code else "partial"
                         status = phrase("Terminé", "Completed") if code == 0 and all(state in {"ok", "deferred", "skipped"} for state in workflow.states) else phrase("Incomplet ou interrompu", "Incomplete or interrupted")
+                        workflow.extra = None
                         current = operation_frame(phrase("VIGIL / BILAN FINAL", "VIGIL / FINAL SUMMARY"),
-                            Group(key_values([(phrase("Résultat", "Result"), status), (phrase("Code de sortie", "Exit code"), code)]), workflow.frame()))
+                            Group(key_values([(phrase("Résultat", "Result"), status), (phrase("Code de sortie", "Exit code"), code), *workflow.summary]), workflow.frame()))
                         workflow = None
                     elif kind == "workflow-finish" and workflow is not None:
                         workflow.flush_logs()
