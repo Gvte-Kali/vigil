@@ -127,33 +127,56 @@ def check(operation, target, directory):
     path = directory / f"integrity-{key}.json"
     state_path = directory / f".integrity-{key}.state"
     reference = read_object(path)
-    valid = bool(reference and reference.get("version") == 1 and reference.get("identity") == identity)
+    state = read_object(state_path)
+    # A kernel mount ID can be reused after unmount. Each successful mount
+    # explicitly starts a new cycle, independent of the kernel identifier.
+    import uuid
+    if operation in {"begin-full", "begin-fast"}:
+        cycle = uuid.uuid4().hex
+        # Invalidate the previous active state before touching the reference.
+        store_object(state_path, {"identity": identity, "cycle": cycle,
+                                  "status": "starting", "sha256": None},
+                     archive=state is not None)
+        if reference is not None:
+            path.replace(directory / f"{path.stem}-{time.time_ns()}.json")
+        store_object(state_path, {"identity": identity, "cycle": cycle,
+                                  "status": "pending" if operation == "begin-full" else "deferred",
+                                  "sha256": None})
+        return 0
 
-    def save_state(state, digest=None):
-        store_object(state_path, {"identity": identity, "status": state, "sha256": digest})
+    cycle = state.get("cycle") if state and state.get("identity") == identity else None
+    valid = bool(reference and reference.get("version") == 1
+                 and reference.get("identity") == identity
+                 and cycle and reference.get("cycle") == cycle
+                 and state.get("status") in {"recorded", "verified", "failed"})
+
+    def save_state(status, digest=None):
+        store_object(state_path, {"identity": identity, "cycle": cycle,
+                                  "status": status, "sha256": digest})
 
     if operation == "status":
-        observed = "recorded" if valid else "stale" if reference else "not_recorded"
-        state = read_object(state_path)
-        if state and state.get("identity") == identity:
+        observed = "stale" if reference else "not_recorded"
+        if cycle:
             flag = state.get("status")
-            if (flag == "deferred" and not valid) or flag == "failed":
+            if flag in {"deferred", "pending", "starting", "failed"}:
                 observed = flag
-            elif flag == "verified" and valid and state.get("sha256") == reference.get("sha256"):
-                observed = flag
+            elif valid:
+                observed = "verified" if flag == "verified" and state.get("sha256") == reference.get("sha256") else "recorded"
         print(json.dumps({"target": target, "status": observed,
                           "reference": reference if valid else None}, ensure_ascii=True))
         return 0
     if operation == "defer":
-        if not valid:
-            if reference is not None:
-                path.replace(directory / f"{path.stem}-{time.time_ns()}.json")
-            save_state("deferred")
-        return 0
+        # Explicitly defer a new cycle; never retain an old baseline.
+        return check("begin-fast", target, directory)
     if operation == "verify" and not valid:
         raise ValueError("No current full reference for this mount")
-    if operation == "record" and valid:
-        raise ValueError("A baseline already exists for this mount")
+    if operation == "record":
+        if valid:
+            raise ValueError("A baseline already exists for this mount")
+        if not cycle:
+            raise ValueError("No active integrity cycle; remount with Vigil")
+        if state.get("status") not in {"pending", "deferred", "failed"}:
+            raise ValueError("Integrity cycle is not ready for recording")
 
     rate_samples = RecentRate()
 
@@ -194,7 +217,7 @@ def check(operation, target, directory):
             if mount_identity(target) != identity:
                 raise ValueError("le montage a changé pendant la lecture")
             if operation == "record":
-                store_object(path, {"version": 1, "identity": identity, "target": target,
+                store_object(path, {"version": 1, "identity": identity, "cycle": cycle, "target": target,
                                     "sha256": digest, "files": count, "recorded_at": time.time()},
                              archive=reference is not None)
                 save_state("recorded", digest)
@@ -221,7 +244,7 @@ def check(operation, target, directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("record", "verify", "status", "defer"))
+    parser.add_argument("operation", choices=("record", "verify", "status", "defer", "begin-full", "begin-fast"))
     parser.add_argument("target")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
