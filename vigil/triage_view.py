@@ -25,6 +25,8 @@ def triage_frame(step, title, lines, *, french, compact_prompt=False, prompt_onl
     instructions = {
         "1/7": ("Débranchez les supports à examiner, puis appuyez sur Entrée.", "Disconnect the media to examine, then press Enter."),
         "2/7": ("Branchez les supports à examiner, puis appuyez sur Entrée.", "Connect the media to examine, then press Enter."),
+        "confirmation": ("Support de travail uniquement · Saisissez OUI ou YES.",
+                         "Work drive only · Type YES or OUI."),
         "5/7": ("Saisissez le numéro du support admissible, puis validez.", "Enter the eligible device number, then confirm."),
     }
     if step in instructions and not compact_prompt:
@@ -99,6 +101,8 @@ def triage_frame(step, title, lines, *, french, compact_prompt=False, prompt_onl
             line = line[2:]
         elif plain.startswith("│"):
             line = line[1:]
+        if (compact_prompt and step == "confirmation" and line.plain.strip() in instructions[step]):
+            continue
         if line.plain.strip() == title or (step == "4/7" and line.plain.strip() in {"Contrôles de sécurité USB", "USB security checks"}):
             continue
         if destination is disk and disk is not None:

@@ -75,6 +75,8 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 - [x] Recensement manuel d’une affaire raccordé au moteur commun, avec quatre étapes et conservation du journal, du code et des résultats. Déclenchement documenté par test d’adaptateur ; rendu générique testé en pseudo-terminal.
 - [ ] Recette sur Parrot du recensement manuel avec un seul montage RO, en FR/EN et en terminal réduit. Comparer le bilan, le PDF et les fichiers de résultat.
 - [x] Lot 9 (`b510498`) : démontage de /stockage depuis les actions rapides raccordé au moteur commun. Une lecture impossible de l’inventaire initial ou final donne un état d’erreur et empêche le nettoyage fondé sur un état inconnu. Couverture synthétique pour zone vide et deux échecs de lecture.
+- [x] Lot 11 : montage de /stockage depuis les Actions rapides raccordé au moteur commun. Sélection, confirmation RW et bilan instrumentés. Les fixtures couvrent un montage confirmé, un refus de confirmation et une zone déjà occupée.
+- [ ] Recette physique du montage /stockage sur Parrot avec support de travail jetable : triage, confirmation, résultat et absence de modification d’un support RO d’investigation.
 - [ ] Recette matérielle du démontage de /stockage avec un volume RW jetable, après l’avoir utilisé, puis contrôle du bilan et du journal.
 - [ ] Recette antivirus ciblée sur Parrot (lot 5 : cycle complet/rapide et progression SHA-256 validés, nouvelle présentation globale à concevoir, erreur PPT non retestée) : fichier de test non dangereux, fichier sain, archive chiffrée, Office ancien ou non lisible, gros fichier, moteur silencieux, erreur partielle, interruption et affaire avec support déjà monté. Vérifier le traitement de l’erreur .ppt et du démontage signalés dans Vigil 4 sur la version réellement installée, sans affirmer qu’ils persistent. Garder la détection positive même si un contrôle échoue ; séparer verdict, couverture, exclusions, erreurs et codes de sortie. Comparer terminal, JSON, PDF et journaux.
 - [ ] Finaliser le moteur de rendu commun. La recette manuelle Parrot du 7 décembre 2026 (commit testé non renseigné) a validé 10 essais, signalé 4 anomalies et laissé 6 essais non réalisés ; détail dans [tests.txt](tests.txt). Le chantier global reste ouvert.
@@ -97,7 +99,7 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 | --- | --- |
 | Triage USB, montage d’affaire, recensement automatique et démontage d’affaire | Session commune à étapes, avec adaptateur shell |
 | Recensement manuel lancé depuis une analyse d’affaire | Session commune à quatre étapes, repli existant en sortie redirigée ou intégrée |
-| Stockage externe, montage/démontage d’images | Démontage du stockage via les actions rapides migré ; montage du stockage et parcours images à raccorder |
+| Stockage externe, montage/démontage d’images | Montage et démontage du stockage via les Actions rapides migrés ; parcours images à qualifier |
 | Ouverture/fermeture de Vigil et des affaires, copies locales | Superviseur, dialogues ou progression de transfert ; raccordement aux étapes restant |
 | Maintenance ClamAV en ligne et USB, maintenance YARA | Helpers et journaux propres au parcours ; migration restante |
 | Scan ClamAV, contrôles complémentaires, recherche de menaces | Rendu partagé partiel, progression ClamAV dédiée, orchestrateur historique pour la chasse |

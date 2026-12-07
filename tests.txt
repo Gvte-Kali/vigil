@@ -879,3 +879,12 @@ Shell, aide CLI, déploiement Pages). L’étape de validation des règles
 YARA a réussi dans Antivirus regression, run 47875571698.
 Aucune opération USB physique, recette graphique Parrot ou montage
 privilégié réel n’a été exécuté dans cet environnement.
+
+7 décembre 2026 — lot 11, montage /stockage dans le moteur visuel
+Base 069aad1, Debian 13, Python 3.12.14. Aucune opération privilégiée
+exécutée : inventaire, périphérique et helpers simulés.
+PYTHONPATH=tests python -m unittest test_storage_mount_workflow
+test_render_session test_usb_triage_selection test_workspace_tools -q
+40 tests réussis, 0 échec, 0 ignoré. Montage synthétique vérifié,
+refus sans passage en RW, zone déjà montée refusée avant sélection.
+Recette sur périphérique physique Parrot ouverte.

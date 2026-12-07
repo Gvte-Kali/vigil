@@ -24,6 +24,7 @@ print_banner() {
 }
 
 ERRORS=0
+mounted_count=0
 
 # --- Contexte actif (utilisateur + projet) : non bloquant pour le stockage ---
 VIGIL_BASE="${VIGIL_BASE:-/opt/vigil}"
@@ -203,8 +204,10 @@ select_active_user() {
 [ "${VIGIL_QT_STORAGE:-}" = "1" ] || select_active_user
 
 # --- Nettoyer l'ecran ---
-clear
-print_banner
+if [ "${VIGIL_STEP_WORKFLOW:-0}" != 1 ]; then
+    clear
+    print_banner
+fi
 if [ "$ACTIVE_PROJECT" = "(no-project)" ]; then
     echo -e "${BLUE}$(vigil_text "Projet :" "Project:") $(vigil_text "(aucun)" "(none)")${NC}"
 else
@@ -245,7 +248,17 @@ HID_BLOCKED_PORTS=()
 HID_LISTING=()
 HID_ALERT_COUNT=0
 if [ -z "${VIGIL_DEVICE_SELECTION:-}" ]; then
-    run_usb_triage "$(vigil_text "Destination" "Destination")" || exit 0
+    run_usb_triage "$(vigil_text "Destination" "Destination")" || {
+        if [ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ]; then
+            # The current triage step owns the cancellation status.
+            exit 130
+        fi
+        exit 0
+    }
+else
+    vigil_workflow_step 1 ok
+    vigil_workflow_step 2 skipped
+    vigil_workflow_step 3 skipped
 fi
 
 # --- Helper : détection chiffrement LUKS/BitLocker ---
@@ -340,12 +353,17 @@ _mount_single_rw() {
 }
 
 # --- 1. Detection des peripheriques USB/Disques ---
+vigil_workflow_step 4 running
 detect_usb_devices || fail "$(vigil_text 'Impossible de relever les périphériques de stockage.' 'Unable to inventory storage devices.')"
 if [ -n "${VIGIL_DEVICE_SELECTION:-}" ]; then
     select_device_path "$VIGIL_DEVICE_SELECTION" || fail "$(vigil_text 'Périphérique sélectionné indisponible.' 'Selected device unavailable.')"
 else
     while true; do
-        if vigil_triage_live; then
+        if [ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ]; then
+            vigil_triage_render 5/7 "$(vigil_text 'Sélection du stockage' 'Storage selection')" vigil_single_selection_panel "$(vigil_text 'Supports disponibles' 'Available media')"
+            VIGIL_SELECTION_MENU_SHOWN=1 VIGIL_SELECTION_SILENT=1 select_usb_device "$(vigil_text 'à monter' 'to mount')" && break
+            selection_status=$?
+        elif vigil_triage_live; then
             vigil_triage_render 5/7 "$(vigil_text 'Sélection du stockage' 'Storage selection')" vigil_single_selection_panel "$(vigil_text 'Supports disponibles' 'Available media')"
             vigil_render_release
             VIGIL_SELECTION_MENU_SHOWN=1 select_usb_device "$(vigil_text 'à monter' 'to mount')" && break
@@ -357,21 +375,34 @@ else
         fi
         case "$selection_status" in
             2) detect_usb_devices || fail "$(vigil_text 'Impossible de relever les périphériques de stockage.' 'Unable to inventory storage devices.')" ;;
-            *) exit 0 ;;
+            *) vigil_workflow_step 4 cancelled; exit 0 ;;
         esac
     done
 fi
 IFS='|' read -r SELECTED_KIND SELECTED_DEVICE SELECTED_SIZE SELECTED_MODEL SELECTED_FSTYPE SELECTED_LABEL SELECTED_PARTTYPE SELECTED_PKNAME <<< "${USB_DEVICES[$SELECTED_INDEX]}"
+vigil_workflow_step 4 ok
+vigil_workflow_step 5 running
 VIGIL_DEVICE_IDENTITY=$(vigil_device_check capture /stockage "/dev/$SELECTED_DEVICE") || exit 1
 export VIGIL_DEVICE_IDENTITY
 
 if [ "${VIGIL_DEVICE_NONINTERACTIVE:-}" != 1 ]; then
-    vigil_operation_result "$(vigil_text 'VIGIL / MONTAGE EN LECTURE-ÉCRITURE' 'VIGIL / READ-WRITE MOUNT')" \
-        Source "/dev/$SELECTED_DEVICE" Destination /stockage \
-        "$(vigil_text Attention Warning)" "$(vigil_text 'Confirmez que ce périphérique est un support de travail.' 'Confirm that this device is a work drive.')"
-    vigil_prompt "$(vigil_text 'Saisissez OUI ou YES ›' 'Type YES or OUI ›')"
-    read -r confirmation || exit 0
-    case "$confirmation" in OUI|YES) ;; *) exit 0 ;; esac
+    confirmation_title="$(vigil_text 'Montage en lecture-écriture' 'Read-write mount')"
+    if [ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ]; then
+        storage_confirmation_panel() {
+            vigil_menu_field Source "/dev/$SELECTED_DEVICE"
+            vigil_menu_field Destination /stockage
+            vigil_menu_emphasis "$(vigil_text 'Support de travail uniquement · Saisissez OUI ou YES.' 'Work drive only · Type YES or OUI.')"
+        }
+        vigil_workflow_step 5 waiting
+        vigil_triage_render confirmation "$confirmation_title" storage_confirmation_panel
+        read -rs confirmation || { vigil_workflow_step 5 cancelled; exit 0; }
+    else
+        vigil_operation_result "$confirmation_title" Source "/dev/$SELECTED_DEVICE" Destination /stockage \
+            "$(vigil_text Attention Warning)" "$(vigil_text 'Confirmez que ce périphérique est un support de travail.' 'Confirm that this device is a work drive.')"
+        vigil_prompt "$(vigil_text 'Saisissez OUI ou YES ›' 'Type YES or OUI ›')"
+        read -r confirmation || exit 0
+    fi
+    case "$confirmation" in OUI|YES) vigil_workflow_step 5 running ;; *) vigil_workflow_step 5 cancelled; exit 0 ;; esac
 else
     echo "$(vigil_text "Montage en lecture-écriture de /dev/$SELECTED_DEVICE." "Mounting /dev/$SELECTED_DEVICE read/write.")"
 fi
@@ -390,6 +421,8 @@ disk_info=$(lsblk -dnro TYPE,TRAN,RM -- "$disk") || fail "$(vigil_text "Disque i
 mounts=$(lsblk -nr -o MOUNTPOINTS -- "$disk") || fail "$(vigil_text "Montages non vérifiables pour $disk." "Unable to verify mounts for $disk.")"
 [[ "$mounts" =~ [^[:space:]] ]] && fail "$(vigil_text "$disk contient déjà un montage. Aucun passage en écriture." "$disk has an active mount. Read/write mode refused.")"
 vigil_device_check mount /stockage "$selected" || exit 1
+vigil_workflow_step 5 ok
+vigil_workflow_step 6 running
 disk_ro=$(sudo blockdev --getro "$disk") || fail "$(vigil_text "État bloc non vérifiable pour $disk." "Unable to verify block read-only status for $disk.")"
 case "$disk_ro" in
     0) ;;
@@ -449,6 +482,7 @@ else
         final_pause
         exit 1
     fi
+    mounted_count=1
 fi
 
 # Vérifier que le montage est bien en lecture/écriture
@@ -464,12 +498,22 @@ if command -v lsblk >/dev/null 2>&1; then
         echo -e "$(vigil_text "${YELLOW}    Causes possibles : périphérique physique protégé en écriture${NC}" "${YELLOW}    Possible causes: physical write protection${NC}")"
         echo -e "$(vigil_text "${YELLOW}    (interrupteur sur la clé), ou blockdev --setro d'un scan précédent.${NC}" "${YELLOW}    (flash drive switch), or blockdev --setro from an earlier scan.${NC}")"
         log_action "mount_stockage_ro_warn" "$_check_dev" "$STOCKAGE_DIR" "warning" "Montage en lecture seule malgré options rw"
-    else
+    elif [ "$RO_CHECK" = 0 ] && [ "$mounted_count" -gt 0 ] && [ "$ERRORS" -eq 0 ]; then
         echo -e "$(vigil_text "${GREEN}✅ Montage confirmé en lecture/écriture.${NC}" "${GREEN}✅ Read/write mount verified.${NC}")"
     fi
 fi
 
-if [ "${VIGIL_QT_STORAGE:-0}" != 1 ]; then
+if [ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ]; then
+    if [ "${RO_CHECK:-}" = 0 ] && [ "$mounted_count" -gt 0 ] && [ "$ERRORS" -eq 0 ]; then
+        vigil_workflow_step 6 ok
+    else
+        vigil_workflow_step 6 partial
+    fi
+    storage_summary=$(jq -cn --argjson count "$mounted_count" --argjson errors "$ERRORS" \
+        --arg label "$(vigil_text 'Supports montés' 'Media mounted')" --arg error_label "$(vigil_text Erreurs Errors)" \
+        '{version:1,type:"workflow-summary",rows:[[$label,$count],[$error_label,$errors]]}') &&
+        vigil_render_service_send "$storage_summary" || true
+elif [ "${VIGIL_QT_STORAGE:-0}" != 1 ]; then
     vigil_operation_result "$(vigil_text 'VIGIL / BILAN STOCKAGE' 'VIGIL / STORAGE RESULT')" \
         Source "$selected" Destination /stockage \
         "$(vigil_text 'Échecs de partition' 'Partition failures')" "${_fail:-0}" \

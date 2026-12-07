@@ -35,6 +35,8 @@ on:
       - "scripts/analyse/vigil_usb_umount.sh"
       - "scripts/analyse/vigil_census.sh"
       - "scripts/stockage/vigil_stockage_umount.sh"
+      - "scripts/stockage/vigil_stockage_mount.sh"
+      - "tests/test_storage_mount_workflow.py"
       - "tests/test_census_partial.py"
       - "tests/test_operation_presentation.py"
       - "tests/test_case_actions.py"
@@ -83,6 +85,7 @@ jobs:
           bash -n scripts/analyse/vigil_usb_mount.sh
           bash -n scripts/analyse/vigil_usb_umount.sh
           bash -n scripts/stockage/vigil_stockage_umount.sh
+          bash -n scripts/stockage/vigil_stockage_mount.sh
           bash -n scripts/analyse/vigil_census.sh
           bash -n scripts/clamav/vigil_clamav_scan.sh
           bash -n scripts/lib/vigil-antivirus-packages.sh
@@ -115,6 +118,7 @@ jobs:
           python -m unittest discover -s tests -p test_device_manager.py -v
           python -m unittest discover -s tests -p test_mount_integrity.py -v
           python -m unittest discover -s tests -p test_workspace_tools.py -v
+          python -m unittest discover -s tests -p test_storage_mount_workflow.py -v
           python -m unittest discover -s tests -p test_antivirus_reports.py -v
           python -m unittest discover -s tests -p test_antivirus_dependencies.py -v
           python -m unittest discover -s tests -p test_pdf_localization.py -v

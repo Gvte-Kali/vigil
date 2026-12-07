@@ -396,8 +396,13 @@ select_usb_device() {
     vigil_menu_end
     fi
     while true; do
-        vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
-        if ! read -r number || [[ "$number" == [qQ] ]]; then
+        local -a read_options=(-r)
+        if [ "${VIGIL_SELECTION_SILENT:-0}" = 1 ]; then
+            read_options+=(-s)
+        else
+            vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
+        fi
+        if ! read "${read_options[@]}" number || [[ "$number" == [qQ] ]]; then
             vigil_style 93 "$(vigil_text 'Annulé.' 'Cancelled.')"
             return 1
         fi
