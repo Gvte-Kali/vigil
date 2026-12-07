@@ -358,7 +358,7 @@ sed -i \
 
 # Encodage MIME (optionnel, informatif) via file --mime.
 cut -f 1 "$RAW_LIST" | LC_ALL=C "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" \
-    "$(vigil_text 'Identification des encodages' 'Encoding identification')" "$MIME_ENCODING_LOG" \
+    --quiet-success "$(vigil_text 'Identification des encodages' 'Encoding identification')" "$MIME_ENCODING_LOG" \
     file --mime -b -e compress -e tar -e elf -f - \
     | sed 's/.*; charset=//' > "$WORK_DIR/mime_encodings.txt" || MIME_ENCODING_STATUS=$?
 for diagnostic in "$MIME_TYPE_LOG" "$MIME_ENCODING_LOG"; do
