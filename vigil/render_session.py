@@ -98,7 +98,7 @@ class WorkflowDisplay:
         self.console = console
         self.started = monotonic()
 
-    def frame(self):
+    def frame(self, *, final=False):
         from time import monotonic
         from vigil.progress import duration
         from rich.panel import Panel
@@ -124,6 +124,8 @@ class WorkflowDisplay:
             lines.append(Text(self.detail, style="cyan"))
         panel = Panel(Group(*lines), title=phrase("VIGIL / AVANCEMENT GLOBAL", "VIGIL / OVERALL PROGRESS"),
                      title_align="left", border_style="cyan", box=ROUNDED)
+        if final:
+            return Group(*lines)
         return Group(self.extra, panel) if self.extra is not None else panel
 
     def log(self, index, lines):
@@ -234,7 +236,7 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                         status = phrase("Terminé", "Completed") if code == 0 and all(state in {"ok", "deferred", "skipped"} for state in workflow.states) else phrase("Incomplet ou interrompu", "Incomplete or interrupted")
                         workflow.extra = None
                         current = operation_frame(phrase("VIGIL / BILAN FINAL", "VIGIL / FINAL SUMMARY"),
-                            Group(key_values([(phrase("Résultat", "Result"), status), (phrase("Code de sortie", "Exit code"), code), *workflow.summary]), workflow.frame()))
+                            Group(key_values([(phrase("Résultat", "Result"), status), (phrase("Code de sortie", "Exit code"), code), *workflow.summary]), workflow.frame(final=True)))
                         workflow = None
                     elif kind == "workflow-finish" and workflow is not None:
                         workflow.flush_logs()
