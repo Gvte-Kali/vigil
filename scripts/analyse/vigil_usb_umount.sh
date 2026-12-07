@@ -300,6 +300,10 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
 
     if [ "$UMOUNT_OK" -eq 1 ]; then
         unmounted_count=$((unmounted_count + 1))
+        if ! "$integrity_python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" end "$MOUNT_POINT" "$INTEGRITY_DIR"; then
+            ERRORS=$((ERRORS + 1))
+            log_action "integrity_cycle" "$DEVICE" "$MOUNT_POINT" "failed" "Cycle retirement failed"
+        fi
         log_action "umount" "$DEVICE" "$MOUNT_POINT" "success" "Périphérique démonté"
 
 
