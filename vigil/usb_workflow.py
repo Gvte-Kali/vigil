@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """Run the interactive USB workflow with one renderer and one output owner."""
-import json
 import os
-import re
-import signal
 import subprocess
 import sys
 import tempfile
@@ -11,7 +8,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vigil.render_client import send
-from vigil.progress import safe
 
 FR = ["Préparation de l’environnement", "Détection des périphériques",
       "Contrôles de sécurité USB", "Sélection des supports", "Montage en lecture seule",
@@ -36,7 +32,9 @@ def run(command):
                    VIGIL_RENDER_CLIENT=str(Path(__file__).with_name("render_client.py")),
                    VIGIL_RENDER_ROWS=str(size.lines), VIGIL_RENDER_WIDTH=str(size.columns),
                    VIGIL_USB_WORKFLOW="1", VIGIL_LANG="fr" if fr else "en")
-        renderer = subprocess.Popen([sys.executable, "-m", "vigil.render_session", "--socket", endpoint],
+        # Print the logo before the single live owner starts.
+        subprocess.run(["/usr/bin/bash", "-c", '. "$1"; vigil_logo', "vigil", str(Path(__file__).resolve().parents[1] / "scripts/lib/vigil-terminal.sh")], env=env, check=False)
+        renderer = subprocess.Popen([sys.executable, str(Path(__file__).with_name("render_session.py")), "--socket", endpoint],
                                     stdin=subprocess.DEVNULL, env=env)
         child = None
         try:
@@ -69,8 +67,12 @@ def run(command):
             send({"type": "workflow-end", "code": code}, endpoint)
             return code if code >= 0 else 128-code
         except KeyboardInterrupt:
-            if child is not None:
-                child.wait()
+            if child is not None and child.poll() is None:
+                try:
+                    child.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    child.terminate()
+                    child.wait()
             send({"type": "workflow-end", "code": 130}, endpoint)
             return 130
         finally:
