@@ -75,6 +75,17 @@ vigil_triage_mount_stream() {
     while IFS= read -r line || [ -n "$line" ]; do
         printf '%s\n' "$line" >> "$logfile"
         # Keep the latest activity on screen; the complete log remains available.
+        case "$line" in
+            "SHA-256 Calcul"*|"SHA-256 Hashing"*)
+                # Replace the previous progress snapshot instead of accumulating it.
+                local -a retained=()
+                local event
+                for event in "${mount_events[@]}"; do
+                    case "$event" in "SHA-256 Calcul"*|"SHA-256 Hashing"*) ;; *) retained+=("$event");; esac
+                done
+                mount_events=("${retained[@]}")
+                ;;
+        esac
         mount_events+=("$line")
         if [ "${#mount_events[@]}" -gt 6 ]; then
             mount_events=("${mount_events[@]:1}")
