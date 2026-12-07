@@ -149,6 +149,28 @@ detect_usb_devices() {
         USB_DEVICES[$DEVICE_NUM]="$record"
         DEVICE_NUM=$((DEVICE_NUM + 1))
     done
+    # Canonical selection order: parent disk, whole disk first, then partitions.
+    # Rebuild the actual selection array before displaying any indices.
+    local -a ordered=()
+    local parent rank
+    while IFS=$'\t' read -r parent rank record; do
+        [ -n "$record" ] && ordered+=("$record")
+    done < <(
+        for record in "${USB_DEVICES[@]}"; do
+            IFS='|' read -r kind name size model fs label parttype parent <<< "$record"
+            [ "$kind" = part ] || parent="$name"
+            rank=1
+            [ "$kind" != whole ] || rank=0
+            printf '%s\t%s\t%s\n' "$parent" "$rank" "$record"
+        done | LC_ALL=C sort -t $'\t' -k1,1V -k2,2n -k3,3V
+    )
+    USB_DEVICES=()
+    DEVICE_NUM=0
+    for record in "${ordered[@]}"; do
+        USB_DEVICES[$DEVICE_NUM]="$record"
+        DEVICE_NUM=$((DEVICE_NUM + 1))
+    done
+
 }
 
 select_device_path() {
