@@ -45,7 +45,7 @@ def rows(value):
     return result
 
 
-def event_frame(event):
+def event_frame(event, *, compact_prompt=False):
     if not isinstance(event, dict) or event.get("version") != 1:
         raise ValueError("unsupported event version")
     kind = event.get("type")
@@ -58,7 +58,7 @@ def event_frame(event):
         if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
             raise ValueError("invalid triage lines")
         # Legacy triage framing is trusted only on the private workflow channel.
-        return triage_frame(step, title, lines, french=event.get("language") == "fr")
+        return triage_frame(step, title, lines, french=event.get("language") == "fr", compact_prompt=compact_prompt)
     if kind == "activity":
         percent = event.get("percent")
         if percent is not None and (not isinstance(percent, (int, float))
@@ -81,7 +81,7 @@ def event_frame(event):
 
 class WorkflowDisplay:
     """Persistent step states and permanent, untruncated scrollback logs."""
-    STATES = {"pending", "running", "ok", "deferred", "skipped", "partial", "failed", "cancelled"}
+    STATES = {"pending", "running", "waiting", "ok", "deferred", "skipped", "partial", "failed", "cancelled"}
 
     def __init__(self, names, console):
         from time import monotonic
@@ -104,23 +104,23 @@ class WorkflowDisplay:
         from rich.panel import Panel
         from rich.box import ROUNDED
         labels = {"pending": "[ — ]", "running": "[RUN]", "ok": "[OK]",
-                  "deferred": "[DIFF.]", "skipped": "[SKIP]", "partial": "[!]",
+                  "waiting": "[WAIT]", "deferred": phrase("[DIFFÉRÉ]", "[DEFERRED]"), "skipped": "[SKIP]", "partial": "[!]",
                   "failed": "[FAIL]", "cancelled": "[CANCEL]"}
         colors = {"pending": "grey70", "running": "bold cyan", "ok": "green",
-                  "deferred": "yellow", "skipped": "grey70", "partial": "yellow",
+                  "waiting": "bold yellow", "deferred": "yellow", "skipped": "grey70", "partial": "yellow",
                   "failed": "bold red", "cancelled": "yellow"}
         lines = []
         for i, (name, state) in enumerate(zip(self.names, self.states), 1):
-            row = Text(f"{i:02} · ")
+            row = Text(f"{i:02} · ", style="grey70")
             row.append(labels[state], style=colors[state])
-            row.append(" " + name, style="bold cyan" if state == "running" else "default")
+            row.append(" " + name, style={"running":"bold cyan","waiting":"bold yellow","pending":"grey70"}.get(state,"white"))
             lines.append(row)
-        done = sum(state not in {"pending", "running"} for state in self.states)
+        done = sum(state not in {"pending", "running", "waiting"} for state in self.states)
         lines.append(Text(phrase("Étapes traitées", "Steps processed") +
                           f" : {done}/{len(self.names)} · " +
                           phrase("Durée", "Elapsed") + " : " + duration(monotonic()-self.started),
                           style="cyan"))
-        if self.detail:
+        if self.detail and not final:
             lines.append(Text(self.detail, style="cyan"))
         panel = Panel(Group(*lines), title=phrase("VIGIL / AVANCEMENT GLOBAL", "VIGIL / OVERALL PROGRESS"),
                      title_align="left", border_style="cyan", box=ROUNDED)
@@ -231,7 +231,7 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                         if type(code) is not int:
                             raise ValueError("invalid workflow exit code")
                         for i, state in enumerate(workflow.states):
-                            if state == "running":
+                            if state in {"running", "waiting"}:
                                 workflow.states[i] = "cancelled" if code in {130, -2} else "failed" if code else "partial"
                         status = phrase("Terminé", "Completed") if code == 0 and all(state in {"ok", "deferred", "skipped"} for state in workflow.states) else phrase("Incomplet ou interrompu", "Incomplete or interrupted")
                         workflow.extra = None
@@ -246,7 +246,10 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                         if kind == "triage":
                             # Explicit producer steps determine completion; triage frames
                             # only supply active prompts and details.
-                            workflow.extra = event_frame(event)
+                            prompt = event.get("step") in {"1/7", "2/7", "5/7"}
+                            if workflow.active is not None and workflow.states[workflow.active-1] in {"running", "waiting"}:
+                                workflow.states[workflow.active-1] = "waiting" if prompt else "running"
+                            workflow.extra = event_frame(event, compact_prompt=True)
                         else:
                             workflow.extra = event_frame(event)
                         current = workflow.frame()
