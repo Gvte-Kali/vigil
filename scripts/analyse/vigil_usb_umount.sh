@@ -246,12 +246,13 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
         "$(vigil_text Phase Phase)" "$operation_index / ${#MOUNT_POINTS[@]}"
 
     # --- 2.2. Calcul du hash actuel (vérification d'intégrité) ---
-    integrity_reference=""
-    if [ "${VIGIL_CASE_INTEGRITY:-auto}" = "auto" ]; then
-        reference_key=$(printf '%s' "$MOUNT_POINT" | sha256sum | awk '{print $1}')
-        integrity_reference="$INTEGRITY_DIR/integrity-${reference_key}.json"
+    integrity_python="$VIGIL_BASE/.venv/bin/python"
+    [ -x "$integrity_python" ] || integrity_python=python3
+    integrity_state=unknown
+    if integrity_json=$("$integrity_python" "$VIGIL_BASE/scripts/analyse/vigil_mount_integrity.py" status "$MOUNT_POINT" "$INTEGRITY_DIR"); then
+        integrity_state=$(printf '%s' "$integrity_json" | "$integrity_python" -c 'import json,sys; print(json.load(sys.stdin)["status"])') || integrity_state=unknown
     fi
-    if [ "${VIGIL_CASE_INTEGRITY:-auto}" = "1" ] || { [ "${VIGIL_CASE_INTEGRITY:-auto}" = "auto" ] && [ -f "$integrity_reference" ]; }; then
+    if [ "$integrity_state" = recorded ] || [ "$integrity_state" = verified ]; then
         status=0
         progress_log=$(mktemp) || exit 1
         integrity_python="$VIGIL_BASE/.venv/bin/python"
@@ -274,13 +275,14 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
                 ;;
             *) integrity_failed=$((integrity_failed + 1)); log_action "integrity_check" "$DEVICE" "$MOUNT_POINT" "warning" "$result"; ERRORS=$((ERRORS + 1)) ;;
         esac
-    elif [ "${VIGIL_CASE_INTEGRITY:-auto}" = "auto" ]; then
+    elif [ "$integrity_state" = deferred ] && [ "${VIGIL_CASE_INTEGRITY:-auto}" = auto ]; then
         echo "$(vigil_text "Aucune référence complète : vérification globale non effectuée (mode rapide)." "No full baseline: whole-volume verification not performed (fast mode).")"
         skipped_count=$((skipped_count + 1))
         log_action "integrity_check" "$DEVICE" "$MOUNT_POINT" "skipped" "Pas de référence complète"
     else
         integrity_failed=$((integrity_failed + 1))
-        echo "Invalid integrity policy" >&2
+        printf '%s\n' "$(vigil_text 'Référence courante absente, invalide ou non confirmée' 'Current reference missing, invalid or unconfirmed') · $integrity_state" >&2
+        log_action "integrity_check" "$DEVICE" "$MOUNT_POINT" "failed" "Integrity state: $integrity_state"
         ERRORS=$((ERRORS + 1))
     fi
 
