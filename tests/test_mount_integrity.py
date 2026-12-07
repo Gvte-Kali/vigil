@@ -40,7 +40,9 @@ class MountIntegrityTest(unittest.TestCase):
             one, two = "/investigation/sdb/sdb1", "/investigation/sdb/sdb2"
             with patch.object(integrity, "mount_identity", side_effect=lambda path: ["boot", path]), \
                     patch.object(integrity, "tree_digest", side_effect=[("a", 1), ("b", 1), ("a", 1), ("changed", 1)]):
+                integrity.check("begin-full", one, root)
                 self.assertEqual(integrity.check("record", one, root), 0)
+                integrity.check("begin-full", two, root)
                 self.assertEqual(integrity.check("record", two, root), 0)
                 self.assertEqual(integrity.check("verify", one, root), 0)
                 self.assertEqual(integrity.check("verify", two, root), 2)
@@ -83,11 +85,42 @@ class MountIntegrityTest(unittest.TestCase):
                 content = original.read_bytes()
                 identity[:] = ["boot", "another-mount"]
                 self.assertEqual(status(), "stale")
+                integrity.check("begin-full", target, root)
                 hash_tree.side_effect = OSError("read failed")
                 with self.assertRaisesRegex(OSError, "read failed"):
                     integrity.check("record", target, root)
                 self.assertEqual(status(), "failed")
-                self.assertEqual(original.read_bytes(), content)
+                self.assertFalse(original.exists())
+                self.assertIn(content, [p.read_bytes() for p in root.glob("integrity-*.json")])
+
+    def test_reused_kernel_identity_never_reuses_previous_cycle(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()) as output, \
+                patch.object(integrity, "mount_identity", return_value=["boot", "42"]), \
+                patch.object(integrity, "tree_digest", return_value=("digest", 1)) as tree:
+            root, target = Path(tmp), "/investigation/test"
+            def status():
+                output.seek(0)
+                output.truncate()
+                integrity.check("status", target, root)
+                return json.loads(output.getvalue())
+            integrity.check("begin-full", target, root)
+            integrity.check("record", target, root)
+            old = status()["reference"]
+            integrity.check("verify", target, root)
+            integrity.check("begin-fast", target, root)
+            self.assertEqual(status()["status"], "deferred")
+            self.assertIsNone(status()["reference"])
+            before = tree.call_count
+            with self.assertRaises(ValueError):
+                integrity.check("verify", target, root)
+            self.assertEqual(tree.call_count, before)
+            integrity.check("begin-full", target, root)
+            integrity.check("record", target, root)
+            self.assertNotEqual(status()["reference"]["cycle"], old["cycle"])
+            self.assertIn(old, [json.loads(p.read_text()) for p in root.glob("integrity-*.json")])
+            with self.assertRaisesRegex(ValueError, "baseline already exists"):
+                integrity.check("record", target, root)
 
     def test_progress_does_not_repeat_tree_walk_and_block_size_preserves_digest(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(integrity, "require_mount"), \
