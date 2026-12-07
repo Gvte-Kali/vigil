@@ -946,3 +946,29 @@ Les cinq tests RAW ont réussi dans la suite complète et le job CI
 https://github.com/Gvte-Kali/vigil/actions/runs/47880739289
 a validé les suites CLI et RAW. Le job du shell interactif a réussi.
 Recette physique Parrot et montage d’images RO toujours ouverts.
+
+7 décembre 2026 — premier clic du sélecteur Textual
+Base d0a921e, Debian 13, Python 3.12.14, Textual 8.2.8.
+Terminal simulé à 76 × 23, dossiers et fichiers synthétiques.
+Avant correction, 1 clic manqué sur 12 essais, puis 1 sur 24 avec
+instrumentation. Le clic calculé en (33, 13) a atteint picker-meta
+après le défilement associé au focus initial. La table avait remonté
+jusqu’à la ligne 7. Après dcfee1c, 24 essais consécutifs réussis avec
+les assertions du clic simple, du double-clic et de la sélection
+clavier, et contrôle supplémentaire de stabilité de la table.
+
+7 décembre 2026 — annulation du montage de stockage
+Commit d40bc04. Suites test_storage_mount_workflow,
+test_usb_triage_selection et test_render_session : 28 réussis.
+Q, R puis Q et fin de saisie au menu de sélection arrêtent avant la
+capture d’identité. Une fin de saisie après sélection annule à la
+confirmation. Aucun appel de passage en RW ni de montage dans ces
+cas. Inventaire, triage matériel et appels privilégiés simulés.
+Recette physique Parrot et montage d’images RO toujours ouverts.
+
+7 décembre 2026 — validation complète sur d40bc0410e5591db2b0769ff73db25a644406658
+Debian 13, Python 3.12.14, Qt offscreen.
+python -m unittest discover -s tests -v : 372 réussis, 0 échec, 0 ignoré.
+GitHub Actions : suites Antivirus (comprenant les tests stockage) et
+Shell interactif réussies. Le statut de la suite CLI n’entre pas dans
+ce bilan local.
