@@ -58,6 +58,7 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 ### Lot 6 — moteur visuel commun
 
 - [x] Maquette validée : journaux gris par étape, avancement global en bas, bilan final.
+- [ ] Régression lot 6 (`416a4a3`) : préparation bloquée par le verrou Core ; le wrapper Python ne transmettait pas le descripteur hérité à son enfant. Correctif `6f2f9f2` transmet uniquement le descripteur /run/lock au processus opérationnel, y compris en fallback ; verrou exclusif préservé. Bilan final sans cadre imbriqué (`e7aa579`). Recette et CI à confirmer.
 - [ ] Première intégration GUI triage/montage/recensement : session Rich commune, événements explicites, journaux en scrollback et bilan sur résultats réels. Commits `7f34d6f`, `d8a5f30`, `cb739ed`, `89a1b5d`, `a4e15f8`. Recette physique et tests automatiques à confirmer ; les autres parcours conservent leur rendu actuel.
 - [ ] Vérifier sélection/annulation, montage complet/rapide, protections RO, rapport/index, défilement et fenêtre étroite ; vérifier les cas vides, erreurs et fallback sans terminal. Généralisation après validation.
 
