@@ -88,6 +88,19 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(adapter.call_args.kwargs["profile"], "deep")
         job.assert_called_once_with(["approved-adapter"], analysis=True)
 
+    @unittest.skipUnless(HAVE_PTY, "pexpect and pyte are required")
+    def test_bare_entry_point_shows_help_in_real_terminal(self):
+        import pexpect
+
+        with pexpect.spawn(sys.executable, ["-m", "vigil.cli"], dimensions=(24, 80),
+                           encoding="utf-8", timeout=10,
+                           env={**os.environ, "TERM": "xterm", "NO_COLOR": ""}) as process:
+            process.expect("Usage: vigil")
+            process.expect(pexpect.EOF)
+            self.assertNotIn("Interactive DFIR Shell", process.before)
+            process.close()
+            self.assertEqual(process.exitstatus, 0)
+
     def test_no_terminal_help_json_and_root_guard(self):
         process = subprocess.run([sys.executable, "-m", "vigil.cli"], stdin=subprocess.DEVNULL,
                                  capture_output=True, text=True, check=True, timeout=15)
@@ -138,7 +151,7 @@ interactive_shell.device_manager.status = observe
 cli.main()
 """
         env["VIGIL_TEST_MOUNT_STATE"] = str(sensor)
-        argv = ["-c", boot, "shell", "--db", str(state)] if width > 50 else ["-m", "vigil.cli"]
+        argv = ["-c", boot, "shell", "--db", str(state)] if width > 50 else ["-m", "vigil.cli", "shell"]
         process = pexpect.spawn(sys.executable, argv, env=env, encoding="utf-8", dimensions=(26, width))
         self.addCleanup(process.close, force=True)
         screen = pyte.Screen(width, 26)

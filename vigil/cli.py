@@ -758,12 +758,7 @@ def launch_shell(db: DatabaseOption = None,
 
 
 def main():
-    if (len(sys.argv) == 1 and "_VIGIL_COMPLETE" not in os.environ
-            and sys.stdin.isatty() and sys.stdout.isatty()
-            and os.environ.get("TERM") not in {None, "", "dumb"}):
-        app(args=["shell"], prog_name="vigil")
-    else:
-        app(prog_name="vigil")
+    app(prog_name="vigil")
 
 
 def tui_main():

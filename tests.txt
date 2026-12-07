@@ -807,3 +807,17 @@ Résultat : 24 réussis, 0 échec, 0 ignoré. Pseudo-terminal et NO_COLOR,
 La CI de référence da95d5a échouait dans les tests antivirus ; le contrôle
 YARA qui suivait a été ignoré par le pipeline. Compilation YARA et état de
 la CI après correctif consignés dans la suite de ce journal.
+
+7 décembre 2026 — recensement manuel, CLI et statut antivirus, lot 8
+Debian 13, Python 3.12.14, venv complet, aucun matériel USB manipulé.
+Base e0b1b82. Commande : PYTHONPATH=tests python -m unittest
+test_census_partial test_case_actions test_render_session test_antivirus_reports
+test_cli_launchers test_usb_triage_selection test_interactive_shell
+test_operation_presentation -q (venv dans PATH).
+Résultat : 56 réussis, 0 échec, 0 ignoré. La fixture antivirus initiale
+désignait un répertoire absent. Une fixture valide a ensuite révélé
+la perte du statut 2 dans le trap EXIT du mode texte ; retour explicite
+du code du sous-processus. L’indexeur recensement reçoit désormais des
+fichiers MIME synthétiques dans sa fixture de couverture partielle.
+Le lancement CLI nu est vérifié avec et sans TTY. La recette du nouveau
+rendu du recensement manuel reste ouverte sur Parrot.

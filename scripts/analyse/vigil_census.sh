@@ -42,7 +42,15 @@ NC='\e[0m'
 
 . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-terminal.sh"
 . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-render-session.sh"
-vigil_workflow_step 7 running
+# The chained mount workflow resumes at step 7; manual inventory starts at 1.
+census_step_offset=6
+if [ "${VIGIL_CENSUS_STANDALONE:-0}" = 1 ]; then census_step_offset=0; fi
+vigil_census_step() {
+    local index=$1
+    shift
+    vigil_workflow_step "$((census_step_offset + index))" "$@"
+}
+vigil_census_step 1 running
 
 print_banner() {
     vigil_logo
@@ -204,7 +212,7 @@ done
 
 # Preserve the preceding triage and security diagnostics.
 export VIGIL_VISUAL_PANELS=1
-if [ "${VIGIL_CENSUS_CHAINED:-0}" != 1 ]; then print_banner; fi
+if [ "${VIGIL_CENSUS_CHAINED:-0}" != 1 ] && [ "${VIGIL_STEP_WORKFLOW:-0}" != 1 ]; then print_banner; fi
 
 vigil_operation_result "$(vigil_text 'VIGIL / RECENSEMENT' 'VIGIL / INVENTORY')" \
     "$(vigil_text Affaire Case)" "${ACTIVE_PROJECT:-—}" \
@@ -283,7 +291,7 @@ if [ "$FIND_STATUS" -ne 0 ] || [ -s "$FIND_LOG" ]; then
 fi
 
 TOTAL_FILES=$(wc -l < "$RAW_LIST")
-if [ "$FIND_STATUS" -eq 0 ] && [ ! -s "$FIND_LOG" ]; then vigil_workflow_step 7 ok "$TOTAL_FILES"; else vigil_workflow_step 7 partial "$TOTAL_FILES"; fi
+if [ "$FIND_STATUS" -eq 0 ] && [ ! -s "$FIND_LOG" ]; then vigil_census_step 1 ok "$TOTAL_FILES"; else vigil_census_step 1 partial "$TOTAL_FILES"; fi
 echo -e "${GREEN}✅ ${TOTAL_FILES} fichier(s) recensé(s).${NC}"
 echo ""
 
@@ -295,9 +303,9 @@ if [ "$TOTAL_FILES" -eq 0 ] && [ "$FIND_STATUS" -eq 0 ] && [ ! -s "$FIND_LOG" ];
     cat > "$JSON_FILE" <<EOFJSON
 {"date":"$DATE_ANALYSIS","total_files":0,"duplicate_count":0,"duplicate_groups":0,"safe_filtered_count":0,"checksafe_base_name":false,"checksafe_base_hash":false,"checksafe_active":false,"mime_stats":{},"mime_ext_stats":[],"dir_stats":[],"db_path":"","db_sha256":"","tsv_path":"","dup_doc":{"duplicate_groups":0,"duplicate_files":0,"redundant_copies":0,"redundant_bytes":0}}
 EOFJSON
-    vigil_workflow_step 8 skipped
-    vigil_workflow_step 9 skipped
-    vigil_workflow_step 10 running
+    vigil_census_step 2 skipped
+    vigil_census_step 3 skipped
+    vigil_census_step 4 running
     # --- Generation du rapport PDF (0 fichier) ---
     if [ "$GEN_PDF" -eq 1 ]; then
         PDF_SCRIPT="$(dirname "$0")/../pdf/vigil_pdf.py"
@@ -308,7 +316,7 @@ EOFJSON
                 --fname-prefix "rapport_census_${WORK_DIR##*.}" --dir "$RAPPORTS_DIR" 2>&1)
             if [ $? -eq 0 ] && [ -n "$PDF_OUT" ] && [ -f "$PDF_OUT" ]; then
                 echo -e "${GREEN}✅ $(vigil_text "Rapport PDF généré :" "PDF report created:") $PDF_OUT${NC}"
-                vigil_workflow_step 10 ok "$PDF_OUT"
+                vigil_census_step 4 ok "$PDF_OUT"
                 log_action "success" "Rapport PDF généré : $PDF_OUT"
                 if [ "$RAPPORTS_DIR" != "$PROJECT_LOG_DIR" ] && [ -d "$PROJECT_LOG_DIR" ] && [ -w "$PROJECT_LOG_DIR" ]; then
                     cp -f "$PDF_OUT" "$PROJECT_LOG_DIR/" 2>/dev/null && \
@@ -316,12 +324,12 @@ EOFJSON
                 fi
             else
                 echo -e "${RED}❌ Échec de la génération du rapport PDF.${NC}"
-        vigil_workflow_step 10 failed
+        vigil_census_step 4 failed
                 ERRORS=$((ERRORS + 1))
             fi
         else
             echo -e "${YELLOW}⚠️  Génération PDF ignorée (python3 ou script PDF manquant).${NC}"
-        vigil_workflow_step 10 skipped
+        vigil_census_step 4 skipped
         fi
     fi
     # --- Copie du JSON pour rapport consolidé (mode multi) ---
@@ -337,7 +345,7 @@ fi
 # --- Etape 2 : detection MIME + normalisation ---
 
 
-vigil_workflow_step 8 running
+vigil_census_step 2 running
 MIME_LIST="$WORK_DIR/mime_list.tsv"
 # Keep diagnostics separate from the machine-readable MIME results.
 MIME_TYPE_STATUS=0
@@ -372,7 +380,7 @@ if [ "$MIME_TYPE_STATUS" -ge 128 ] || [ "$MIME_ENCODING_STATUS" -ge 128 ]; then
 fi
 
 MIME_COUNT=$(wc -l < "$WORK_DIR/mime_types.txt")
-if [ "$MIME_TYPE_STATUS" -eq 0 ] && [ "$MIME_ENCODING_STATUS" -eq 0 ]; then vigil_workflow_step 8 ok "$MIME_COUNT"; else vigil_workflow_step 8 partial; fi
+if [ "$MIME_TYPE_STATUS" -eq 0 ] && [ "$MIME_ENCODING_STATUS" -eq 0 ]; then vigil_census_step 2 ok "$MIME_COUNT"; else vigil_census_step 2 partial; fi
 echo -e "${GREEN}✅ ${MIME_COUNT} type(s) MIME déterminé(s).${NC}"
 
 echo ""
@@ -380,7 +388,7 @@ echo ""
 # --- Etape 3 : dedoublonnage + checksafe + stockage SQLite (Python) ---
 
 
-vigil_workflow_step 9 running
+vigil_census_step 3 running
 JSON_FILE="$WORK_DIR/resultat.json"
 DATE_ANALYSIS=$(date +"%d/%m/%Y à %H:%M:%S")
 VIGIL_VERSION="vigil-census-1.0"
@@ -945,14 +953,14 @@ fi
 echo ""
 
 if [ "$index_status" -eq 0 ] && [ -f "$JSON_FILE" ]; then
-    if grep -q '^  "scan_status": "partial",' "$JSON_FILE"; then vigil_workflow_step 9 partial; else vigil_workflow_step 9 ok; fi
-else vigil_workflow_step 9 failed; fi
-vigil_workflow_step 10 running
+    if grep -q '^  "scan_status": "partial",' "$JSON_FILE"; then vigil_census_step 3 partial; else vigil_census_step 3 ok; fi
+else vigil_census_step 3 failed; fi
+vigil_census_step 4 running
 # --- Generation du rapport PDF ---
 
 if [ "$GEN_PDF" -eq 0 ]; then
     echo -e "${YELLOW}⏏️  Génération du rapport PDF désactivée (--no-pdf).${NC}"
-    vigil_workflow_step 10 skipped
+    vigil_census_step 4 skipped
 else
 PDF_SCRIPT="$(dirname "$0")/../pdf/vigil_pdf.py"
 if [ -f "$JSON_FILE" ] && [ -f "$PDF_SCRIPT" ] && command -v python3 >/dev/null 2>&1; then
@@ -968,7 +976,7 @@ if [ -f "$JSON_FILE" ] && [ -f "$PDF_SCRIPT" ] && command -v python3 >/dev/null 
     if [ -s "$WORK_DIR/pdf-errors.log" ]; then cat -- "$WORK_DIR/pdf-errors.log" >&2; fi
     if [ "$pdf_status" -eq 0 ] && [ -n "$PDF_OUT" ] && [ -f "$PDF_OUT" ]; then
         echo -e "${GREEN}✅ $(vigil_text "Rapport PDF généré :" "PDF report created:") $PDF_OUT${NC}"
-                vigil_workflow_step 10 ok "$PDF_OUT"
+                vigil_census_step 4 ok "$PDF_OUT"
         log_action "success" "Rapport PDF généré : $PDF_OUT"
         # Copie du rapport PDF dans le dossier du projet (pour l'export).
         if [ "$RAPPORTS_DIR" != "$PROJECT_LOG_DIR" ] && [ -d "$PROJECT_LOG_DIR" ] && [ -w "$PROJECT_LOG_DIR" ]; then
@@ -977,13 +985,13 @@ if [ -f "$JSON_FILE" ] && [ -f "$PDF_SCRIPT" ] && command -v python3 >/dev/null 
         fi
     else
         echo -e "${RED}❌ Échec de la génération du rapport PDF.${NC}"
-        vigil_workflow_step 10 failed
+        vigil_census_step 4 failed
         echo -e "${YELLOW}    $PDF_OUT${NC}"
         ERRORS=$((ERRORS + 1))
     fi
 else
     echo -e "${YELLOW}⚠️  Génération PDF ignorée (python3, JSON ou script PDF manquant).${NC}"
-    vigil_workflow_step 10 skipped
+    vigil_census_step 4 skipped
 fi
 fi
 echo ""

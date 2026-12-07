@@ -9,6 +9,7 @@ on:
       - "tests/test_av_correlation.py"
       - "vigil/terminal_panels.py"
       - "vigil/render_session.py"
+      - "vigil/usb_workflow.py"
       - "vigil/render_client.py"
       - "vigil/triage_view.py"
       - "scripts/lib/vigil-render-session.sh"
@@ -32,6 +33,9 @@ on:
       - "scripts/analyse/vigil_mount_integrity.py"
       - "scripts/analyse/vigil_usb_mount.sh"
       - "scripts/analyse/vigil_usb_umount.sh"
+      - "scripts/analyse/vigil_census.sh"
+      - "tests/test_census_partial.py"
+      - "tests/test_operation_presentation.py"
       - "tests/test_case_actions.py"
       - "tests/test_workspace_tools.py"
       - "tests/test_mount_integrity.py"
@@ -96,6 +100,8 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_av_enrichment.py -v
           python -m unittest discover -s tests -p test_case_actions.py -v
+          python -m unittest discover -s tests -p test_census_partial.py -v
+          python -m unittest discover -s tests -p test_operation_presentation.py -v
           python -m unittest discover -s tests -p test_scan_progress.py -v
           python -m unittest discover -s tests -p test_live_activity.py -v
           python -m unittest discover -s tests -p test_legacy_menu.py -v

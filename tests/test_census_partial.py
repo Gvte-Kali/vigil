@@ -22,13 +22,16 @@ class PartialCensusTest(unittest.TestCase):
                 find_log.write_text(message + "\n", encoding="utf-8")
                 raw, mime, encoding, result = (root / name for name in ("raw", "mime", "encoding", "result"))
                 raw.write_text("/investigation/test/ok.txt\t5\t\t\t\t\t644\t0\t0\n" if readable else "")
+                mime_log = root / "mime-errors.log"
+                mime_log.touch()
                 mime.write_text("text/plain\n" if readable else "")
                 encoding.write_text("us-ascii\n" if readable else "")
                 subprocess.run(
                     [sys.executable, "-", str(raw), str(mime), str(encoding),
                      str(result), "date", "Alice", "Test", "Lab", tmp,
                      "/investigation", "/stockage", "0", "0", "test",
-                     "", "0", str(SCRIPTS), "fixture", str(find_log), "1"],
+                     "", "0", str(SCRIPTS), "fixture", str(find_log), "1",
+                     str(mime_log), "0", str(mime_log), "0"],
                     input=writer, text=True, check=True, capture_output=True, timeout=10,
                 )
                 summary = json.loads(result.read_text())

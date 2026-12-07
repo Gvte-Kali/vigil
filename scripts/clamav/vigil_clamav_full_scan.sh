@@ -118,7 +118,7 @@ workflow_render_close() {
     if [ -n "${WORKFLOW_RENDER_DIR:-}" ]; then rm -rf -- "$WORKFLOW_RENDER_DIR"; fi
 }
 workflow_run() {
-    if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then "$@"; return; fi
+    if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then "$@"; return "$?"; fi
     local -a rc
     # Preserve stdin for explicit operator prompts; only capture diagnostic output.
     if [ -n "${VIGIL_ANTIVIRUS_REPORT_RUN:-}" ]; then

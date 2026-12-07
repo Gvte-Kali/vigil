@@ -105,8 +105,11 @@ class AntivirusReportsTest(unittest.TestCase):
             (base / "vigil").symlink_to(ROOT / "vigil")
             shutil.copyfile(ROOT / "scripts/lib/vigil-terminal.sh", scripts / "lib/vigil-terminal.sh")
             (scripts / "lib/vigil-device-ops.sh").write_text("vigil_device_begin() { :; }\n")
+            source = base / "synthetic source"
+            source.mkdir()
+            (source / "plain.txt").write_text("synthetic scan input")
             (scripts / "clamav/vigil_scan_mounts.sh").write_text(
-                "read_investigation_mounts() { INVESTIGATION_MOUNTS=(/investigation/synthetic); }\n"
+                'read_investigation_mounts() { INVESTIGATION_MOUNTS=("$VIGIL_BASE/synthetic source"); }\n'
             )
             (scripts / "analyse/vigil_usb_mount.sh").write_text(
                 """echo '{"baseline_count":0,"after_count":1,"new_count":1,"hid_count":0}' > "$VIGIL_MOUNT_TRIAGE_JSON_OUT"
@@ -127,7 +130,7 @@ printf '%s\n' '----------- SCAN SUMMARY -----------' 'Scanned files: 1' 'Infecte
                     "PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}",
                     "VIGIL_BASE": str(base), "VIGIL_LEGACY_SCAN_DIR": str(run)},
             )
-            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertEqual([path.name for path in run.glob("*.pdf")], ["Rapport de test.pdf"])
             self.assertTrue((run / "usb-triage.json").is_file())
             self.assertTrue((run / "clamav_fixture.log").is_file())

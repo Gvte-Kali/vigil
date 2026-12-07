@@ -1,4 +1,5 @@
 """Explicit adapters for historical commands available from the workspace."""
+import json
 import os
 import subprocess
 import sys
@@ -100,6 +101,20 @@ def analysis_command(state, case_id, operator, module_id, *, profile="standard",
         f'rc=$?; {SYNC_REPORTS} || {{ [ "$rc" -ne 0 ] || rc=1; }}; '
         'printf "%s\\n" "$rc" > "$VIGIL_ANALYSIS_RESULTS/exit-code"; exit "$rc"'
     )
+    if module_id == "vigil.census":
+        language = interface_language or os.environ.get("VIGIL_LANG", "fr")
+        steps = (["File inventory", "MIME detection", "Build index", "Generate PDF report"]
+                 if language == "en" else ["Recensement des fichiers", "Détection MIME",
+                                           "Construction de l’index", "Génération du rapport PDF"])
+        report_environment.extend([
+            "VIGIL_CENSUS_STANDALONE=1",
+            f"VIGIL_CENSUS_WORKFLOW_PYTHON={sys.executable}",
+            f"VIGIL_CENSUS_WORKFLOW_STEPS={json.dumps(steps, ensure_ascii=False)}",
+            f"VIGIL_CENSUS_WORKFLOW_COMMAND={wrapper}",
+        ])
+        wrapper = ('exec "$VIGIL_CENSUS_WORKFLOW_PYTHON" "$VIGIL_BASE/vigil/usb_workflow.py" '
+                   '--steps "$VIGIL_CENSUS_WORKFLOW_STEPS" -- '
+                   '/usr/bin/bash -c "$VIGIL_CENSUS_WORKFLOW_COMMAND" vigil "$@"')
     return [
         "/usr/bin/env", *report_environment, *report_sync_context(custody), f"VIGIL_BASE={base}", f"VIGIL_DATA_DIR={data_directory(base)}",
         "VIGIL_CASE_ANALYSIS=1", f"VIGIL_CASE_CENSUS={int(module_id == 'vigil.census')}",

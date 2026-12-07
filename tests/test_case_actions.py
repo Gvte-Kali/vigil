@@ -61,6 +61,12 @@ class CaseActionsTest(unittest.TestCase):
                     script = Path(argv[argv.index("--json-out") - 1])
                     self.assertEqual(script.name, Path(manifest.entrypoint).name)
                     output = Path(argv[argv.index("--json-out") + 1])
+                    if name == "vigil.census":
+                        self.assertIn("VIGIL_CENSUS_STANDALONE=1", argv)
+                        self.assertIn("usb_workflow.py", argv[argv.index("-c") + 1])
+                        self.assertTrue(any("terminal.log" in item and "exit-code" in item for item in argv))
+                    else:
+                        self.assertNotIn("VIGIL_CENSUS_STANDALONE=1", argv)
                 self.assertEqual(output.parent.name, "analyses")
                 paths.add(output)
             self.assertEqual(len(paths), len(manifests))

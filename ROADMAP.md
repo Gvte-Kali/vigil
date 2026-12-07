@@ -21,7 +21,7 @@ Document de référence pour le développement et les tests de Vigil 2.0. État 
 - [x] Presets, filtres, multi-scans et normalisation des noms de scripts : validations historiques conservées, parité à vérifier.
 - [x] Centre des tâches GUI retiré ; runner Core conservé.
 - [x] Décision du 7 décembre : travailler exclusivement sur `main`.
-- [x] Décision du 7 décembre : `vigil` sans argument affiche l'aide CLI ; `vigil shell`, `vigil tui`, `vigil gui` ouvrent leurs interfaces respectives. Décision validée, implémentation à vérifier.
+- [x] Lot 8 : `vigil` sans argument affiche l’aide CLI avec et sans TTY. Les commandes `vigil shell`, `vigil tui` et `vigil gui` restent explicites.
 
 Conserver logo, Graphite/Cyan, FR/EN, accessibilité sans dépendance exclusive à la couleur, JSON et lecture seule. Pas de troisième profil antivirus ni de Centre des tâches GUI.
 
@@ -57,7 +57,7 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 
 ### Lot 6 — moteur visuel commun
 
-- [x] Lot 7, moteur commun : les événements Bash et leurs journaux passent par un flux ordonné. Les lignes sont conservées en scrollback par étape, les cadres de repli sont aplatis et les logs courants ne repeignent plus le panneau à chaque ligne. Tests à 32 colonnes, avec 310 lignes, annulation et sortie 23 en pseudo-terminal.
+- [x] Lot 7, moteur commun (`e0b1b82`) : les événements Bash et leurs journaux passent par un flux ordonné. Les lignes sont conservées en scrollback par étape, les cadres de repli sont aplatis et les logs courants ne repeignent plus le panneau à chaque ligne. Tests à 32 colonnes, avec 310 lignes, annulation et sortie 23 en pseudo-terminal.
 - [ ] Recette de ce lot sur Parrot : sélection multiple et annulation Q, Ctrl+C, redimensionnement pendant la sélection, montage complet/rapide et démontage correspondant. Sous 32 colonnes ou 18 lignes au lancement, le terminal utilise le rendu de repli interactif.
 
 - [ ] Retours de recette : montage complet et rapide, recensement et PDF fonctionnels, sortie 0 ; panneau global et logs observés. Annulation Q et défilement volumineux non confirmés. Finitions demandées : prompt jaune compact, gras et indicateur clignotant selon terminal, WAIT, DIFFÉRÉ explicite.
@@ -69,7 +69,9 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 - [ ] Vérifier sélection/annulation, montage complet/rapide, protections RO, rapport/index, défilement et fenêtre étroite ; vérifier les cas vides, erreurs et fallback sans terminal. Généralisation après validation.
 
 ### Développement et recette
-- [ ] Réconcilier le test USB avec le rendu voulu. Vérifier séparément l’identité de l’entrée, les indices, stderr interactif et stdout machine. Relancer toute la CI antivirus, y compris le contrôle des règles YARA actuellement ignoré.
+- [x] Lot 8 : l’indice et le chemin monté sont vérifiés séparément de la ponctuation. La recette synthétique antivirus utilise un dossier existant et confirme qu’un rapport partiel conserve le code 2 en mode texte. La fixture de recensement transmet les diagnostics MIME attendus par l’indexeur.
+- [x] Recensement manuel d’une affaire raccordé au moteur commun, avec quatre étapes et conservation du journal, du code et des résultats. Déclenchement documenté par test d’adaptateur ; rendu générique testé en pseudo-terminal.
+- [ ] Recette sur Parrot du recensement manuel avec un seul montage RO, en FR/EN et en terminal réduit. Comparer le bilan, le PDF et les fichiers de résultat.
 - [ ] Recette antivirus ciblée sur Parrot (lot 5 : cycle complet/rapide et progression SHA-256 validés, nouvelle présentation globale à concevoir, erreur PPT non retestée) : fichier de test non dangereux, fichier sain, archive chiffrée, Office ancien ou non lisible, gros fichier, moteur silencieux, erreur partielle, interruption et affaire avec support déjà monté. Vérifier le traitement de l’erreur .ppt et du démontage signalés dans Vigil 4 sur la version réellement installée, sans affirmer qu’ils persistent. Garder la détection positive même si un contrôle échoue ; séparer verdict, couverture, exclusions, erreurs et codes de sortie. Comparer terminal, JSON, PDF et journaux.
 - [ ] Finaliser le moteur de rendu commun. La recette manuelle Parrot du 7 décembre 2026 (commit testé non renseigné) a validé 10 essais, signalé 4 anomalies et laissé 6 essais non réalisés ; détail dans [tests.txt](tests.txt). Le chantier global reste ouvert.
   - [x] Ouverture de Vigil et terminal d'activation des protections ; ouverture d'une affaire existante ; sortie de Vigil et bilan de fermeture.
@@ -84,6 +86,21 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
   - [ ] Terminer les migrations résiduelles et inventorier les autres scripts d'analyse et opérations annexes. Vérifier « Informations complémentaires » en haut, clear après le nom de rapport, positifs dans les cadres, numéro [1] en évidence et retours à la ligne, NO_COLOR, terminaux étroits et sorties non interactives. RAW/clonage : non-régression de la ligne dédiée, débit/phase/volume et bilan compact durée + intégrité. Compteurs et ETA seulement si mesurables.
 - [ ] Améliorer les PDF déjà fonctionnels et recetter FR/EN : couverture avec logo entité en grand, logo Vigil en en-tête récurrent, nom de rapport propre, entité, opérateur, date/affaire, commentaire, signature, verdict et réserves. Sommaire, identification support avec série et RO, moteurs/signatures au début, avertissement base vieillissante et « scan incomplet » quand pertinent. Corrélation par chemin et provenance, regroupements par fichier, arborescence des extensions trompeuses, couleurs + symboles compatibles daltonisme. Mesurer la densité sur supports représentatifs, en A4 et en niveaux de gris ; conserver chemins, règles, limites, empreintes et données exhaustives dans le rapport ou une annexe référencée.
 - [ ] Consolider la maintenance ClamAV/YARA : mises à jour en ligne et paquet signé hors ligne, état et âge des signatures, catalogue CLI/TUI/GUI (installation par sélection ou tout, suppression, état et logs), validation avant activation, caches vérifiés, provenance/version/empreinte, dédoublonnage, exclusion des règles obsolètes et qualification PDF/Android/virtualisation. Règles Analyst non dégradées ; correspondance générique ≠ malware. Continuer à réduire les faux positifs sur documents légitimes ; envisager clamd seulement en option après vérification. Pas de nouveau profil de scan.
+
+### Inventaire de migration du rendu
+
+| Parcours | Rendu actuel |
+| --- | --- |
+| Triage USB, montage d’affaire, recensement automatique et démontage d’affaire | Session commune à étapes, avec adaptateur shell |
+| Recensement manuel lancé depuis une analyse d’affaire | Session commune à quatre étapes, repli existant en sortie redirigée ou intégrée |
+| Stockage externe, montage/démontage d’images | Menus ou bilans partagés selon le parcours ; pas de session d’étapes complète |
+| Ouverture/fermeture de Vigil et des affaires, copies locales | Superviseur, dialogues ou progression de transfert ; raccordement aux étapes restant |
+| Maintenance ClamAV en ligne et USB, maintenance YARA | Helpers et journaux propres au parcours ; migration restante |
+| Scan ClamAV, contrôles complémentaires, recherche de menaces | Rendu partagé partiel, progression ClamAV dédiée, orchestrateur historique pour la chasse |
+| Acquisition RAW, clonage, imageur historique | Triage et confirmations partagés, progression de transfert dédiée |
+| Office, images, visages, audio, vidéo | Présentation historique |
+| Archives, gros fichiers, chiffrement, entropie, multi-scan, exports | Présentation historique ou agrégation propre au script |
+| Installation, mise à niveau, désinstallation, activation USB, wrappers de compatibilité et diagnostics | Helpers de maintenance ou restitution des scripts délégués ; qualifier la pertinence d’une migration |
 
 ### Tests de non-régression P0
 - [ ] Syntaxe bash/Python des fichiers modifiés, CI complète, GUI sans erreur, orchestration multi-scans et custody, PDF et copies locales ; vérifier le scan autonome et celui en affaire sans démontage intempestif.
@@ -138,4 +155,4 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 
 - Source active unique : ce fichier. Les détails historiques sont consultables dans le [snapshot de la consolidation](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/ROADMAP.md), [todo.txt](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/todo.txt), [todo_tests.txt](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/todo_tests.txt), [tests.txt](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/tests.txt) et [post-install-checked.txt](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/post-install-checked.txt). Les anciens statuts ne sont pas automatiquement des exigences actives ; les détails encore pertinents sont à rapprocher des lots lors de leur recette.
 - [Commit de référence](https://github.com/Gvte-Kali/vigil/commit/8e04bd744ce0c2cd23665a754ef4547523706fee) et [job CI USB](https://github.com/Gvte-Kali/vigil/actions/runs/47131910317/job/144343604877) ; [documentation](https://gvte-kali.github.io/vigil/).
-- Prochain lot : recetter le moteur visuel lot 6 sur Parrot ; généraliser après validation.
+- Prochain lot : recetter les parcours migrés (montage/démontage d’affaire et recensement manuel) sur Parrot, puis traiter le stockage externe.
