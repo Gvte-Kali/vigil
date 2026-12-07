@@ -476,6 +476,26 @@ class WorkspaceTest(unittest.TestCase):
                 self.assertEqual(external.call_args.args[0], "file")
             self.close_workspace(window)
 
+    def test_background_tasks_reuse_python_thread_and_complete_on_gui_thread(self):
+        import threading
+        from vigil.desktop import Workspace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            window = Workspace(QSettings(str(root / "prefs"), QSettings.Format.IniFormat),
+                               root / "cases.sqlite")
+            gui_thread = threading.get_ident()
+            results = []
+            for index in range(30):
+                window.run_task(lambda index=index: (index, threading.get_ident()),
+                                lambda result: results.append((result, threading.get_ident())))
+                self.wait_for_task(window)
+            self.assertEqual([result[0][0] for result in results], list(range(30)))
+            self.assertEqual(len({result[0][1] for result in results}), 1)
+            self.assertTrue(all(result[0][1] != gui_thread and result[1] == gui_thread
+                                for result in results))
+            self.close_workspace(window)
+
     def test_pdf_table_sorts_dates_and_selects_the_correct_report_folder(self):
         from PySide6.QtCore import Qt
         from vigil.desktop import QDesktopServices, Workspace
