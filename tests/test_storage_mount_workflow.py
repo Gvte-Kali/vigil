@@ -52,7 +52,13 @@ class StorageMountWorkflowTest(unittest.TestCase):
                 case "$*" in
                     *TYPE,TRAN,RM*) printf 'disk usb 1\\n' ;;
                     *FSTYPE*) printf 'ext4\\n' ;;
-                    *'RO '*) [ "$SCENARIO" = unknown ] || printf '0\\n' ;;
+                    *'RO '*)
+                        case "$SCENARIO" in
+                            unknown) return 1 ;;
+                            readonly) printf '1\\n' ;;
+                            *) printf '0\\n' ;;
+                        esac
+                        ;;
                 esac
             }
             vigil_mount_volume() {
@@ -71,8 +77,8 @@ class StorageMountWorkflowTest(unittest.TestCase):
                "VIGIL_LEGACY_PROJECT": "(no-project)", "VIGIL_LANG": "en", "NO_COLOR": "",
                "VIGIL_DEVICE_SELECTION": "/dev/vigil-fixture", "VIGIL_DEVICE_NONINTERACTIVE": "0",
                "SCENARIO": scenario, "EVENTS": str(event_log), "CALLS": str(calls_log)}
-        event_log.touch()
-        calls_log.touch()
+        event_log.write_text("")
+        calls_log.write_text("")
         result = subprocess.run(["bash", str(self.operation)], env=env, input=confirmation,
                                 capture_output=True, text=True, timeout=10)
         return result, event_log.read_text(), calls_log.read_text()
@@ -99,3 +105,21 @@ class StorageMountWorkflowTest(unittest.TestCase):
         self.assertNotIn("4:running", events)
         self.assertNotIn("capture /stockage", calls)
         self.assertNotIn("--setrw", calls)
+
+    def test_unconfirmed_final_rw_is_reported_as_partial_with_error(self):
+        for scenario in ("unknown", "readonly"):
+            with self.subTest(scenario=scenario):
+                result, events, calls = self.simulate(scenario)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("6:partial", events)
+                self.assertIn('["Media mounted",1]', events)
+                self.assertIn('["Errors",1]', events)
+                self.assertNotIn("Read/write mount verified", result.stdout)
+                self.assertNotIn("/investigation", calls)
+
+    def test_backend_failure_never_prints_a_success_summary(self):
+        result, events, _ = self.simulate("failed")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("6:running", events)
+        self.assertNotIn("6:ok", events)
+        self.assertNotIn("Script finished without errors", result.stdout)

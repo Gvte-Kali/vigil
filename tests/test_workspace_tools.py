@@ -60,6 +60,7 @@ class WorkspaceToolsTest(unittest.TestCase):
             self.assertIn("VIGIL_LEGACY_PROJECT=(no-project)", mount)
             self.assertIn(f"VIGIL_LEGACY_CASE_DIR={state.parent / 'storage-operations'}", mount)
             self.assertEqual(Path(mount[-1]).name, "vigil_stockage_mount.sh")
+            self.assertIn("usb_workflow.py", mount[mount.index("-c") + 1])
             with database(state) as connection:
                 case_id = create_case(connection, "Case", "Alice")
             unmount = storage_command("unmount", state, case_id, "Case", "Alice")

@@ -473,34 +473,43 @@ else
         echo -e "$(vigil_text "${RED}❌ Ce périphérique est chiffré ($_enc).${NC}" "${RED}❌ This device is encrypted ($_enc).${NC}")"
         echo -e "$(vigil_text "${YELLOW}Utilisez un outil de déchiffrement avant de continuer.${NC}" "${YELLOW}Use a decryption tool before continuing.${NC}")"
         log_action "mount_attempt_stockage" "$DEVICE_PATH" "/stockage" "failed" "Périphérique chiffré ($_enc)"
+        ERRORS=$((ERRORS + 1))
         final_pause
         exit 1
     fi
     MOUNT_POINT="/stockage/$SELECTED_DEVICE"
     echo -e "$(vigil_text "${YELLOW}Montage de ${GREEN}$DEVICE_PATH${YELLOW} dans $MOUNT_POINT...${NC}" "${YELLOW}Mounting ${GREEN}$DEVICE_PATH${YELLOW} at $MOUNT_POINT...${NC}")"
     if ! _mount_single_rw "$DEVICE_PATH" "$MOUNT_POINT"; then
+        ERRORS=$((ERRORS + 1))
         final_pause
         exit 1
     fi
     mounted_count=1
 fi
 
-# Vérifier que le montage est bien en lecture/écriture
-if command -v lsblk >/dev/null 2>&1; then
-    if [ "$SELECTED_KIND" = "whole" ]; then
-        _check_dev="/dev/$SELECTED_DEVICE"
-    else
-        _check_dev="/dev/$SELECTED_DEVICE"
-    fi
-    RO_CHECK=$(lsblk -no RO "$_check_dev" 2>/dev/null | tail -n 1 | awk '{print $1}' || echo "")
-    if [ "$RO_CHECK" = "1" ]; then
-        echo -e "$(vigil_text "${RED}❌ Le périphérique est monté en lecture seule (RO=1).${NC}" "${RED}❌ Device is mounted read-only (RO=1).${NC}")"
-        echo -e "$(vigil_text "${YELLOW}    Causes possibles : périphérique physique protégé en écriture${NC}" "${YELLOW}    Possible causes: physical write protection${NC}")"
-        echo -e "$(vigil_text "${YELLOW}    (interrupteur sur la clé), ou blockdev --setro d'un scan précédent.${NC}" "${YELLOW}    (flash drive switch), or blockdev --setro from an earlier scan.${NC}")"
-        log_action "mount_stockage_ro_warn" "$_check_dev" "$STOCKAGE_DIR" "warning" "Montage en lecture seule malgré options rw"
-    elif [ "$RO_CHECK" = 0 ] && [ "$mounted_count" -gt 0 ] && [ "$ERRORS" -eq 0 ]; then
-        echo -e "$(vigil_text "${GREEN}✅ Montage confirmé en lecture/écriture.${NC}" "${GREEN}✅ Read/write mount verified.${NC}")"
-    fi
+# Vérifier le périphérique choisi, sans confondre état absent et RW.
+RO_CHECK=$(lsblk -dno RO -- "$selected" 2>/dev/null) || RO_CHECK=
+case "$RO_CHECK" in
+    0)
+        if [ "$mounted_count" -gt 0 ] && [ "$ERRORS" -eq 0 ]; then
+            echo -e "$(vigil_text "${GREEN}✅ Montage confirmé en lecture/écriture.${NC}" "${GREEN}✅ Read/write mount verified.${NC}")"
+        fi
+        ;;
+    1)
+        echo -e "$(vigil_text "${RED}❌ Le périphérique est en lecture seule (RO=1).${NC}" "${RED}❌ The device is read-only (RO=1).${NC}")"
+        log_action "mount_stockage_ro_warn" "$selected" "$STOCKAGE_DIR" "warning" "Montage en lecture seule malgré options rw"
+        ;;
+    *)
+        echo "$(vigil_text 'État bloc final non vérifiable.' 'Final block-device state could not be verified.')" >&2
+        log_action "mount_stockage_ro_warn" "$selected" "$STOCKAGE_DIR" "warning" "État bloc final non vérifiable"
+        ;;
+esac
+if [ "$mounted_count" -eq 0 ]; then
+    echo "$(vigil_text 'Aucun volume monté sous /stockage.' 'No volume mounted under /stockage.')" >&2
+fi
+if [ "${VIGIL_QT_STORAGE:-0}" = 1 ] && [ "$ERRORS" -eq 0 ] &&
+   { [ "$RO_CHECK" != 0 ] || [ "$mounted_count" -eq 0 ]; }; then
+    ERRORS=1
 fi
 
 if [ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ]; then

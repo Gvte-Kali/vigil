@@ -888,3 +888,14 @@ test_render_session test_usb_triage_selection test_workspace_tools -q
 40 tests réussis, 0 échec, 0 ignoré. Montage synthétique vérifié,
 refus sans passage en RW, zone déjà montée refusée avant sélection.
 Recette sur périphérique physique Parrot ouverte.
+
+7 décembre 2026 — lot 12, résultat RW du montage de stockage
+Base 3ea953d, Debian 13, Python 3.12.14. Fixtures de montage et de lecture
+de l’état bloc, sans périphérique ni commande privilégiée réelle.
+PYTHONPATH=tests python -m unittest test_storage_mount_workflow
+test_render_session test_usb_triage_selection test_workspace_tools
+test_device_manager -q : 49 réussis, 0 échec, 0 ignoré.
+RW confirmé, mode final RO ou inconnu, échec du moteur, confirmation
+refusée et zone occupée. Pour un état non confirmé, l’opérateur conserve
+la visibilité sur le nombre de volumes montés et reçoit le code 1.
+Recette Parrot toujours ouverte.
