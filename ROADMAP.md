@@ -37,26 +37,27 @@ Parrot OS, commit `3189d74` : 16 validés, 1 anomalie, 0 non testé sur 17 essai
 - [x] Fermeture d'affaire : refus avec support d'investigation monté, fermeture après démontage, acquis du lot 2 préservés.
 - [x] Copies locales : fichier, dossier, nom de destination et bilan ; métadonnées/HEX/ASCII.
 - [x] Démontage avec référence complète : progression, encadrés, bilan et compteurs, intégrité et sortie 0 validés dans l'essai nominal.
-- [x] Intégrité USB : cycle de référence corrigé et validé fonctionnellement au lot 4 sur un support ; conserver tests de non-régression et cas d'erreur. Le rendu de progression reste ouvert.
-- [ ] Triage USB : liste des stockages compatibles à compacter en lignes disque/partition lisibles, sans perdre modèle, capacité, FS, label, type, accès, indices ou informations USB ; tester 1–3 supports, partitions multiples, largeur réduite, FR/EN, NO_COLOR, sélection multiple et stdout machine. Corriger le rapport de triage orphelin et harmoniser les largeurs.
-- [ ] Recensement automatique enchaîné : étapes inventaire, MIME et index encore statiques/hétérogènes, titres historiques ; intégrer au moteur dynamique commun, sans fausse progression ni perte de diagnostics, bilan et PDF. Montage rapide fonctionnel dans le journal ; 214 fichiers et index complet, sortie 0.
+- [x] Intégrité USB : cycle de référence corrigé et validé fonctionnellement au lot 4 sur un support ; conserver tests de non-régression et cas d'erreur. Progression au montage validée au lot 5.
+- [x] Présentation compacte du triage USB et chemin du rapport validés aux lots 4–5 ; cas limites de sélection et largeur à recetter.
+- [ ] Recensement automatique enchaîné : étapes identifiées et fonctionnement validés ; présentation globale logs au-dessus / avancement permanent en bas à concevoir et recetter après accord.
 - [ ] CI et tests automatiques précédemment ajoutés : résultats non confirmés ; contrôle des opérations en cours lors de fermeture à recetter séparément.
 
-### Recette lot 4 et correctifs suivants (7 décembre 2026)
+### Recette lot 5 — 7 décembre 2026
 
-Parrot OS, commit `e1f61f8` : 9 validés, 3 anomalies, 11 non testés sur 23 essais.
+Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique intégral des lots 4 et 5 dans [tests.txt](tests.txt).
 
-- [x] Cycle SHA-256 complet → démontage → complet → démontage → rapide → démontage → complet : nouvelles références, disparition de l'erreur baseline, intégrité différée et compteurs corrects au démontage rapide, sortie 0. Validé fonctionnellement sur le support testé ; anomalies de présentation distinctes.
-- [x] Présentation compacte avec un et plusieurs supports.
-- [ ] Progression SHA-256 au montage : remplacement des instantanés au lieu de leur accumulation (`cfb651c`), à recetter.
-- [ ] Sélection : ordre croissant des indices réels, numéro et chemin en vert gras sans fond, détails non gras, suppression du titre sécurité redondant (`492b9f4`, `694810f`, `25dc2ff`). Recette multi-support, sélection/annulation et terminal étroit.
-- [ ] Recensement : éviter collision entre stdout de l'index et progression live ; afficher le bilan après arrêt de l'activité, identifier les étapes terminées, supprimer deux titres historiques (`a69df0c`, `8bd02f4`). Les cinq essais restent non validés ; journaux montrent index complet et PDF créé, mais rendu tronqué. Session unique persistante encore à approfondir.
-- [ ] Rapport de triage : cadre complet visible dans les journaux, test explicitement non réalisé ; vérifier.
-- [ ] Non-régression RO/explorateur/Qt et CI : non testées au lot 4.
+- [x] Montage complet : progression SHA-256 sans accumulation, référence créée, sortie 0.
+- [x] Montage rapide : affichage fonctionnel jusqu'à la fin du recensement.
+- [x] Sélection USB : indices croissants, chemins vert gras, détails lisibles, sans fond bleu.
+- [x] Triage USB : titre sécurité sans doublon et rapport correctement encadré.
+- [x] Recensement : activités fichiers, MIME, index SQLite et PDF correctement identifiées.
+- [ ] Bilan du recensement : fonctionnement validé, présentation finale non validée. Les journaux complet et rapide indiquent 214 fichiers, index complet, 0 diagnostic, 6 extensions trompeuses, PDF créé et copié dans l'affaire, sortie 0.
+- [ ] Évolution du moteur commun demandée : étapes simples numérotées ; journaux dans des cadres gris « Logs – étape X » ajoutés au-dessus du panneau dynamique d'avancement global qui reste en bas pendant l'exécution, y compris avec un historique volumineux. Conserver les détails, diagnostics, preuves, états d'erreur et sorties machine ; à la fin remplacer le panneau par un bilan compact. Maquette à valider avant développement. Appliquer d'abord au parcours triage/montage/recensement puis envisager la généralisation sans invalider les acquis.
+- [ ] Tests encore ouverts : sélection multiple effective et annulation Q, terminal étroit, FR/EN, NO_COLOR, stdout machine, contrôles RO et non-régression Qt sur la version courante, cas d'erreur du cycle d'intégrité et CI. Ne pas les déclarer réussis par extrapolation.
 
 ### Développement et recette
 - [ ] Réconcilier le test USB avec le rendu voulu. Vérifier séparément l’identité de l’entrée, les indices, stderr interactif et stdout machine. Relancer toute la CI antivirus, y compris le contrôle des règles YARA actuellement ignoré.
-- [ ] Recette antivirus ciblée sur Parrot (lot 4 : cycle complet/rapide validé, progression graphique à recetter, erreur PPT non retestée) : fichier de test non dangereux, fichier sain, archive chiffrée, Office ancien ou non lisible, gros fichier, moteur silencieux, erreur partielle, interruption et affaire avec support déjà monté. Vérifier le traitement de l’erreur .ppt et du démontage signalés dans Vigil 4 sur la version réellement installée, sans affirmer qu’ils persistent. Garder la détection positive même si un contrôle échoue ; séparer verdict, couverture, exclusions, erreurs et codes de sortie. Comparer terminal, JSON, PDF et journaux.
+- [ ] Recette antivirus ciblée sur Parrot (lot 5 : cycle complet/rapide et progression SHA-256 validés, nouvelle présentation globale à concevoir, erreur PPT non retestée) : fichier de test non dangereux, fichier sain, archive chiffrée, Office ancien ou non lisible, gros fichier, moteur silencieux, erreur partielle, interruption et affaire avec support déjà monté. Vérifier le traitement de l’erreur .ppt et du démontage signalés dans Vigil 4 sur la version réellement installée, sans affirmer qu’ils persistent. Garder la détection positive même si un contrôle échoue ; séparer verdict, couverture, exclusions, erreurs et codes de sortie. Comparer terminal, JSON, PDF et journaux.
 - [ ] Finaliser le moteur de rendu commun. La recette manuelle Parrot du 7 décembre 2026 (commit testé non renseigné) a validé 10 essais, signalé 4 anomalies et laissé 6 essais non réalisés ; détail dans [tests.txt](tests.txt). Le chantier global reste ouvert.
   - [x] Ouverture de Vigil et terminal d'activation des protections ; ouverture d'une affaire existante ; sortie de Vigil et bilan de fermeture.
   - [x] Montage et démontage d'un stockage externe dans `/stockage`.
@@ -65,7 +66,7 @@ Parrot OS, commit `e1f61f8` : 9 validés, 3 anomalies, 11 non testés sur 23 ess
   - [x] Lancement d'un recensement sur clé USB (hors validation du bilan final et des rapports).
   - [x] Stabilité de l'explorateur et fermeture d'affaire après démontage, validées au lot 3.
   - [x] Démontage nominal SHA-256 complet et présentation du bilan, validés au lot 3.
-  - [ ] Corriger les références d'intégrité entre cycles et compacter le triage / dynamiser le recensement (voir recette lot 3).
+  - [ ] Consolider la session visuelle triage/montage/recensement selon la maquette à valider au lot 5 ; conserver le cycle d'intégrité et la sélection compacte déjà validés.
   - [ ] Recetter l'annulation depuis le menu de sélection, l'installation/actualisation YARA, l'affichage des signatures déjà à jour, les analyses bureautique et images, l'affichage final et la génération des rapports.
   - [ ] Terminer les migrations résiduelles et inventorier les autres scripts d'analyse et opérations annexes. Vérifier « Informations complémentaires » en haut, clear après le nom de rapport, positifs dans les cadres, numéro [1] en évidence et retours à la ligne, NO_COLOR, terminaux étroits et sorties non interactives. RAW/clonage : non-régression de la ligne dédiée, débit/phase/volume et bilan compact durée + intégrité. Compteurs et ETA seulement si mesurables.
 - [ ] Améliorer les PDF déjà fonctionnels et recetter FR/EN : couverture avec logo entité en grand, logo Vigil en en-tête récurrent, nom de rapport propre, entité, opérateur, date/affaire, commentaire, signature, verdict et réserves. Sommaire, identification support avec série et RO, moteurs/signatures au début, avertissement base vieillissante et « scan incomplet » quand pertinent. Corrélation par chemin et provenance, regroupements par fichier, arborescence des extensions trompeuses, couleurs + symboles compatibles daltonisme. Mesurer la densité sur supports représentatifs, en A4 et en niveaux de gris ; conserver chemins, règles, limites, empreintes et données exhaustives dans le rapport ou une annexe référencée.
@@ -124,4 +125,4 @@ Parrot OS, commit `e1f61f8` : 9 validés, 3 anomalies, 11 non testés sur 23 ess
 
 - Source active unique : ce fichier. Les détails historiques sont consultables dans le [snapshot de la consolidation](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/ROADMAP.md), [todo.txt](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/todo.txt), [todo_tests.txt](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/todo_tests.txt), [tests.txt](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/tests.txt) et [post-install-checked.txt](https://github.com/Gvte-Kali/vigil/blob/823ab295256473eecbf5f5fb0c8ea4e99699b23b/post-install-checked.txt). Les anciens statuts ne sont pas automatiquement des exigences actives ; les détails encore pertinents sont à rapprocher des lots lors de leur recette.
 - [Commit de référence](https://github.com/Gvte-Kali/vigil/commit/8e04bd744ce0c2cd23665a754ef4547523706fee) et [job CI USB](https://github.com/Gvte-Kali/vigil/actions/runs/47131910317/job/144343604877) ; [documentation](https://gvte-kali.github.io/vigil/).
-- Prochain lot : recette courte des corrections graphiques SHA-256, triage et recensement ; conserver les validations fonctionnelles du cycle et vérifier les essais non réalisés séparément.
+- Prochain lot : valider la maquette des logs par étape et du panneau d'avancement permanent, puis implémenter et recetter ; aucune modification du moteur avant accord.
