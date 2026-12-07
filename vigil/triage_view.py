@@ -21,7 +21,7 @@ def triage_frame(step, title, lines, *, french):
     overview = workflow_overview()
     parts = [overview] if overview is not None else []
     if step not in {"confirmation", "destination"}:
-        parts.extend([Rule(style="cyan"), Text(title, style="bold bright_cyan"), Text("")])
+        parts.append(Text(title, style="bold bright_cyan"))
     instructions = {
         "1/7": ("Débranchez les supports à examiner, puis appuyez sur Entrée.", "Disconnect the media to examine, then press Enter."),
         "2/7": ("Branchez les supports à examiner, puis appuyez sur Entrée.", "Connect the media to examine, then press Enter."),
@@ -38,9 +38,36 @@ def triage_frame(step, title, lines, *, french):
         nonlocal disk
         if disk:
             heading, *body = disk
-            parts.append(Panel(Group(*body), title=Text(heading.plain, style="bold bright_white"),
-                               title_align="left", border_style="bright_cyan", box=ROUNDED,
-                               padding=(0, 1)))
+            if step == "5/7":
+                # Keep actual selectable indices and all details, but no nested frames.
+                header = Text(heading.plain, style="bold bright_white")
+                entry = None
+                for item in body:
+                    value = item.plain.strip()
+                    if not value:
+                        continue
+                    if re.match(r"^\[\d+\]", value):
+                        if entry is not None:
+                            parts.append(entry)
+                        if header is not None:
+                            parts.append(header)
+                            header = None
+                        entry = item.copy()
+                    elif entry is not None:
+                        # Keep field values, label and access mode on one wrapping line.
+                        entry.append(" · ")
+                        entry.append_text(item)
+                    elif header is not None:
+                        header.append(" · ")
+                        header.append_text(item)
+                if header is not None:
+                    parts.append(header)
+                if entry is not None:
+                    parts.append(entry)
+            else:
+                parts.append(Panel(Group(*body), title=Text(heading.plain, style="bold bright_white"),
+                                   title_align="left", border_style="bright_cyan", box=ROUNDED,
+                                   padding=(0, 1)))
         disk = None
     for raw in lines:
         marker = raw.rstrip("\r\n")
