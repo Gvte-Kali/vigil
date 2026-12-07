@@ -994,6 +994,26 @@ if [ -n "$JSON_OUT" ] && [ -f "$JSON_FILE" ]; then
     cp -f "$JSON_FILE" "$JSON_OUT/vigil_census.json" 2>/dev/null || true
 fi
 
+if [ "${VIGIL_USB_WORKFLOW:-0}" = 1 ] && [ -f "$JSON_FILE" ]; then
+    "$CENSUS_PROGRESS_PYTHON" - "$VIGIL_BASE" "$JSON_FILE" "${PDF_OUT:-}" <<'PYCENSUSSUMMARY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from vigil.render_client import workflow_event
+from vigil.terminal_panels import phrase
+with open(sys.argv[2], encoding="utf-8") as stream:
+    data = json.load(stream)
+report = sys.argv[3]
+workflow_event("summary", rows=[
+    [phrase("Fichiers recensés", "Files inventoried"), data.get("total_files", "—")],
+    [phrase("État de l’index", "Index status"), phrase("Complet", "Complete") if data.get("scan_status") == "complete" else phrase("Partiel ou non confirmé", "Partial or unconfirmed")],
+    [phrase("Diagnostics", "Diagnostics"), data.get("error_count", "—")],
+    [phrase("Extensions trompeuses", "Misleading extensions"), data.get("mismatch_count", "—")],
+    [phrase("Rapport PDF", "PDF report"), report if report and Path(report).is_file() else phrase("Non confirmé", "Unconfirmed")],
+])
+PYCENSUSSUMMARY
+fi
+
 # --- Nettoyage du dossier temporaire ---
 if [ "$ERRORS" -gt 0 ]; then
     log_action "error" "Recensement terminé avec erreur (${TOTAL_FILES} entrées de parcours)"
