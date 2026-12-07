@@ -5,12 +5,13 @@ import os
 import shutil
 import sqlite3
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from uuid import uuid4
 
-from PySide6.QtCore import QByteArray, QLibraryInfo, QRectF, QSize, QObject, QSettings, QThread, QTimer, QTranslator, QUrl, Qt, Signal, Slot
+from PySide6.QtCore import QByteArray, QLibraryInfo, QRectF, QSize, QSettings, QTimer, QTranslator, QUrl, Qt
 from PySide6.QtGui import QDesktopServices, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -83,23 +84,6 @@ def flag_icon(language):
     return QIcon(pixmap)
 
 
-class Worker(QObject):
-    finished = Signal(object, object)
-
-    def __init__(self, operation):
-        super().__init__()
-        self.operation = operation
-
-    @Slot()
-    def run(self):
-        try:
-            result = self.operation()
-        except (OSError, sqlite3.Error, ValueError) as error:
-            self.finished.emit(None, error)
-        else:
-            self.finished.emit(result, None)
-
-
 class QuickActionArea(QScrollArea):
     def __init__(self):
         super().__init__()
@@ -140,7 +124,12 @@ class Workspace(QMainWindow):
         self.localized = []
         self.busy = None
         self.external_runs = []
-        self.worker = None
+        self.task_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vigil-task")
+        self.task_poll = QTimer(self)
+        self.task_poll.setInterval(25)
+        self.task_poll.timeout.connect(self.finish_task)
+        executor = self.task_executor
+        self.destroyed.connect(lambda: executor.shutdown(wait=False, cancel_futures=True))
         self.buttons = []
         screen = self.screen().availableGeometry()
         self.resize(min(1280, screen.width()), min(660, screen.height()))
@@ -1722,26 +1711,28 @@ class Workspace(QMainWindow):
 
         original = Path(name)
         result_folders = tuple(self.explorer.result_folders)
+        database_path = self.database_path
+        missing_copy_message = self.tr_pair(
+            "Cette preuve n’a pas de copie locale. Remontez le support d’origine en lecture seule "
+            "et ajoutez de nouveau le fichier aux preuves.",
+            "This evidence has no local copy. Remount the original device read-only and add the file again.",
+        )
 
         def inspect():
             if mount is None and digest and case_id:
                 if evidence_id is None:
-                    local = storage.find_evidence_copy(self.database_path, case_id, original, digest)
+                    local = storage.find_evidence_copy(database_path, case_id, original, digest)
                 else:
-                    copy = storage.evidence_copy_path(self.database_path, case_id, evidence_id)
+                    copy = storage.evidence_copy_path(database_path, case_id, evidence_id)
                     local = copy if copy.exists() else None
                 if local is not None:
                     snapshot = inspect_file(local, display_name=original.name)
                     snapshot["local_copy"] = str(local)
                     return snapshot
-                with storage.database(self.database_path) as connection:
+                with storage.database(database_path) as connection:
                     archived = storage.is_archive_case(connection, case_id)
                 if archived or evidence_id is not None or original.is_relative_to("/investigation") or not original.is_file():
-                    raise ValueError(self.tr_pair(
-                        "Cette preuve n’a pas de copie locale. Remontez le support d’origine en lecture seule "
-                        "et ajoutez de nouveau le fichier aux preuves.",
-                        "This evidence has no local copy. Remount the original device read-only and add the file again.",
-                    ))
+                    raise ValueError(missing_copy_message)
             if mount is None and digest is None:
                 root = next((folder for folder in result_folders if original.is_relative_to(folder)), None)
                 with checked_descriptor(original, scope=root) as descriptor:
@@ -1769,8 +1760,7 @@ class Workspace(QMainWindow):
                     view.clear()
                 self.explorer.hint.setText(str(error))
 
-        # Use the retained QThread worker for explicit and passive previews.
-        # Avoid auto-deleting QRunnable/Signal wrappers racing queued delivery.
+        # The Python executor performs bounded inert reads without Qt objects.
         self.passive_preview_running = generation is not None
         self.run_task(inspect, display, on_error=preview_failed)
 
@@ -2385,46 +2375,44 @@ class Workspace(QMainWindow):
             self.notify("Aucune extension discordante.", "No extension mismatches.")
 
     def run_task(self, operation, on_success, *, on_error=None):
+        if self.busy is not None:
+            return
         if self.case_picker is not None:
             self.case_picker.setEnabled(False)
-        self.busy = QThread(self)
-        self.worker = Worker(operation)
-        self.worker.moveToThread(self.busy)
-        self.busy.started.connect(self.worker.run)
-        self.worker.finished.connect(self.store_result)
-        self.worker.finished.connect(self.busy.quit)
-        self.busy.finished.connect(self.worker.deleteLater)
-        self.busy.finished.connect(self.finish_task)
         self.on_success = on_success
         self.on_task_error = on_error or self.fail
         for button in self.buttons:
             button.setEnabled(False)
         self.statusBar().showMessage(self.tr_pair("Calcul en cours…", "Computing…"))
-        self.busy.start()
+        # The background thread owns no QObject and emits no Qt signal.
+        # Only the GUI timer reads the completed Future and updates widgets.
+        self.busy = self.task_executor.submit(operation)
+        self.task_poll.start()
         self.refresh_dashboard()
 
-    @Slot(object, object)
-    def store_result(self, result, error):
-        self.task_result = result, error
-
-    @Slot()
     def finish_task(self):
-        self.busy.deleteLater()
-        self.busy = self.worker = None
+        future = self.busy
+        if future is None or not future.done():
+            return
+        self.task_poll.stop()
+        self.busy = None
+        success, failure = self.on_success, self.on_task_error
+        self.on_success = self.on_task_error = None
         if self.case_picker is not None:
             self.case_picker.setEnabled(True)
         self.statusBar().clearMessage()
         for button in self.buttons:
             button.setEnabled(True)
-        result, error = self.task_result
         self.passive_preview_running = False
         pending, self.pending_external_preview = self.pending_external_preview, None
         self.refresh_dashboard()
-        if error is not None:
+        try:
+            result = future.result()
+        except Exception as error:
             logging.getLogger(__name__).warning("Background operation failed: %s", error)
-            self.on_task_error(error)
+            failure(error)
         else:
-            self.on_success(result)
+            success(result)
         if pending is not None:
             QTimer.singleShot(0, self, lambda: self.open_explorer_resource(*pending))
 
