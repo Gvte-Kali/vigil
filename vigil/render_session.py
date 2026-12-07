@@ -45,7 +45,7 @@ def rows(value):
     return result
 
 
-def event_frame(event, *, compact_prompt=False):
+def event_frame(event, *, compact_prompt=False, prompt_only=False):
     if not isinstance(event, dict) or event.get("version") != 1:
         raise ValueError("unsupported event version")
     kind = event.get("type")
@@ -58,7 +58,8 @@ def event_frame(event, *, compact_prompt=False):
         if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
             raise ValueError("invalid triage lines")
         # Legacy triage framing is trusted only on the private workflow channel.
-        return triage_frame(step, title, lines, french=event.get("language") == "fr", compact_prompt=compact_prompt)
+        return triage_frame(step, title, lines, french=event.get("language") == "fr", compact_prompt=compact_prompt,
+                            prompt_only=prompt_only)
     if kind == "activity":
         percent = event.get("percent")
         if percent is not None and (not isinstance(percent, (int, float))
@@ -95,6 +96,8 @@ class WorkflowDisplay:
         self.summary = []
         self.detail = ""
         self.extra = None
+        self.compact_progress = False
+        self.selection_snapshot = None
         self.console = console
         self.started = monotonic()
 
@@ -114,7 +117,8 @@ class WorkflowDisplay:
             row = Text(f"{i:02} · ", style="grey70")
             row.append(labels[state], style=colors[state])
             row.append(" " + name, style={"running":"bold cyan","waiting":"bold yellow","pending":"grey70"}.get(state,"white"))
-            lines.append(row)
+            if final or not self.compact_progress or i == self.active:
+                lines.append(row)
         done = sum(state not in {"pending", "running", "waiting"} for state in self.states)
         lines.append(Text(phrase("Étapes traitées", "Steps processed") +
                           f" : {done}/{len(self.names)} · " +
@@ -174,6 +178,7 @@ class WorkflowDisplay:
         self.active = index
         self.detail = string(event.get("detail", ""))
         self.extra = None
+        self.compact_progress = False
         lines = event.get("lines", [])
         if lines:
             self.output(lines)
@@ -281,8 +286,20 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                             if workflow.active is not None and workflow.states[workflow.active-1] in {"running", "waiting"}:
                                 workflow.states[workflow.active-1] = "waiting" if prompt else "running"
                             workflow.extra = event_frame(event, compact_prompt=True)
+                            workflow.compact_progress = False
+                            if prompt and console.is_terminal and len(console.render_lines(workflow.frame())) >= console.height:
+                                # Keep the complete inventory above Live rather than
+                                # cropping the prompt or the bottom progress panel.
+                                snapshot = tuple(line for line in event["lines"] if not
+                                                 line.startswith(("Votre choix ›", "Your choice ›")))
+                                if snapshot != workflow.selection_snapshot:
+                                    console.print(event_frame({**event, "lines": list(snapshot)}))
+                                    workflow.selection_snapshot = snapshot
+                                workflow.extra = event_frame(event, compact_prompt=True, prompt_only=True)
+                                workflow.compact_progress = True
                         else:
                             workflow.extra = event_frame(event)
+                            workflow.compact_progress = False
                         current = workflow.frame()
                     else:
                         handled = False

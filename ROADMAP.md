@@ -25,7 +25,7 @@ Document de référence pour le développement et les tests de Vigil 2.0. État 
 
 Conserver logo, Graphite/Cyan, FR/EN, accessibilité sans dépendance exclusive à la couleur, JSON et lecture seule. Pas de troisième profil antivirus ni de Centre des tâches GUI.
 
-CI de référence : `8e04bd7`, aide CLI, shell et localisation au vert ; `tests/test_usb_triage_selection.py:81` attend `[2] /investigation/b` et obtient `[2] · /investigation/b`. Assertion de présentation distincte du scan validé. YARA ignoré, non en échec. Les 318 tests et six workflows réussis au jalon `744b17c` ne prouvent pas la réussite de la CI actuelle.
+Dernière CI vérifiée pour le socle des lots 7–9 : cinq workflows au vert sur `783f324`, dont l’antivirus et la compilation YARA. Les échecs historiques restent consignés dans tests.txt.
 
 ## P0. Clôturer les chantiers en cours
 
@@ -59,6 +59,7 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 
 - [x] Lot 7, moteur commun (`e0b1b82`) : les événements Bash et leurs journaux passent par un flux ordonné. Les lignes sont conservées en scrollback par étape, les cadres de repli sont aplatis et les logs courants ne repeignent plus le panneau à chaque ligne. Tests à 32 colonnes, avec 310 lignes, annulation et sortie 23 en pseudo-terminal.
 - [x] Interruption synthétique : Ctrl+C renvoie 130 avec bilan dans le moteur et sans trace Python dans le mode de repli. Essais réels en pseudo-terminal à 80 et 30 colonnes.
+- [x] Lot 10 : quand l’inventaire déborde, il reste intégralement dans le scrollback, avec une seule copie. La saisie et l’avancement compact restent visibles. Cas synthétique de 20 partitions à 40 × 20.
 - [ ] Recette de ce lot sur Parrot : sélection multiple et annulation Q, Ctrl+C, redimensionnement pendant la sélection, montage complet/rapide et démontage correspondant. Sous 32 colonnes ou 18 lignes au lancement, le terminal utilise le rendu de repli interactif.
 
 - [ ] Retours de recette : montage complet et rapide, recensement et PDF fonctionnels, sortie 0 ; panneau global et logs observés. Annulation Q et défilement volumineux non confirmés. Finitions demandées : prompt jaune compact, gras et indicateur clignotant selon terminal, WAIT, DIFFÉRÉ explicite.

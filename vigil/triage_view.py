@@ -16,7 +16,7 @@ from rich.box import ROUNDED
 from rich.text import Text
 from vigil.terminal_panels import operation_frame, workflow_overview
 
-def triage_frame(step, title, lines, *, french, compact_prompt=False):
+def triage_frame(step, title, lines, *, french, compact_prompt=False, prompt_only=False):
     """Build a renderable without owning a terminal or starting Live."""
     overview = workflow_overview()
     parts = [overview] if overview is not None else []
@@ -143,6 +143,8 @@ def triage_frame(step, title, lines, *, french, compact_prompt=False):
         prompt.append(" ▌", style="bold blink bright_yellow")
         body = Group(prompt, *(Text(action.plain, style="bold bright_yellow" if "›" in action.plain else "grey70") for action in actions))
         action_panel = Panel(body, title="ACTION REQUISE" if french else "ACTION REQUIRED", border_style="bright_yellow", box=ROUNDED, padding=(0, 1))
+        if prompt_only:
+            return action_panel
         return Group(operation_frame(frame_title, Group(*parts), information=[(heading, Group(*info))] if info else []), action_panel)
     return operation_frame(
         frame_title,

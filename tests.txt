@@ -853,3 +853,13 @@ En pseudo-terminal, Ctrl+C renvoie 130 à 80 et à 30 colonnes. À 80
 colonnes, le panneau affiche CANCEL et le bilan final. À 30 colonnes,
 le repli reste interactif et se termine sans trace Python. Aucun
 test de périphérique physique n’a été réalisé par cette session.
+
+7 décembre 2026 — hauteur de sélection, lot 10
+Base 783f324. Debian 13, Python 3.12.14, venv complet.
+Commande : PYTHONPATH=tests python -m unittest test_render_session
+test_terminal_panels test_usb_triage_selection -q (venv dans PATH).
+Résultat : 28 réussis, 0 échec, 0 ignoré. Une sélection de 20 partitions
+à 40 × 20 place l’inventaire dans le scrollback, sans répétition à chaque
+frappe. La saisie et l’avancement global restent dans le cadre visible.
+Sur 783f324, cinq workflows GitHub Actions réussis, dont Antivirus
+regression et la compilation du catalogue YARA.

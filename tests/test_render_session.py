@@ -211,6 +211,30 @@ class RenderSessionTest(unittest.TestCase):
             with patch("vigil.usb_workflow.subprocess.call", return_value=-15):
                 self.assertEqual(run(["synthetic"]), 143)
 
+    def test_tall_selection_remains_in_scrollback_and_keeps_prompt_visible(self):
+        from unittest.mock import patch
+
+        output = io.StringIO()
+        console = Console(file=output, width=40, height=20, force_terminal=True, color_system=None)
+        inventory = ["\x1eVIGIL_TRIAGE_DISK", "│ /dev/sdb"]
+        inventory += [f"│ [{i}] /dev/sdb{i}" for i in range(1, 21)]
+        inventory += ["\x1eVIGIL_TRIAGE_END_DISKS", "\x1eVIGIL_TRIAGE_ACTIONS", "[Q] Cancel"]
+        events = [
+            {"type": "workflow-start", "steps": ["Inventory"] * 10},
+            *({"type": "triage", "step": "5/7", "title": "Media selection", "language": "en",
+               "lines": [*inventory, f"Your choice › {answer}"]} for answer in ("", "2")),
+        ]
+        with patch.dict("os.environ", {"VIGIL_LANG": "en"}):
+            serve(io.StringIO("".join(json.dumps({"version": 1, **event}) + "\n" for event in events)),
+                  console, live_factory=FakeLive)
+        self.assertEqual(output.getvalue().count("/dev/sdb20"), 1)
+        frame = FakeLive.instances[0].frames[-1]
+        self.assertLess(len(console.render_lines(frame)), console.height)
+        console.print(frame)
+        self.assertIn("Your choice › 2", output.getvalue())
+        self.assertIn("[WAIT]", output.getvalue())
+        self.assertIn("OVERALL PROGRESS", output.getvalue())
+
     def test_literal_values(self):
         frame = event_frame({"version": 1, "type": "result", "title": "Result",
                              "rows": [["Target", "[bold]name[/bold]"]]})
