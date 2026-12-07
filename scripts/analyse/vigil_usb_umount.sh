@@ -230,7 +230,7 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
         "$(vigil_text Durée Elapsed)" "$((SECONDS-operation_started)) s" \
         "$(vigil_text Erreurs Errors)" "$ERRORS"
     echo ""
-    echo -e "$(vigil_text "${BLUE}--- Traitement de $MOUNT_POINT ---${NC}" "${BLUE}--- Processing $MOUNT_POINT ---${NC}")"
+
 
     # --- 2.1. Récupérer le périphérique associé ---
     DEVICE=$(findmnt --noheadings --output SOURCE --mountpoint "$MOUNT_POINT" || true)
@@ -248,7 +248,8 @@ for MOUNT_POINT in "${MOUNT_POINTS[@]}"; do
         integrity_reference="$INTEGRITY_DIR/integrity-${reference_key}.json"
     fi
     if [ "${VIGIL_CASE_INTEGRITY:-auto}" = "1" ] || { [ "${VIGIL_CASE_INTEGRITY:-auto}" = "auto" ] && [ -f "$integrity_reference" ]; }; then
-        echo "$(vigil_text "=== Vérification SHA-256 complète : $MOUNT_POINT ===" "=== Full SHA-256 verification: $MOUNT_POINT ===")"
+        vigil_device_phase "$(vigil_text 'VIGIL / INTÉGRITÉ SHA-256' 'VIGIL / SHA-256 INTEGRITY')" \
+            "$(vigil_text Cible Target)" "$MOUNT_POINT"
         status=0
         progress_log=$(mktemp) || exit 1
         integrity_python="$VIGIL_BASE/.venv/bin/python"
