@@ -78,7 +78,7 @@ class USBTriageSelectionTest(unittest.TestCase):
         result = subprocess.run(["bash", str(bridge), "--mounted", "/investigation/a", "/investigation/b"],
                                 input="2\n", text=True, capture_output=True, check=True)
         self.assertEqual(result.stdout, "1\n")
-        self.assertIn("[2] /investigation/b", result.stderr)
+        self.assertRegex(result.stderr, r"\[2\]\s+(?:·\s+)?/investigation/b(?:\s|$)")
 
     def test_triage_stage_headers_and_machine_output(self):
         result = self.shell('VIGIL_LANG=fr; VIGIL_WORKFLOW_PHASE="[1/5] Triage"; vigil_triage_render 3/7 "Détection USB" vigil_triage_wait_panel 4 10')
