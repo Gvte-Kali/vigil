@@ -917,3 +917,10 @@ Cinq workflows GitHub Actions réussis sur le même commit.
 Rapport CI antivirus : https://github.com/Gvte-Kali/vigil/actions/runs/47878017836
 Montage et état bloc simulés. Recette avec supports physiques sous
 Parrot et montage d’images RO non exécutés.
+
+7 décembre 2026 — inspection RAW sans montage
+Base 562cfed. test_raw_image et test_native_workspace : 7 réussis.
+Images synthétiques : partitions adjacentes hors ordre préservées à
+4096 octets par secteur, chevauchement rejeté, contenu préservé, lien
+symbolique final refusé et remplacement détecté pendant le SHA-256.
+Aucun montage ou accès à un périphérique physique dans ce lot.

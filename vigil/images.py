@@ -42,6 +42,10 @@ def inspect_raw(path: Path, sector_size: int = 512):
                     "number": index, "type": f"0x{kind:02x}",
                     "offset": start * sector_size, "size": length * sector_size,
                 })
+        by_offset = sorted(partitions, key=lambda partition: partition["offset"])
+        for previous, following in zip(by_offset, by_offset[1:]):
+            if previous["offset"] + previous["size"] > following["offset"]:
+                raise ValueError(f"overlapping MBR partitions {previous['number']} and {following['number']}")
         stream.seek(0)
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
         if not (
