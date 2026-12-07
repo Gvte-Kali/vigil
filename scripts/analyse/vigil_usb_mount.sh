@@ -679,6 +679,10 @@ fi
         fi
         # Keep every diagnostic in the final summary (not only the live tail).
         while IFS= read -r entry || [ -n "$entry" ]; do
+            # Progress snapshots are transient; preserve final results and diagnostics.
+            case "$entry" in
+                "SHA-256 Calcul"*|"SHA-256 Hashing"*) continue ;;
+            esac
             [ -z "$entry" ] || mount_diagnostics+=("$entry")
         done < "$mount_log"
     else
