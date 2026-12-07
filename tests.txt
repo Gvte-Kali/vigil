@@ -725,3 +725,43 @@ Constats complémentaires (hors décompte des 17 essais) :
   corriger bordures/rapport orphelin ; recensement, MIME, index dynamiques.
 - Pas de nouveau résultat CI déclaré. Données personnelles, empreintes et
   identifiants de périphérique/session non reproduits.
+
+RECETTE MANUELLE — MOTEUR VISUEL COMMUN — LOT 4
+================================================
+Date : 7 décembre 2026. Parrot OS. Commit : e1f61f8.
+Bilan déclaré : 9 validés, 3 anomalies, 11 non testés (23 essais).
+01 — Intégrité SHA-256 complète
+[ ] ANOMALIE : montage complet, référence créée et code 0 mais progression empilée.
+[x] Démontage : 1 conforme, 0 non vérifiée, 0 erreur.
+[x] Remontage complet immédiat sans erreur baseline.
+[x] Second démontage avec intégrité confirmée.
+02 — Intégrité SHA-256 rapide
+[ ] ANOMALIE : remontage rapide fonctionnel mais présentation finale défectueuse.
+[x] Montage annonce intégrité différée.
+[x] Démontage : 0 conforme, 1 non vérifiée, 0 erreur.
+[x] Démontage code 0.
+[x] Remontage complet avec nouvelle référence.
+03 — Présentation du triage
+[x] Présentation compacte avec une clé.
+[x] Présentation avec deux ou trois supports.
+[ ] ANOMALIE : lisibilité des indices et caractéristiques ; ordre décroissant, fond bleu excessif.
+[ ] NON TESTÉ : chemin du rapport de triage.
+[ ] NON TESTÉ : sélection multiple et annulation Q.
+[ ] NON TESTÉ : terminal étroit.
+04 — Recensement dynamique
+[ ] NON TESTÉ : recensement fichiers.
+[ ] NON TESTÉ : MIME et encodages.
+[ ] NON TESTÉ : index SQLite.
+[ ] NON TESTÉ : génération PDF.
+[ ] NON TESTÉ : compteurs, bilan et rapport dans affaire.
+05 — Non-régression
+[ ] NON TESTÉ : protection RO.
+[ ] NON TESTÉ : accès aux preuves.
+[ ] NON TESTÉ : absence de nouveau crash Qt.
+
+Journaux complémentaires : montages complet et rapide avec code 0,
+214 fichiers, index complet, PDF généré/copied ; bilan index tronqué
+par chevauchement avec l'activité dynamique. Rapport de triage encadré
+visible ; titre sécurité dupliqué. Aucun résultat CI déclaré.
+Les deux anomalies de montage portent sur le rendu, pas sur le cycle
+fonctionnel d'intégrité. Données personnelles et empreintes omises.
