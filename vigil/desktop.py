@@ -514,7 +514,7 @@ class Workspace(QMainWindow):
             antivirus, "Mettre à jour la base virale depuis un périphérique USB", "Update signatures from USB",
             "Vérifie et importe les signatures officielles sans connexion.",
             "Verify and import official signatures offline.",
-            "plug", self.quick_update_usb, color=SUCCESS,
+            "usb", self.quick_update_usb, color=SUCCESS,
         )
         self.quick_action_card(
             antivirus, "Rapports antivirus", "Antivirus reports",
