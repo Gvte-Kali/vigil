@@ -197,7 +197,7 @@ workflow_notice() {
 # --log/--no-log : conserver/ne pas conserver le fichier journal clamscan
 # --user NOM     : utilisateur passe directement (pas de sélection interactive)
 SCAN_ARGS=()
-INTEGRITY_MODE=fast
+INTEGRITY_MODE=full
 SCAN_PROFILE=standard
 MOUNTED_ONLY=0
 GEN_PDF=1
@@ -444,10 +444,10 @@ else
         fi
     fi
     case "$INTEGRITY_MODE" in
-        fast) mount_integrity=deferred ;;
-        full) mount_integrity=1 ;;
+        fast|full) mount_integrity=1 ;;
         *) echo "Invalid integrity policy" >&2; exit 2 ;;
     esac
+    workflow_notice "$(vigil_text 'Intégrité SHA-256 complète obligatoire' 'Full SHA-256 integrity required')"
     VIGIL_CASE_INTEGRITY="$mount_integrity" VIGIL_CASE_CENSUS=1 workflow_run bash "$MOUNT_SCRIPT"
     _mount_rc=$?
 fi
@@ -558,7 +558,7 @@ elif [ ! -f "$UMOUNT_SCRIPT" ]; then
     workflow_notice "❌ $(vigil_text 'Script de démontage introuvable' 'Unmount script missing') : $UMOUNT_SCRIPT"
     ERRORS=$((ERRORS + 1))
 else
-    VIGIL_STEP_WORKFLOW=0 VIGIL_USB_WORKFLOW=0 VIGIL_CASE_INTEGRITY=auto workflow_run bash "$UMOUNT_SCRIPT"
+    VIGIL_STEP_WORKFLOW=0 VIGIL_USB_WORKFLOW=0 VIGIL_CASE_INTEGRITY=full workflow_run bash "$UMOUNT_SCRIPT"
     _umount_rc=$?
     if [ "$_umount_rc" -ne 0 ]; then
         av_step 10 failed
