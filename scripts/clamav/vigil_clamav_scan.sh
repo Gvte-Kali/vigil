@@ -276,6 +276,13 @@ exec {signature_fd}<>"$signature_lock" || exit 1
 flock -sn "$signature_fd" || { echo "ClamAV update in progress / Mise à jour ClamAV en cours." >&2; exit 1; }
 python3 "$clamav_core" verify-log "$signature_log" || exit 1
 CLAMSCAN=$(command -v clamscan) || exit 1
+if [ "${VIGIL_AV_STEP_WORKFLOW:-0}" = 1 ]; then
+    . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-render-session.sh"
+    vigil_workflow_log 7 "ClamAV : ${VIGIL_SCAN_ENGINE:-—}"
+    vigil_workflow_log 7 "$(vigil_text Signatures Signatures) : ${VIGIL_SCAN_SIGNATURES:-—}"
+    vigil_workflow_step 7 ok
+    vigil_workflow_step 8 running
+fi
 echo ""
 
 # --- Lister les dossiers disponibles dans /investigation ---
