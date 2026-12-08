@@ -126,7 +126,7 @@ class AcquisitionTest(unittest.TestCase):
                 self.assertTrue(any("écrasées" in str(call) or "overwritten" in str(call)
                                     for call in event.call_args_list))
 
-    def test_clone_copy_bar_is_full_cell_and_verification_is_unchanged(self):
+    def test_copy_and_verification_use_shared_full_cell_bar(self):
         from rich.console import Console
         from vigil.terminal_panels import transfer_dashboard
         for label in ("Copie", "Copy"):
@@ -141,7 +141,7 @@ class AcquisitionTest(unittest.TestCase):
         render = transfer_dashboard("Verify", "SHA-256 verification", 100, str, lambda: 10,
                                     context=lambda: [("Source", "/dev/source")])
         Console(file=output, width=80).print(render((50,), 5, ".", 50, ""))
-        self.assertNotIn("████", output.getvalue())
+        self.assertIn("████", output.getvalue())
 
     def test_gui_uses_private_mount_namespace(self):
         for operation in ("clone", "image"):
