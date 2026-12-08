@@ -13,6 +13,18 @@ print_banner() {
 # Acquisition can be performed without a case or a custody log.
 log_action() { :; }
 
+# Preserve the role on every triage screen, including security and kernel wait.
+# The shared implementation remains unchanged for all other callers.
+eval "$(declare -f vigil_triage_render | sed '1s/vigil_triage_render/acquisition_base_render/')"
+vigil_triage_render() {
+    local step=$1 title=$2
+    shift 2
+    if [ -n "${ACQUISITION_ROLE_TITLE:-}" ]; then
+        title="$ACQUISITION_ROLE_TITLE · $title"
+    fi
+    acquisition_base_render "$step" "$title" "$@"
+}
+
 # All terminal I/O stays attached to the operator's terminal. FD 3 carries
 # only the triage result back to the Python caller.
 exec 3>&1 1>&2
@@ -69,6 +81,10 @@ case "$action" in
     triage)
         USB_BLACKLIST_FILE="$1/usb/blacklist.txt"
         USB_WHITELIST_FILE="$1/usb/whitelist.txt"
+        case "$2" in
+            "DISQUE SOURCE"*|"SOURCE DISK"*) ACQUISITION_ROLE_TITLE="$2" ;;
+            "DISQUE CIBLE"*|"TARGET DISK"*) ACQUISITION_ROLE_TITLE="$2" ;;
+        esac
         run_usb_triage "$2" "${3:-}" || exit "$?"
         if [ "$HID_ALERT_COUNT" -gt 0 ]; then
             printf '%s\n' "${HID_LISTING[@]}" > "$TRIAGE_DIR/alerts"
@@ -102,6 +118,9 @@ case "$action" in
             vigil_style 93 "$(vigil_text 'Aucun périphérique admissible.' 'No eligible device.')"
         fi
         if [ "${VIGIL_RAW_WORKFLOW:-0}" = 1 ]; then
+            case "$title" in
+                "DISQUE SOURCE"*|"SOURCE DISK"*|"DISQUE CIBLE"*|"TARGET DISK"*) ACQUISITION_ROLE_TITLE="$title" ;;
+            esac
             VIGIL_SELECTION_MENU_SHOWN=1 VIGIL_SELECTION_SILENT=1 select_usb_device "$prompt" || exit "$?"
         elif acquisition_menu "$title" acquisition_selection_panel "$title"; then
             # Reuse the same input validation, but avoid the redundant legacy menu.
