@@ -149,6 +149,7 @@ Les manifestes (schéma/API 1) décrivent le lancement historique, avec des dép
 
 - [x] Workflow d’entropie Shannon v1 depuis l’inventaire. Périmètres instantané, partition, dossier ou chemins explicites, mesure par préfixe ou fichier entier. Validation du montage, bail partagé, progression en nombre de fichiers, annulation, résultats partiels, reprise d’une exécution abandonnée via `recover-run` et journalisation. Le pilote ne nécessite aucun moteur externe ; le PDF utilise ReportLab.
 - [x] Parcours automatisé complet de l’inventaire au PDF, de la qualification à l’archive et au réimport. Une archive n’établit aucune nouvelle liaison de lecture avec le support. Tests sous fixture et vérification de disponibilité de l’identifiant de montage du noyau Cloud.
+- Validation du lot sur 37afbcf : 404 réussis sur 408, quatre anomalies préexistantes, aucun ignoré. Jobs antivirus et localisation réussis sur fbbbc05, CLI et shell réussis sur 37afbcf.
 - [ ] Recetter le pilote avec l’utilisateur sur support réel avant généralisation. Compléter le plan multi-étapes et la sélection directe de copies probatoires. Le pilote a un plafond de 10 000 fichiers par exécution, 256 chemins explicites et 64 Mio par préfixe ; le fichier entier se demande explicitement.
 - [ ] Intégrer ensuite l’antivirus existant sans régression de ses profils, verdicts, montages et rapports ; conserver les parcours historiques jusqu’à parité.
 

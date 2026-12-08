@@ -1288,3 +1288,11 @@ publique d’import historique. Vérification statx réussie sur un
 descripteur du système Cloud. Montage de test en espace utilisateur
 indisponible : /proc/self/uid_map est en lecture seule. La recette
 physique sur support et la recette utilisateur restent ouvertes.
+Suite globale finale sur 37afbcf : 408 exécutés, 404 réussis,
+2 échecs et 2 erreurs préexistants, 0 ignoré (préambule sudo,
+deux tests Qt et largeur Rich). Le filtre Qt du pilote a été vérifié
+offscreen avec un résultat synthétique. Les exemples CLI manquants
+détectés au premier passage ont été ajoutés ; CLI 17/17 et shell 7/7
+réussis localement. CI : antivirus 48112598056 et localisation
+48112598028 sur fbbbc05 ; CLI 48112692429 et shell 48112692473 sur
+37afbcf, tous réussis sur le lot final.
