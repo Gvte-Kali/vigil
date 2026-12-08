@@ -493,6 +493,7 @@ phase "$(vigil_text "[2/5] Analyse antivirus — ClamAV" "[2/5] Antivirus analys
 
 if [ ! -f "$SCAN_SCRIPT" ]; then
     av_step 7 failed
+    av_step 8 skipped
     workflow_notice "❌ $(vigil_text 'Script de scan introuvable' 'Scan script missing') : $SCAN_SCRIPT"
     ERRORS=$((ERRORS + 1))
 else
@@ -501,11 +502,8 @@ else
     workflow_run bash "$SCAN_SCRIPT" "${SCAN_ARGS[@]}" --all --yes --comment "" --user "$ACTIVE_USER"
     _scan_rc=$?
     if [ "$_scan_rc" -ne 0 ]; then
-        av_step 8 failed
         workflow_notice "❌ $(vigil_text 'Erreur du scan antivirus' 'Antivirus scan error') (code $_scan_rc)."
         ERRORS=$((ERRORS + 1))
-    else
-        av_step 8 ok
     fi
 fi
 
