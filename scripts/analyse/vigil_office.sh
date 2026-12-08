@@ -32,6 +32,7 @@ BOLD='\e[1m'
 NC='\e[0m'
 
 . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-terminal.sh"
+. "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-render-session.sh"
 
 print_banner() {
     vigil_logo
@@ -114,6 +115,43 @@ if [ -f "$CONFIG_FILE" ] && command -v jq >/dev/null 2>&1; then
     [ -z "$ACTIVE_ENTITY" ] && ACTIVE_ENTITY="(non configurée)"
 fi
 
+# Presentation-only status based on the actual results, not on progress text.
+# In managed case mode a missing requested artifact is a real analysis error.
+analysis_workflow_finish() {
+    [ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || return 0
+    local report_label output_label outcome=ok
+    report_label=$(vigil_text 'Rapport PDF' 'PDF report')
+    output_label=$(vigil_text 'Résultat JSON' 'JSON result')
+    if [ "$GEN_PDF" -eq 0 ]; then
+        report_label=$(vigil_text 'PDF désactivé' 'PDF disabled')
+        pdf_result=$(vigil_text 'Non demandé' 'Not requested')
+    elif [ -n "${PDF_OUT:-}" ] && [ -f "$PDF_OUT" ]; then
+        pdf_result="$PDF_OUT"
+    else
+        pdf_result=$(vigil_text 'Non généré' 'Not generated')
+        outcome=partial
+    fi
+    if [ -n "$JSON_OUT" ] && [ -s "$JSON_OUT/vigil_office.json" ]; then
+        json_result="$JSON_OUT/vigil_office.json"
+    elif [ -z "$JSON_OUT" ]; then
+        json_result=$(vigil_text 'Non demandé' 'Not requested')
+    else
+        json_result=$(vigil_text 'Non généré' 'Not generated')
+        outcome=partial
+    fi
+    if [ "$ERRORS" -gt 0 ]; then outcome=partial; fi
+    if [ "$outcome" = partial ] && [ "$ERRORS" -eq 0 ]; then
+        ERRORS=1
+    fi
+    vigil_workflow_step 5 "$outcome"
+    vigil_workflow_summary "$(vigil_text 'Fichiers examinés' 'Files examined')" "$TOTAL_FILES" \
+        "$(vigil_text 'Fichiers bureautiques' 'Office files')" "$OFFICE_COUNT" \
+        "$(vigil_text 'SHA-256 calculés' 'SHA-256 calculated')" "${SHA_OK:-0}" \
+        "$(vigil_text 'SHA-256 en erreur' 'SHA-256 failures')" "${SHA_FAIL:-0}" \
+        "$output_label" "$json_result" "$report_label" "$pdf_result" \
+        "$(vigil_text Erreurs Errors)" "$ERRORS"
+}
+
 # --- final_pause : ne ferme jamais le terminal sans lecture ---
 final_pause() {
     echo ""
@@ -177,12 +215,14 @@ for cmd in file find stat; do
 done
 [ "$MISSING" -gt 0 ] && fail "Dépendances obligatoires manquantes ($MISSING)."
 
-clear
-print_banner
+if [ "${VIGIL_STEP_WORKFLOW:-0}" != 1 ]; then
+    clear
+    print_banner
+fi
 
-echo -e "${BLUE}============================================${NC}"
-echo -e "${BLUE}  Vigil - Analyse des fichiers bureautiques ${NC}"
-echo -e "${BLUE}============================================${NC}"
+[ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || echo -e "${BLUE}============================================${NC}"
+[ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || echo -e "${BLUE}  Vigil - Analyse des fichiers bureautiques ${NC}"
+[ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || echo -e "${BLUE}============================================${NC}"
 echo -e "${BLUE}$(vigil_text "Projet :" "Project:") ${ACTIVE_PROJECT}${NC}"
 log_action "start" "Début de l\'analyse"
 echo -e "${BLUE}$(vigil_text "Entité :" "Entity:") ${ACTIVE_ENTITY} | $(vigil_text "Utilisateur :" "Operator:") ${ACTIVE_USER}${NC}"
@@ -209,10 +249,13 @@ fi
 echo -e "${GREEN}✅ ${MOUNTED_DIRS} périphérique(s) monté(s) dans /investigation/.${NC}"
 echo ""
 
+vigil_workflow_step 1 ok "$MOUNTED_DIRS"
+vigil_workflow_step 2 running
+
 # --- Detection des fichiers bureautiques ---
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${BLUE}  Étape 1 : Détection des fichiers bureautiques${NC}"
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+[ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+[ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || echo -e "${BLUE}  Étape 1 : Détection des fichiers bureautiques${NC}"
+[ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo -e "${YELLOW}Recherche des fichiers bureautiques dans /investigation/...${NC}"
 echo ""
 
@@ -250,7 +293,11 @@ done < <(
 )
 
 echo -e "${GREEN}✅ ${OFFICE_COUNT} fichier(s) bureautique(s) détecté(s) sur ${TOTAL_FILES} fichier(s) total.${NC}"
+vigil_workflow_step 2 ok "$OFFICE_COUNT / $TOTAL_FILES"
 if [ "$OFFICE_COUNT" -eq 0 ]; then
+    vigil_workflow_step 3 skipped
+    vigil_workflow_step 4 skipped
+    vigil_workflow_step 5 running
     echo -e "${YELLOW}⚠️  Aucun fichier bureautique trouvé.${NC}"
     log_action "success" "Aucun fichier bureautique trouvé"
     JSON_FILE="$WORK_DIR/resultat.json"
@@ -285,6 +332,7 @@ EOFJSON
         mkdir -p "$JSON_OUT" 2>/dev/null || true
         cp -f "$JSON_FILE" "$JSON_OUT/vigil_office.json" 2>/dev/null || true
     fi
+    analysis_workflow_finish
     rm -f "$OFFICE_LIST" 2>/dev/null || true
     rm -rf "$WORK_DIR" 2>/dev/null || true
     final_pause
@@ -293,10 +341,11 @@ fi
 
 echo ""
 
+vigil_workflow_step 3 running
 # --- Statistiques par categorie et par format ---
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${BLUE}  Étape 2 : Statistiques                     ${NC}"
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+[ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+[ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || echo -e "${BLUE}  Étape 2 : Statistiques                     ${NC}"
+[ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 
 declare -A CAT_COUNT
 declare -A EXT_COUNT
@@ -344,10 +393,12 @@ if [ -n "$COPY_TO" ]; then
     echo ""
 fi
 
+if [ "$ERRORS" -eq 0 ]; then vigil_workflow_step 3 ok; else vigil_workflow_step 3 partial; fi
+vigil_workflow_step 4 running
 # --- Calcul des signatures SHA-256 (par fichier) ---
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${BLUE}  Étape 3 : Signatures SHA-256             ${NC}"
-echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+[ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+[ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || echo -e "${BLUE}  Étape 3 : Signatures SHA-256             ${NC}"
+[ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] || echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo -e "${YELLOW}Calcul des empreintes SHA-256 des fichiers...${NC}"
 SHA_FILE="$WORK_DIR/sha256.tsv"
 : > "$SHA_FILE"
@@ -364,6 +415,13 @@ while IFS=$'\t' read -r path mime size mtime rel ext cat; do
     fi
 done < "$OFFICE_LIST"
 echo -e "${GREEN}✅ ${SHA_OK} signature(s) calculée(s)${NC} ${GREY}(${SHA_FAIL} échec(s))${NC}"
+if [ "$SHA_FAIL" -eq 0 ] && [ "$SHA_OK" -eq "$OFFICE_COUNT" ]; then
+    vigil_workflow_step 4 ok "$SHA_OK / $OFFICE_COUNT"
+else
+    vigil_workflow_step 4 partial "$SHA_OK / $OFFICE_COUNT"
+    if [ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ]; then ERRORS=$((ERRORS + 1)); fi
+fi
+vigil_workflow_step 5 running
 echo ""
 
 # --- Generation du JSON pour le PDF ---
@@ -476,8 +534,13 @@ if [ -n "$JSON_OUT" ] && [ -f "$JSON_FILE" ]; then
     cp -f "$JSON_FILE" "$JSON_OUT/vigil_office.json" 2>/dev/null || true
 fi
 
+analysis_workflow_finish
 # --- Nettoyage du dossier temporaire ---
 rm -rf "$WORK_DIR" 2>/dev/null || true
-log_action "success" "${OFFICE_COUNT} fichiers bureautiques analysés"
+if [ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ] && [ "$ERRORS" -gt 0 ]; then
+    log_action "error" "$(vigil_text 'Analyse incomplète' 'Incomplete analysis')"
+else
+    log_action "success" "${OFFICE_COUNT} fichiers bureautiques analysés"
+fi
 
 final_pause
