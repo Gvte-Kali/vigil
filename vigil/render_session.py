@@ -101,7 +101,7 @@ class WorkflowDisplay:
         self.console = console
         self.started = monotonic()
 
-    def frame(self, *, final=False):
+    def frame(self, *, final=False, show_elapsed=True):
         from time import monotonic
         from vigil.progress import duration
         from rich.panel import Panel
@@ -121,8 +121,8 @@ class WorkflowDisplay:
                 lines.append(row)
         done = sum(state not in {"pending", "running", "waiting"} for state in self.states)
         lines.append(Text(phrase("Étapes traitées", "Steps processed") +
-                          f" : {done}/{len(self.names)} · " +
-                          phrase("Durée", "Elapsed") + " : " + duration(monotonic()-self.started),
+                          f" : {done}/{len(self.names)}" +
+                          (" · " + phrase("Durée", "Elapsed") + " : " + duration(monotonic()-self.started) if show_elapsed else ""),
                           style="cyan"))
         if self.detail and not final:
             lines.append(Text(self.detail, style="cyan"))
