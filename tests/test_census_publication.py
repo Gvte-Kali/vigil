@@ -1,10 +1,14 @@
+import base64
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
+from typer.testing import CliRunner
+
 from vigil import storage
+from vigil.cli import app
 from vigil.source_index import publish_census
 
 
@@ -53,3 +57,24 @@ class CensusPublicationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ambiguous"):
             self.publish([self.mount, dict(self.mount, mountpoint="/investigation/b")], [])
         self.recheck.assert_not_called()
+
+    def test_cli_reads_saved_index_offline_and_enforces_case_scope(self):
+        self.publish([self.mount], [(b"/investigation/a/normal", 1, "text/plain"),
+                                    (b"/investigation/a/raw-\xff", 2, "text/plain")])
+        runner = CliRunner()
+        options = ["--db", str(self.state)]
+        result = runner.invoke(app, ["--json", "cases", "snapshots", self.case, *options])
+        self.assertEqual(result.exit_code, 0, result.output)
+        snapshot, = json.loads(result.output)
+        command = ["--json", "cases", "index-files", self.case,
+                   snapshot["source_id"], snapshot["snapshot_id"], *options]
+        result = runner.invoke(app, [*command, "--offset", "1", "--limit", "1"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        row, = json.loads(result.output)
+        self.assertEqual(base64.b64decode(row["path_base64"]), b"raw-\xff")
+        with storage.database(self.state) as connection:
+            another_case = storage.create_case(connection, "Another Case", "Analyst")
+        command[3] = another_case
+        result = runner.invoke(app, command)
+        self.assertEqual(result.exit_code, 1, result.output)
+        self.assertIn("unknown index snapshot", result.output)

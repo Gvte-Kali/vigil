@@ -1250,3 +1250,10 @@ Recensement, publication et export/purge rejoués après les derniers
 ajustements du staging. Syntaxe Bash et git diff --check réussis.
 CI GitHub de 9952bd5 : antivirus 48108395723 et localisation 48108395956
 réussis. Fixtures uniquement ; aucune recette du montage physique.
+
+8 décembre 2026 — R2, consultation hors montage
+Base 94e2b7e. Tests locaux : publication et consultation 4/4, CLI
+17/17, shell interactif 7/7. La fixture lit une page de fichiers en JSON,
+vérifie l’octet non UTF-8 après décodage Base64 et refuse une autre affaire.
+CI de 94e2b7e : antivirus 48109255094, localisation 48109255332,
+CLI 48109255141 et shell 48109254973 réussis. Aucune recette physique.

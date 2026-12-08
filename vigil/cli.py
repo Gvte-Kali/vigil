@@ -1,4 +1,5 @@
 """Vigil 2.0 commands, usable without Qt or a desktop session."""
+import base64
 import json
 import io
 import os
@@ -23,7 +24,7 @@ from typer.core import TyperGroup, TyperCommand, TyperArgument
 from typer.main import get_command
 
 from .report_settings import DocumentLanguage, ReportLanguage, get_report_language, set_report_language
-from . import clamav, device_manager, storage
+from . import clamav, device_manager, source_index, storage
 from .quick_actions import scan_command
 from .case_export import export_case
 from .case_import import import_archive, verify_archive
@@ -501,6 +502,38 @@ def list_cases(db: DatabaseOption = None):
             rows = connection.execute("SELECT * FROM cases WHERE id NOT IN (SELECT case_id FROM deleted_cases) ORDER BY created_at, id")
             result = [dict(row) for row in rows]
         emit(result, "cases.list")
+
+
+@cases.command("snapshots", cls=CompactCommand, help="List a case's saved file inventories.",
+               epilog="Example: vigil cases snapshots CASE_ID")
+def case_snapshots(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
+                   db: DatabaseOption = None):
+    with command():
+        emit(source_index.list_snapshots(db or storage.default_database(), case_id), "cases.snapshots")
+
+
+@cases.command("index-files", cls=CompactCommand, help="Read files from a saved inventory.",
+               epilog="Example: vigil --json cases index-files CASE_ID SOURCE_ID SNAPSHOT_ID")
+def case_index_files(
+    case_id: Annotated[str, typer.Argument(help="Case identifier.")],
+    source_id: Annotated[str, typer.Argument(help="Source identifier from snapshots.")],
+    snapshot_id: Annotated[str, typer.Argument(help="Saved inventory identifier.")],
+    limit: Annotated[int, typer.Option(min=1, max=1000, help="Maximum rows to return.")] = 100,
+    offset: Annotated[int, typer.Option(min=0, help="Start after this many rows.")] = 0,
+    db: DatabaseOption = None,
+):
+    with command():
+        rows = source_index.list_indexed_files(
+            db or storage.default_database(), case_id, source_id, snapshot_id, limit=limit, offset=offset,
+        )
+        for row in rows:
+            path = row.pop("relative_path")
+            row["path"] = "".join(
+                char if char.isprintable() and char != "\\" else ascii(char)[1:-1]
+                for char in os.fsdecode(path)
+            )
+            row["path_base64"] = base64.b64encode(path).decode("ascii")
+        emit(rows, "cases.index-files")
 
 
 @cases.command("verify-archive", cls=CompactCommand, help="Verify an exported case archive.",

@@ -130,6 +130,12 @@ def render_result(kind, data, console=None):
     elif kind == "reports.list":
         table(console, "Case reports", ("Type", "PDF"),
               ((row["kind"] or None, row["path"]) for row in data), empty="No case PDFs.")
+    elif kind == "cases.snapshots":
+        table(console, "Saved inventories", ("Snapshot", "Source", "Status", "Created"),
+              ((r["snapshot_id"], r["source_id"], r["status"], r["created_at"]) for r in data))
+    elif kind == "cases.index-files":
+        table(console, "Indexed files", ("Partition", "Path", "Size", "MIME"),
+              ((r["partition_id"], r["path"], size(r["size"]), r["mime_type"]) for r in data))
     elif kind == "cases.list":
         table(console, f"Cases — {len(data)}", ("Name", "Case ID", "Created"),
               ((r.get("name"), r.get("id"), r.get("created_at")) for r in data), empty="No cases.")

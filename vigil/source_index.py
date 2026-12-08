@@ -62,3 +62,35 @@ def publish_census(state, case_id, operator, mounts, files, digest, status, *, a
         storage.audit(connection, operator, case_id, "source.census", {
             "snapshots": published, "inventory": artifact, "inventory_sha256": digest, "status": status,
         })
+
+
+def list_snapshots(state, case_id):
+    """List a case's persisted inventories independently of attached media."""
+    with storage.database(state) as connection:
+        storage.require_active_case(connection, case_id)
+        return [dict(row) for row in connection.execute(
+            """SELECT source_id, id AS snapshot_id, format_version, status,
+                      created_at, inventory_sha256
+               FROM index_snapshots
+               WHERE case_id = ?
+               ORDER BY created_at DESC, source_id, id""", (case_id,),
+        )]
+
+
+def list_indexed_files(state, case_id, source_id, snapshot_id, *, limit=100, offset=0):
+    """Read one page of records with bytes preserved and scope enforced."""
+    if not 1 <= limit <= 1000 or not 0 <= offset < 2**63:
+        raise ValueError("invalid indexed file page")
+    key = (case_id, source_id, snapshot_id)
+    with storage.database(state) as connection:
+        storage.require_active_case(connection, case_id)
+        if connection.execute(
+            "SELECT 1 FROM index_snapshots WHERE case_id = ? AND source_id = ? AND id = ?", key,
+        ).fetchone() is None:
+            raise ValueError("unknown index snapshot in this case")
+        return [dict(row) for row in connection.execute(
+            """SELECT partition_id, relative_path, size, mime_type FROM indexed_files
+               WHERE case_id = ? AND source_id = ? AND snapshot_id = ?
+               ORDER BY partition_id, relative_path
+               LIMIT ? OFFSET ?""", (*key, limit, offset),
+        )]
