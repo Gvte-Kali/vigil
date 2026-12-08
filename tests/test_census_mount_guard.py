@@ -16,7 +16,8 @@ class CensusMountGuardTest(unittest.TestCase):
             "30 1 8:1 / /investigation/disk\\0401 ro - ext4 /dev/sda1 ro",
             "31 1 8:2 / /investigation-old rw - ext4 /dev/sda2 rw",
         ]))
-        self.assertEqual(records, [("8:1", "/investigation/disk 1", ["ro"], "/dev/sda1")])
+        self.assertEqual([row["mount_id"] for row in records], [30])
+        self.assertEqual(records[0]["mountpoint"], "/investigation/disk 1")
 
     def test_requires_matching_block_device_and_parent_read_only(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -31,7 +32,9 @@ class CensusMountGuardTest(unittest.TestCase):
             parent_mode = partition.parent / "ro"
             parent_mode.write_text("0\n")
             (root / "8:1").symlink_to(partition)
-            record = ("8:1", "/investigation/device", ["ro"], "/dev/sda1")
+            record, = guard.mount_records([
+                "30 1 8:1 / /investigation/device ro - ext4 /dev/sda1 ro",
+            ])
             device = SimpleNamespace(st_mode=stat.S_IFBLK, st_rdev=2049)
             original = Path.stat
 
@@ -40,8 +43,15 @@ class CensusMountGuardTest(unittest.TestCase):
 
             with patch.object(Path, "stat", stat_fixture):
                 with self.assertRaisesRegex(ValueError, "Unexpected block protection"):
-                    guard.validate_mounts([record], root)
+                    guard.verified_mounts([record], root)
                 parent_mode.write_text("1\n")
-                self.assertEqual(guard.validate_mounts([record], root), ["/investigation/device"])
+                verified = guard.verified_mounts([record], root)
+                self.assertEqual(verified[0]["mountpoint"], "/investigation/device")
+                self.assertEqual(guard.verified_mounts([record], root, expected=verified), verified)
+                with self.assertRaisesRegex(ValueError, "device context changed"):
+                    guard.verified_mounts([dict(record, mount_id=31)], root, expected=verified)
+                (partition.parent / "diskseq").write_text("6\n")
+                with self.assertRaisesRegex(ValueError, "device context changed"):
+                    guard.verified_mounts([record], root, expected=verified)
                 with self.assertRaisesRegex(ValueError, "block device identity changed"):
-                    guard.validate_mounts([("8:2", *record[1:])], root)
+                    guard.verified_mounts([dict(record, major_minor="8:2")], root)

@@ -1239,3 +1239,14 @@ requête historique 2/2, audit de formats 2/2, localisation 7/7.
 La fixture de recensement vérifie les octets et le MIME de chaque chemin
 ainsi que le signalement des omissions de la sortie TSV. Point de montage
 simulé, aucune recette physique.
+
+8 décembre 2026 — R2, publication de l’instantané sous le verrou du montage
+Base 9952bd5, Debian 13 Cloud, Python 3.12.14, Qt offscreen.
+Suite complète intermédiaire : 398 exécutés, 392 réussis, 4 échecs et
+2 erreurs connus (CLI import historique, Qt, barre Rich, préambule sudo),
+0 ignoré. Suites ciblées : publication 3/3, garde 2/2, recensement 3/3,
+intégrité du montage 6/6, export et purge 6/6, outils 17/17, actions 4/4.
+Recensement, publication et export/purge rejoués après les derniers
+ajustements du staging. Syntaxe Bash et git diff --check réussis.
+CI GitHub de 9952bd5 : antivirus 48108395723 et localisation 48108395956
+réussis. Fixtures uniquement ; aucune recette du montage physique.

@@ -28,9 +28,7 @@ class WorkspaceToolsTest(unittest.TestCase):
                 if action == "mount":
                     self.assertIn("usb_workflow.py", wrapper)
                     command = next(value.split("=", 1)[1] for value in argv if value.startswith("VIGIL_USB_COMMAND="))
-                    self.assertEqual(command.count("VIGIL_CASE_CENSUS=1"), 2)
-                    self.assertIn('VIGIL_CASE_CENSUS=1 /usr/bin/bash "$@"', command)
-                    self.assertIn("--no-dedup --no-checksafe", command)
+                    self.assertIn('VIGIL_CASE_CENSUS=1 VIGIL_CENSUS_CHAINED=1 /usr/bin/bash "$@"', command)
                     self.assertIn("VIGIL_CASE_INTEGRITY=deferred", argv)
                     full = legacy_mount_command("mount", root / "cases.sqlite", case,
                                                 "../case", "Alice", integrity="full")

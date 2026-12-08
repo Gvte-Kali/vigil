@@ -54,6 +54,9 @@ def purge_case(state, case_id):
                 moved.append((path, staged))
             connection.execute("DELETE FROM evidence WHERE case_id = ?", (case_id,))
             connection.execute("DELETE FROM audit WHERE case_id = ?", (case_id,))
+            for table in ("indexed_files", "index_snapshot_partitions", "index_snapshots",
+                          "source_partitions", "sources"):
+                connection.execute(f"DELETE FROM {table} WHERE case_id = ?", (case_id,))
             connection.execute("DELETE FROM cases WHERE id = ?", (case_id,))
     except BaseException:
         for path, staged in reversed(moved):

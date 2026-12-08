@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""List mounts whose identity and RO protections were verified by Vigil Core."""
+"""Verify the investigation mount set before and after the census."""
 import json
 import os
 import sys
@@ -7,50 +7,66 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vigil.device_manager import verify_resource
-from vigil.system_info import decode_mount as decode
+from vigil.system_info import decode_mount as decode  # used by vigil_mount_integrity
 from vigil.system_info import mount_records as core_mount_records
 
 
+SESSION_FIELDS = (
+    "mountpoint", "mount_id", "major_minor", "disk_sequence", "path", "disk",
+    "capacity", "filesystem", "mount_mode", "block_mode", "disk_mode",
+)
+
+
 def mount_records(lines):
-    for row in core_mount_records(lines):
-        if row["zone"] == "/investigation":
-            yield row["major_minor"], row["mountpoint"], row["mode"], row["path"]
+    return (row for row in core_mount_records(lines) if row["zone"] == "/investigation")
 
 
-def validate_mounts(records, block_path=Path("/sys/dev/block"), *, expected=None):
-    targets = []
+def verified_mounts(records, block_path=Path("/sys/dev/block"), *, expected=None):
+    mounts = {}
     if expected is not None:
         expected = {row["mountpoint"]: row for row in expected}
-    for identity, target, options, source in records:
-        if target in targets:
+    for record in records:
+        target = record["mountpoint"]
+        if target in mounts:
             raise ValueError(f"{target}: ambiguous mount / montage ambigu")
-        verified = verify_resource({
-            "zone": "/investigation", "major_minor": identity, "mountpoint": target,
-            "mode": options, "path": source,
-        }, block_path=block_path)
+        verified = verify_resource(record, block_path=block_path)
         if not verified["verified"]:
             raise ValueError(f"{target}: {verified['error']}")
         if expected is not None:
             previous = expected.get(target, {})
-            if any(previous.get(key) != verified[key] for key in ("major_minor", "disk_sequence", "path")):
+            fields = {"major_minor", "disk_sequence", "path"} | (set(previous) & set(SESSION_FIELDS))
+            if any(previous.get(key) != verified[key] for key in fields):
                 raise ValueError(f"{target}: device context changed / contexte périphérique modifié")
-        targets.append(target)
-    if not targets or expected is not None and set(targets) != set(expected):
+        mounts[target] = {key: verified[key] for key in SESSION_FIELDS}
+    if not mounts or expected is not None and set(mounts) != set(expected):
         raise ValueError("Investigation mounts changed or missing / montages d’investigation modifiés ou absents")
-    return targets
+    return list(mounts.values())
+
+
+def read_mounts():
+    with Path("/proc/self/mountinfo").open(encoding="utf-8", errors="surrogateescape") as stream:
+        return list(mount_records(stream))
+
+
+def recheck_mounts(expected):
+    return verified_mounts(read_mounts(), expected=expected)
 
 
 def main():
+    arguments = sys.argv[1:]
     try:
-        with Path("/proc/self/mountinfo").open(encoding="utf-8", errors="surrogateescape") as stream:
-            records = list(mount_records(stream))
-        if sys.argv[1:] == ["--before-mount"]:
-            if records:
+        if arguments == ["--before-mount"]:
+            if read_mounts():
                 raise ValueError("/investigation already contains a mount; unmount before starting")
-        else:
-            context = os.environ.get("VIGIL_DEVICE_CONTEXT")
-            for target in validate_mounts(records, expected=json.loads(context) if context else None):
-                sys.stdout.buffer.write(os.fsencode(target) + b"\0")
+            return 0
+        if arguments and (len(arguments) != 2 or arguments[0] != "--capture"):
+            raise ValueError("invalid census mount guard arguments")
+        context = os.environ.get("VIGIL_DEVICE_CONTEXT")
+        mounts = verified_mounts(read_mounts(), expected=json.loads(context) if context else None)
+        if arguments:
+            Path(arguments[1]).write_text(json.dumps(mounts), encoding="utf-8")
+        for mount in mounts:
+            sys.stdout.buffer.write(os.fsencode(mount["mountpoint"]) + b"\0")
     except (OSError, ValueError) as error:
         print(f"Recensement automatique / Automatic census: {error}", file=sys.stderr)
         return 1

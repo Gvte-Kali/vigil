@@ -202,7 +202,7 @@ log_action() {
 # --- Verification des dependances ---
 
 MISSING=0
-for cmd in file find python3; do
+for cmd in file find python3 xargs; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         echo -e "${RED}❌ Outil requis absent : $cmd${NC}"
         MISSING=$((MISSING + 1))
@@ -227,7 +227,7 @@ MOUNTED_DIRS=0
 MOUNT_INFO=""
 CENSUS_ROOTS=()
 if [ "${VIGIL_CASE_CENSUS:-}" = "1" ]; then
-    if ! python3 -I "$VIGIL_BASE/scripts/analyse/vigil_census_mount_guard.py" > "$WORK_DIR/mounts"; then
+    if ! python3 -I "$VIGIL_BASE/scripts/analyse/vigil_census_mount_guard.py" --capture "$WORK_DIR/mount-context.json" > "$WORK_DIR/mounts"; then
         fail "Recensement automatique refusé : protections ou identité non confirmées."
     fi
     mapfile -d '' -t CENSUS_ROOTS < "$WORK_DIR/mounts"
@@ -340,6 +340,7 @@ import sys
 import json
 import sqlite3
 import hashlib
+import tempfile
 from datetime import datetime, timezone
 
 (raw_list, mime_results, out_json, date_analysis,
@@ -615,7 +616,16 @@ if no_project or (active_project and active_project != "(no-project)"):
     # On evite d'ecraser une base precedente : suffixe horodate.
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S") + "_" + run_suffix
     db_path = os.path.join(project_dir, f"census_{stamp}.sqlite")
-    conn = sqlite3.connect(db_path)
+    mount_context = Path(raw_list).with_name("mount-context.json")
+    mounts = []
+    if os.environ.get("VIGIL_CASE_CENSUS") == "1":
+        from vigil_census_mount_guard import recheck_mounts
+
+        mounts = json.loads(mount_context.read_text(encoding="utf-8"))
+        recheck_mounts(mounts)
+    index_staging = tempfile.TemporaryDirectory(prefix=".census-", dir=project_dir)
+    stage_index = Path(index_staging.name) / "index.sqlite"
+    conn = sqlite3.connect(stage_index)
     cur = conn.cursor()
     cur.execute("""
         CREATE TABLE IF NOT EXISTS inventory_meta (
@@ -679,6 +689,16 @@ if no_project or (active_project and active_project != "(no-project)"):
           vigil_version, "partial" if inventory_errors else "complete",
           len(inventory_errors), find_status))
     inv_id = cur.lastrowid
+    cur.execute("""CREATE TABLE inventory_mounts (
+        inventory_id INTEGER NOT NULL REFERENCES inventory_meta(id),
+        mountpoint BLOB NOT NULL,
+        context TEXT NOT NULL,
+        PRIMARY KEY (inventory_id, mountpoint)
+    )""")
+    cur.executemany("INSERT INTO inventory_mounts VALUES (?, ?, ?)", (
+        (inv_id, os.fsencode(mount["mountpoint"]), json.dumps(mount)) for mount in mounts
+    ))
+
     cur.executemany("""
         INSERT INTO inventory_errors (inventory_id, stage, path, message)
         VALUES (?, ?, ?, ?)
@@ -743,17 +763,43 @@ if no_project or (active_project and active_project != "(no-project)"):
 
     # Signature de la base SQLite (livrable forensique) : SHA-256 + horodatage.
     sha = hashlib.sha256()
-    with open(db_path, "rb") as fh:
+    with stage_index.open("rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             sha.update(chunk)
     db_sha256 = sha.hexdigest()
     sig_path = os.path.join(project_dir, f"census_{stamp}.sqlite.sha256")
-    with open(sig_path, "w", encoding="utf-8") as fh:
+    stage_signature = stage_index.with_suffix(".sqlite.sha256")
+    with stage_signature.open("w", encoding="utf-8") as fh:
         fh.write(f"{db_sha256}  census_{stamp}.sqlite\n")
         _projet_sig = (f"projet {active_project}"
                        if not no_project else "sans projet (chasse)")
         fh.write(f"# Signé le {ended_at} par {active_user} "
                  f"(entité {active_entity}, {_projet_sig})\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    try:
+        os.replace(stage_signature, sig_path)
+        os.replace(stage_index, db_path)
+        index_staging.cleanup()
+        if mounts and os.environ.get("VIGIL_CENSUS_CHAINED") == "1":
+            from vigil.source_index import publish_census
+
+            project_fd = os.open(project_dir, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(project_fd)
+            finally:
+                os.close(project_fd)
+            publish_census(
+                Path(os.environ["VIGIL_CENSUS_STATE"]), os.environ["VIGIL_CENSUS_CASE"],
+                active_user, mounts,
+                ((rec["path_bytes"], rec["size"], mime_types[i]) for i, rec in enumerate(records)),
+                db_sha256, "partial" if inventory_errors else "complete",
+                artifact=Path(db_path).name, recheck=recheck_mounts,
+            )
+    except Exception:
+        Path(db_path).unlink(missing_ok=True)
+        Path(sig_path).unlink(missing_ok=True)
+        raise
     print(f"  Base SQLite : {db_path}")
     print(f"  Signature SHA-256 : {db_sha256}")
     if no_project:

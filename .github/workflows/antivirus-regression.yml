@@ -45,6 +45,11 @@ on:
       - "tests/test_workspace_tools.py"
       - "vigil/storage.py"
       - "tests/test_source_index_migration.py"
+      - "tests/test_census_publication.py"
+      - "tests/test_census_mount_guard.py"
+      - "tests/test_case_export.py"
+      - "scripts/analyse/vigil_census_mount_guard.py"
+      - "vigil/source_index.py"
       - "tests/test_format_audit_characterization.py"
       - "tests/test_mount_integrity.py"
       - "tests/test_scan_progress.py"
@@ -112,6 +117,9 @@ jobs:
           python -m unittest discover -s tests -p test_case_actions.py -v
           python -m unittest discover -s tests -p test_census_partial.py -v
           python -m unittest discover -s tests -p test_source_index_migration.py -v
+          python -m unittest discover -s tests -p test_census_publication.py -v
+          python -m unittest discover -s tests -p test_census_mount_guard.py -v
+          python -m unittest discover -s tests -p test_case_export.py -v
           python -m unittest discover -s tests -p test_format_audit_characterization.py -v
           python -m unittest discover -s tests -p test_operation_presentation.py -v
           python -m unittest discover -s tests -p test_scan_progress.py -v

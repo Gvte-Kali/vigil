@@ -754,4 +754,10 @@ fi
         # Keep the existing partial/failure return code instead of announcing success.
         printf '%s\n' "$(vigil_text 'Montage incomplet ou refusé.' 'Mount incomplete or refused.')"
     fi
+    if [ "$mount_status" -eq 0 ] && [ "$mounted_any" -eq 1 ] && [ "${VIGIL_CENSUS_CHAINED:-0}" = 1 ]; then
+        # Keep the mount lease until the census finishes.
+        /usr/bin/bash "$VIGIL_BASE/scripts/analyse/vigil_census.sh" \
+            --no-dedup --no-checksafe --user "$VIGIL_ACTIVE_USER"
+        exit "$?"
+    fi
     exit "$mount_status"

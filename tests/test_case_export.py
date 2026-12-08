@@ -12,6 +12,7 @@ from vigil import storage
 from vigil.case_export import export_case
 from vigil.case_removal import purge_case
 from vigil.reporting import case_report
+from vigil.source_index import publish_census
 
 
 class CaseExportTest(unittest.TestCase):
@@ -154,6 +155,12 @@ class CaseExportTest(unittest.TestCase):
             with storage.database(state) as connection:
                 case = storage.create_case(connection, "Imported", "Alice", legacy_path=str(legacy))
                 other = storage.create_case(connection, "Other", "Alice")
+            mount = {"disk": "/dev/sdb", "disk_sequence": "1", "major_minor": "8:17",
+                     "mountpoint": "/investigation/media", "capacity": 4096, "filesystem": "ext4"}
+            for case_id in (case, other):
+                publish_census(state, case_id, "Alice", [mount],
+                               [(b"/investigation/media/file", 1, "text/plain")],
+                               "a" * 64, "complete", artifact="census_test.sqlite", recheck=lambda mounts: None)
             record = storage.register_file(state, case, source, "Alice")
             copy = storage.evidence_copy_path(state, case, record["id"])
             local_report = case_report(state, case)
@@ -168,5 +175,7 @@ class CaseExportTest(unittest.TestCase):
             self.assertEqual(source.read_bytes(), b"fixture")
             with storage.database(state) as connection:
                 self.assertEqual(connection.execute("SELECT id FROM cases").fetchone()[0], other)
+                self.assertEqual([row[0] for row in connection.execute(
+                    "SELECT case_id FROM indexed_files")], [other])
                 self.assertIsNone(connection.execute(
                     "SELECT 1 FROM audit WHERE case_id = ?", (case,)).fetchone())

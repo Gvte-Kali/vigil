@@ -1,0 +1,64 @@
+"""Publish a verified mount census to the investigation's source index."""
+
+import os
+from collections import defaultdict
+from uuid import uuid4
+
+from . import storage
+
+
+def publish_census(state, case_id, operator, mounts, files, digest, status, *, artifact, recheck):
+    """Record new source observations without inferring identity across mounts."""
+    by_disk = defaultdict(list)
+    partitions = {}
+    seen_devices = set()
+    for mount in mounts:
+        target = os.fsencode(mount["mountpoint"])
+        device = (mount["disk"], mount["disk_sequence"], mount["major_minor"])
+        if target in partitions or device in seen_devices:
+            raise ValueError("ambiguous census partition")
+        seen_devices.add(device)
+        partitions[target] = (uuid4().hex, [])
+        by_disk[device[:2]].append((target, mount))
+    if not partitions:
+        raise ValueError("census has no verified mount")
+
+    for path, size, mime in files:
+        parent = path.rpartition(b"/")[0]
+        while parent and parent not in partitions:
+            parent = parent.rpartition(b"/")[0]
+        if parent not in partitions:
+            raise ValueError("census path belongs to no verified mount")
+        partitions[parent][1].append((path[len(parent) + 1:], size, mime))
+
+    captured_at = storage.utc_now()
+    published = []
+    with storage.database(state) as connection:
+        storage.require_active_case(connection, case_id)
+        for disk_mounts in by_disk.values():
+            source_id, snapshot_id = uuid4().hex, uuid4().hex
+            source_key = (case_id, source_id)
+            snapshot_key = (*source_key, snapshot_id)
+            connection.execute("INSERT INTO sources VALUES (?, ?, 'block', ?)", (*source_key, captured_at))
+            connection.execute(
+                "INSERT INTO index_snapshots VALUES (?, ?, ?, 2, ?, ?, ?)",
+                (*snapshot_key, status, captured_at, digest),
+            )
+            for target, mount in disk_mounts:
+                partition_id, entries = partitions[target]
+                connection.execute(
+                    """INSERT INTO source_partitions
+                       (case_id, source_id, id, byte_length, filesystem_type)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (*source_key, partition_id, mount["capacity"], mount["filesystem"]),
+                )
+                connection.execute("INSERT INTO index_snapshot_partitions VALUES (?, ?, ?, ?)",
+                                   (*snapshot_key, partition_id))
+                connection.executemany("INSERT INTO indexed_files VALUES (?, ?, ?, ?, ?, ?, ?)", (
+                    (*snapshot_key, partition_id, path, size, mime) for path, size, mime in entries
+                ))
+            published.append({"source_id": source_id, "snapshot_id": snapshot_id})
+        recheck(mounts)
+        storage.audit(connection, operator, case_id, "source.census", {
+            "snapshots": published, "inventory": artifact, "inventory_sha256": digest, "status": status,
+        })

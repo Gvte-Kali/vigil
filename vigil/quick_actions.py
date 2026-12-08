@@ -185,28 +185,22 @@ def legacy_mount_command(operation, state, case_id, name, operator, *, run_id=No
 
     wrapper = '/usr/bin/sudo -v && exec /usr/bin/bash "$@"'
     if operation == "mount":
-        wrapper = (
+        context.extend((f"VIGIL_CENSUS_STATE={state.absolute()}", f"VIGIL_CENSUS_CASE={case_id}"))
+        inner = (
             '/usr/bin/python3 -I "$VIGIL_BASE/scripts/analyse/vigil_census_mount_guard.py" '
-            '--before-mount && /usr/bin/sudo -v && /usr/bin/env VIGIL_CASE_CENSUS=1 /usr/bin/bash "$@" && '
-            '/usr/bin/env VIGIL_CASE_CENSUS=1 VIGIL_CENSUS_CHAINED=1 /usr/bin/bash '
-            '"$VIGIL_BASE/scripts/analyse/vigil_census.sh" --no-dedup --no-checksafe --user "$VIGIL_ACTIVE_USER"; '
+            '--before-mount && /usr/bin/env VIGIL_CASE_CENSUS=1 VIGIL_CENSUS_CHAINED=1 /usr/bin/bash "$@"; '
             f'rc=$?; {SYNC_REPORTS} || {{ [ "$rc" -ne 0 ] || rc=1; }}; exit "$rc"'
         )
         # Authenticate before starting the renderer, so a password prompt is
         # never captured or hidden. The original guard still runs in the child.
-        wrapper = (
-            '/usr/bin/sudo -v && exec "$VIGIL_WORKFLOW_PYTHON" "$VIGIL_BASE/vigil/usb_workflow.py" '
-            '/usr/bin/bash -c "$VIGIL_USB_COMMAND" vigil "$@"'
-        ) if not os.environ.get("VIGIL_RENDER_SOCKET") else wrapper
-        if "VIGIL_USB_COMMAND" in wrapper:
-            inner = (
-                '/usr/bin/python3 -I "$VIGIL_BASE/scripts/analyse/vigil_census_mount_guard.py" '
-                '--before-mount && /usr/bin/env VIGIL_CASE_CENSUS=1 /usr/bin/bash "$@" && '
-                '/usr/bin/env VIGIL_CASE_CENSUS=1 VIGIL_CENSUS_CHAINED=1 /usr/bin/bash '
-                '"$VIGIL_BASE/scripts/analyse/vigil_census.sh" --no-dedup --no-checksafe --user "$VIGIL_ACTIVE_USER"; '
-                f'rc=$?; {SYNC_REPORTS} || {{ [ "$rc" -ne 0 ] || rc=1; }}; exit "$rc"'
+        if not os.environ.get("VIGIL_RENDER_SOCKET"):
+            wrapper = (
+                '/usr/bin/sudo -v && exec "$VIGIL_WORKFLOW_PYTHON" "$VIGIL_BASE/vigil/usb_workflow.py" '
+                '/usr/bin/bash -c "$VIGIL_USB_COMMAND" vigil "$@"'
             )
             context.extend((f"VIGIL_WORKFLOW_PYTHON={sys.executable}", f"VIGIL_USB_COMMAND={inner}"))
+        else:
+            wrapper = '/usr/bin/sudo -v && ' + inner
     if operation == "unmount" and not os.environ.get("VIGIL_RENDER_SOCKET"):
         fr = os.environ.get("VIGIL_LANG", "fr") != "en"
         steps = (["Inventaire des supports", "Vérification d’intégrité et démontage", "Nettoyage et vérification finale"]
