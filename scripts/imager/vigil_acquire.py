@@ -148,6 +148,8 @@ def raw_input(prompt):
 
 def stage(index, state, detail=""):
     if os.environ.get("VIGIL_ACQUISITION_WORKFLOW") == "1":
+        if detail:
+            workflow_event("log", index=index, lines=[detail])
         workflow_event("step", index=index, state=state, detail=detail)
 
 BLOCK_RO_SET = 0x125D
@@ -312,7 +314,7 @@ def transfer(source, target, size, timings=None, *, clone_context=None):
             except OSError:
                 pass
     target.seek(0)
-    if not graphical_acquisition():
+    if os.environ.get("VIGIL_RAW_WORKFLOW") != "1" and not graphical_acquisition():
         print(tr("\nRelecture de la destination et calcul du SHA-256", "\nReading back the destination and calculating SHA-256"), flush=True)
     start = time.monotonic()
     actual = checksum(target, size, label=tr("Vérification SHA-256", "SHA-256 verification"),
@@ -581,7 +583,10 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
     elif external:
         mode = "2"
     else:
-        triage_command("destinations", SCRIPT_DIR)
+        if os.environ.get("VIGIL_RAW_WORKFLOW") == "1":
+            workflow_event("log", index=2, lines=[tr("1 · Dossier local", "1 · Local folder"), tr("2 · Partition USB externe", "2 · External USB partition"), tr("Q · Annuler", "Q · Cancel")])
+        else:
+            triage_command("destinations", SCRIPT_DIR)
         mode = raw_input(terminal_style(tr("Choix : ", "Choice: "), "1;96")).strip()
     if mode not in {"1", "2"}:
         raise InterruptedError(tr("Imagerie annulée.", "Imaging cancelled."))
@@ -598,20 +603,28 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
     destination = local if mode == "1" else selected["name"]
     stage(2, "ok", menu_text(destination))
     stage(3, "waiting")
-    triage_command(
-        "confirm", SCRIPT_DIR, tr("Confirmation de l’imagerie", "Confirm imaging"),
-        f"{menu_text(source['name'])} · {menu_size(size)}", menu_text(destination),
-        tr("Une image sera écrite sur la destination.", "An image will be written to the destination."), "1;93",
-    )
+    if os.environ.get("VIGIL_RAW_WORKFLOW") == "1":
+        workflow_event("log", index=3, lines=[
+            tr("Source", "Source") + " : " + menu_text(source["name"]) + " · " + menu_size(size),
+            tr("Destination", "Destination") + " : " + menu_text(destination),
+            tr("Une image sera écrite sur la destination.", "An image will be written to the destination.")])
+    else:
+        triage_command(
+            "confirm", SCRIPT_DIR, tr("Confirmation de l’imagerie", "Confirm imaging"),
+            f"{menu_text(source['name'])} · {menu_size(size)}", menu_text(destination),
+            tr("Une image sera écrite sur la destination.", "An image will be written to the destination."), "1;93",
+        )
     if filename is None:
         filename = raw_input(terminal_style(tr("Nom de l’image [acquisition.raw] : ", "Image filename [acquisition.raw] : "), "1;96")).strip() or "acquisition.raw"
         if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,170}", filename):
             filename += ".raw"
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,170}\.raw", filename):
         raise ValueError(tr("Nom attendu : nom-image.raw (lettres, chiffres, points, tirets).", "Expected image-name.raw (letters, digits, dots and hyphens)."))
+    if os.environ.get("VIGIL_RAW_WORKFLOW") == "1":
+        workflow_event("log", index=3, lines=[tr("Nom de l’image", "Image filename") + " : " + filename])
     if raw_input(terminal_style(tr("Saisissez COPIER pour lancer l’acquisition : ", "Type COPIER to start acquisition : "), "1;96")).strip() != "COPIER":
         raise InterruptedError(tr("Imagerie annulée.", "Imaging cancelled."))
-    with (nullcontext() if os.environ.get("VIGIL_RAW_WORKFLOW") == "1" else acquisition_display()):
+    with (nullcontext() if os.environ.get("VIGIL_RAW_CHILD") == "1" else acquisition_display()):
         stage(3, "running")
         if os.environ.get("VIGIL_ACQUISITION_WORKFLOW") != "1":
             begin_acquisition()
