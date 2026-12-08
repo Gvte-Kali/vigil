@@ -245,6 +245,21 @@ echo ""
 fi
 
 # Resolve the same Vigil profile regardless of operator or scan mode.
+if [ "${VIGIL_AV_STEP_WORKFLOW:-0}" = 1 ]; then
+    . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-render-session.sh"
+fi
+av_scan_stage=7
+av_scan_finish() {
+    local rc=$1
+    [ "${VIGIL_AV_STEP_WORKFLOW:-0}" = 1 ] || return 0
+    if [ "$rc" -eq 0 ]; then
+        vigil_workflow_step "$av_scan_stage" ok
+    else
+        vigil_workflow_step "$av_scan_stage" failed
+        if [ "$av_scan_stage" -eq 7 ]; then vigil_workflow_step 8 skipped; fi
+    fi
+}
+trap 'rc=$?; av_scan_finish "$rc"' EXIT
 clamav_core="$(dirname -- "$0")/../../vigil/clamav.py"
 DB_DIR=$(python3 "$clamav_core" directory) || exit 1
 export VIGIL_CLAMAV_DB_DIR="$DB_DIR"
@@ -277,12 +292,12 @@ flock -sn "$signature_fd" || { echo "ClamAV update in progress / Mise à jour Cl
 python3 "$clamav_core" verify-log "$signature_log" || exit 1
 CLAMSCAN=$(command -v clamscan) || exit 1
 if [ "${VIGIL_AV_STEP_WORKFLOW:-0}" = 1 ]; then
-    . "$(dirname -- "${BASH_SOURCE[0]}")/../lib/vigil-render-session.sh"
     vigil_workflow_log 7 "ClamAV : ${VIGIL_SCAN_ENGINE:-—}"
     vigil_workflow_log 7 "$(vigil_text Signatures Signatures) : ${VIGIL_SCAN_SIGNATURES:-—}"
     vigil_workflow_step 7 ok
     vigil_workflow_step 8 running
 fi
+av_scan_stage=8
 echo ""
 
 # --- Lister les dossiers disponibles dans /investigation ---
@@ -486,7 +501,7 @@ cleanup_tmp_logs() {
         rm -f "$f" 2>/dev/null || true
     done
 }
-trap cleanup_tmp_logs EXIT
+trap 'rc=$?; cleanup_tmp_logs; av_scan_finish "$rc"' EXIT
 # Enumerate each selected target once, before scanning, for cumulative progress.
 declare -A target_counts=() target_readable=()
 valid_targets=()
