@@ -250,6 +250,25 @@ class RenderSessionTest(unittest.TestCase):
             if not expected:
                 self.assertIn("ECRASER", output.getvalue())
 
+    def test_selection_context_precedes_frame_and_cursor_follows_prompt(self):
+        from vigil.triage_view import triage_frame
+        for french in (True, False):
+            with self.subTest(french=french):
+                output = io.StringIO()
+                console = Console(file=output, width=100, color_system=None)
+                prompt = "Votre choix ›" if french else "Your choice ›"
+                title = "Sélection du support" if french else "Media selection"
+                context = "Entrées admissibles : 1" if french else "Eligible entries: 1"
+                lines = ["\x1eVIGIL_TRIAGE_DISK", "Disk /dev/sdb",
+                         "[1] /dev/sdb1", "\x1eVIGIL_TRIAGE_END_DISKS",
+                         "\x1eVIGIL_TRIAGE_INFO", context,
+                         "\x1eVIGIL_TRIAGE_ACTIONS", prompt]
+                console.print(triage_frame("5/7", title, lines, french=french, compact_prompt=True))
+                rendered = output.getvalue()
+                self.assertLess(rendered.index(context), rendered.index("5/7"))
+                self.assertIn(prompt + " ▌", rendered)
+                self.assertEqual(rendered.count("▌"), 1)
+
     def test_literal_values(self):
         frame = event_frame({"version": 1, "type": "result", "title": "Result",
                              "rows": [["Target", "[bold]name[/bold]"]]})
