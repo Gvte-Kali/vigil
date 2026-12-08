@@ -85,17 +85,40 @@ def update_run_directory(state):
 
 def update_workflow_command(state):
     run = update_run_directory(state)
+    base = legacy_base()
+    fr = os.environ.get("VIGIL_LANG", "fr") != "en"
+    steps = (["Préparation", "Mise à jour du moteur", "Téléchargement des signatures",
+              "Validation et installation", "Bilan"]
+             if fr else ["Preparation", "Engine update", "Signature download",
+                         "Validation and installation", "Summary"])
     return ["/usr/bin/env", signature_environment(state), f"VIGIL_UPDATE_RUN={run}",
+            "/usr/bin/bash", "-c",
+            '/usr/bin/sudo -v && exec "$@"', "vigil",
+            sys.executable, str(base / "vigil/usb_workflow.py"),
+            "--steps", json.dumps(steps, ensure_ascii=False), "--",
             "/usr/bin/bash", "-o", "pipefail", "-c",
-            '"$@" 2>&1 | tee -a "$VIGIL_UPDATE_RUN/update.log"', "vigil", sys.executable, "-m", "vigil.clamav", "online"]
+            '"$@" 2>&1 | tee -a "$VIGIL_UPDATE_RUN/update.log"', "vigil",
+            sys.executable, "-u", "-m", "vigil.clamav", "online"]
 
 
 def offline_update_command(state, operator):
     base = legacy_base()
     run = update_run_directory(state)
+    fr = os.environ.get("VIGIL_LANG", "fr") != "en"
+    steps = (["Préparation et relevé initial", "Détection USB", "Contrôles de sécurité USB",
+              "Sélection des supports", "Montage en lecture seule", "Intégrité SHA-256",
+              "Recherche et vérification des signatures", "Validation et confirmation",
+              "Installation des signatures", "Démontage et libération du support"]
+             if fr else ["Preparation and baseline", "USB detection", "USB security checks",
+                         "Media selection", "Read-only mounting", "SHA-256 integrity",
+                         "Search and verify signatures", "Validation and confirmation",
+                         "Install signatures", "Unmount and release media"])
     return ["/usr/bin/env", signature_environment(state), f"VIGIL_BASE={base}",
             f"VIGIL_DATA_DIR={data_directory(base)}", f"VIGIL_ACTIVE_USER={operator}",
             f"VIGIL_UPDATE_RUN={run}", f"VIGIL_REPORT_PYTHON={sys.executable}",
+            "/usr/bin/bash", "-c", '/usr/bin/sudo -v && exec "$@"', "vigil",
+            sys.executable, str(base / "vigil/usb_workflow.py"),
+            "--steps", json.dumps(steps, ensure_ascii=False), "--",
             "/usr/bin/bash", str(base / "scripts/clamav/vigil_clamav_update_usb.sh")]
 
 
