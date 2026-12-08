@@ -88,6 +88,15 @@ class AcquisitionTest(unittest.TestCase):
                     os.close(writer)
                 os.close(reader)
 
+    def test_clone_disk_label_keeps_model_capacity_and_device_path(self):
+        import os
+        with patch.dict(os.environ, {"VIGIL_LANG": "fr"}):
+            label = acquisition["disk_label"]({"name": "/dev/sdz", "size": 32 * 1024**3,
+                                                "model": "USB Fixture"})
+            self.assertEqual(label, "USB Fixture · 32.0 Gio · /dev/sdz")
+            self.assertIn("Modèle inconnu", acquisition["disk_label"](
+                {"name": "/dev/sdy", "size": 1024}))
+
     def test_clone_shared_renderer_requires_exact_target_confirmation(self):
         import os
         from unittest.mock import Mock
