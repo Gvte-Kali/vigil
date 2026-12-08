@@ -565,18 +565,25 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
             target, _, target_sequence = choose_target(source, sequence, directory, data_directory)
         stage(2, "ok", menu_text(target["name"]))
         stage(3, "waiting")
-        triage_command(
-            "confirm", SCRIPT_DIR, tr("Confirmation du clonage", "Confirm cloning"),
-            f"{menu_text(source['name'])} · {menu_size(size)}",
-            f"{menu_text(target['name'])} · {menu_size(target['size'])}",
-            tr("Les données de la cible seront écrasées sur la longueur de la source.",
-               "Target data will be overwritten up to the size of the source."), "1;91",
-        )
+        if os.environ.get("VIGIL_RAW_WORKFLOW") == "1":
+            workflow_event("log", index=3, lines=[
+                tr("Source", "Source") + " : " + menu_text(source["name"]) + " · " + menu_size(size),
+                tr("Disque cible", "Target disk") + " : " + menu_text(target["name"]) + " · " + menu_size(target["size"]),
+                tr("ATTENTION : les données de la cible seront écrasées sur la longueur de la source.",
+                   "WARNING: target data will be overwritten up to the size of the source.")])
+        else:
+            triage_command(
+                "confirm", SCRIPT_DIR, tr("Confirmation du clonage", "Confirm cloning"),
+                f"{menu_text(source['name'])} · {menu_size(size)}",
+                f"{menu_text(target['name'])} · {menu_size(target['size'])}",
+                tr("Les données de la cible seront écrasées sur la longueur de la source.",
+                   "Target data will be overwritten up to the size of the source."), "1;91",
+            )
         confirmation = f"ECRASER {target['name']}"
         displayed_confirmation = menu_text(confirmation)
-        if input(terminal_style(tr(f"\nSaisissez {displayed_confirmation} : ", f"\nType {displayed_confirmation}: "), "1;96")).strip() != confirmation:
+        if raw_input(terminal_style(tr(f"\nSaisissez {displayed_confirmation} : ", f"\nType {displayed_confirmation}: "), "1;93")).strip() != confirmation:
             raise InterruptedError(tr("Clonage annulé.", "Cloning cancelled."))
-        with acquisition_display():
+        with (nullcontext() if os.environ.get("VIGIL_RAW_CHILD") == "1" else acquisition_display()):
             stage(3, "running")
             if os.environ.get("VIGIL_ACQUISITION_WORKFLOW") != "1":
                 begin_acquisition()
@@ -694,7 +701,7 @@ def main():
     signal.signal(signal.SIGHUP, interrupt)
     # Launch inside the existing sudo/unshare boundary. The outer renderer
     # captures ordinary logs; the child owns the lock and all device decisions.
-    if args.operation == "image" and os.environ.get("VIGIL_RAW_CHILD") != "1" and args.interface != "tui" and sys.stdin.isatty() and sys.stdout.isatty():
+    if args.operation in {"image", "clone"} and os.environ.get("VIGIL_RAW_CHILD") != "1" and args.interface != "tui" and sys.stdin.isatty() and sys.stdout.isatty():
         import json
         root = SCRIPT_DIR.parents[1]
         python = root / ".venv/bin/python"
