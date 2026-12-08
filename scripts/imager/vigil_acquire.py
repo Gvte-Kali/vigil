@@ -584,9 +584,8 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
                 tr("Les données de la cible seront écrasées sur la longueur de la source.",
                    "Target data will be overwritten up to the size of the source."), "1;91",
             )
-        confirmation = f"ECRASER {target['name']}"
-        displayed_confirmation = menu_text(confirmation)
-        if raw_input(terminal_style(tr(f"\nSaisissez {displayed_confirmation} : ", f"\nType {displayed_confirmation}: "), "1;93")).strip() != confirmation:
+        confirmation = "ECRASER"
+        if raw_input(terminal_style(tr("Saisissez ECRASER : ", "Type ECRASER: "), "1;93")).strip() != confirmation:
             raise InterruptedError(tr("Clonage annulé.", "Cloning cancelled."))
         with (nullcontext() if os.environ.get("VIGIL_RAW_CHILD") == "1" else acquisition_display()):
             stage(3, "running")
