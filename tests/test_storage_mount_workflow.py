@@ -149,3 +149,27 @@ class StorageMountWorkflowTest(unittest.TestCase):
         self.assertIn("6:running", events)
         self.assertNotIn("6:ok", events)
         self.assertNotIn("Script finished without errors", result.stdout)
+
+
+    def test_live_reader_displays_each_typed_character_without_changing_answer(self):
+        library = ROOT / "scripts/lib/vigil-device-triage-ui.sh"
+        command = r'''
+source "$1"
+vigil_text() { printf '%s' "$2"; }
+vigil_triage_render() { printf '%s\n' "$TRIAGE_INPUT_TEXT"; }
+vigil_triage_read_value answer 5/7 Selection unused 64 || exit 7
+printf 'ANSWER=%s\n' "$answer"
+'''
+        for typed, answer in (("1\n", "1"), ("R\n", "R"), ("Q\n", "Q"),
+                              ("12\x7f\n", "1"), ("YES\n", "YES"),
+                              ("YESx\n", "YESx"), ("1x\n", "1x")):
+            with self.subTest(typed=typed):
+                result = subprocess.run(["bash", "-c", command, "vigil", str(library)],
+                                        input=typed, capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Your choice › " + answer, result.stdout)
+                self.assertIn("ANSWER=" + answer + "\n", result.stdout)
+        for typed in ("", "YES", "YES" + "x" * 64 + "\n"):
+            result = subprocess.run(["bash", "-c", command, "vigil", str(library)],
+                                    input=typed, capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 7)
