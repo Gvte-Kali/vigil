@@ -97,13 +97,13 @@ class AcquisitionTest(unittest.TestCase):
             self.assertIn("Modèle inconnu", acquisition["disk_label"](
                 {"name": "/dev/sdy", "size": 1024}))
 
-    def test_clone_shared_renderer_requires_exact_target_confirmation(self):
+    def test_clone_shared_renderer_requires_exact_overwrite_confirmation(self):
         import os
         from unittest.mock import Mock
         run = acquisition["run"]
         source = {"name": "/dev/source", "size": 20}
         target = {"name": "/dev/target", "size": 40}
-        for answer in ("Q", "COPIER", "ECRASER /dev/source", "ECRASER /dev/targetX"):
+        for answer in ("Q", "COPIER", "ECRASER /dev/source", "ECRASER /dev/target", "ECRASERX"):
             with self.subTest(answer=answer):
                 block = Mock()
                 prompt = Mock(return_value=answer)
@@ -120,9 +120,28 @@ class AcquisitionTest(unittest.TestCase):
                     with self.assertRaises(InterruptedError):
                         run("clone", "/tmp")
                 block.assert_not_called()
-                self.assertIn("ECRASER /dev/target", prompt.call_args.args[0])
+                self.assertIn("ECRASER", prompt.call_args.args[0])
+                self.assertNotIn("/dev/target", prompt.call_args.args[0])
+                self.assertNotIn("\n", prompt.call_args.args[0])
                 self.assertTrue(any("écrasées" in str(call) or "overwritten" in str(call)
                                     for call in event.call_args_list))
+
+    def test_clone_copy_bar_is_full_cell_and_verification_is_unchanged(self):
+        from rich.console import Console
+        from vigil.terminal_panels import transfer_dashboard
+        for label in ("Copie", "Copy"):
+            output = io.StringIO()
+            console = Console(file=output, width=80, force_terminal=True, color_system="standard")
+            render = transfer_dashboard("Copy", label, 100, str, lambda: 10,
+                                        context=lambda: [("Source", "/dev/source")])
+            console.print(render((50,), 5, ".", 50, ""))
+            self.assertIn("████", output.getvalue())
+            self.assertIn("50.0%", output.getvalue())
+        output = io.StringIO()
+        render = transfer_dashboard("Verify", "SHA-256 verification", 100, str, lambda: 10,
+                                    context=lambda: [("Source", "/dev/source")])
+        Console(file=output, width=80).print(render((50,), 5, ".", 50, ""))
+        self.assertNotIn("████", output.getvalue())
 
     def test_gui_uses_private_mount_namespace(self):
         for operation in ("clone", "image"):
