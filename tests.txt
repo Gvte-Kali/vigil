@@ -1153,3 +1153,11 @@ retirer l'import de projets Vigil 1.0. Correctifs 06616d6, 0ba1e85,
 bfd8789, 702992e ; assertions Qt adaptées 2dece21. Conservation des données
 et compatibilité interne des archives existantes. Nouvelle recette et CI non
 confirmées. Aucun identifiant personnel reproduit.
+
+8 décembre 2026 — recette Import / Export, Parrot OS, b3654e7
+5/5 validés : largeur, absence import historique du gestionnaire, export
+archive complète, import archive Vigil 2.0, export audit séparé.
+Décision utilisateur : simplifier la GUI en une carte Import / Export avec
+seulement deux actions d’archive complète ; bouton d’export audit retiré.
+Livré 7613ed0, assertions Qt adaptées 9aa62ea. Audit interne et services
+existants conservés. Contrôle visuel et CI non confirmés sur ce correctif.
