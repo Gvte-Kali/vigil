@@ -897,6 +897,7 @@ class WorkspaceTest(unittest.TestCase):
             self.assertEqual([card.text() for card in actions], ["Importer", "Exporter"])
             self.assertLessEqual(cards[1].maximumWidth(), 360)
             self.assertTrue(all(card.description.text() for card in actions))
+            self.assertEqual(actions[1].description.text(), "Exporter l’affaire en archive complète.")
             for button in buttons:
                 self.assertFalse(button.icon().isNull(), button.text())
                 if not isinstance(button, ActionCard):
@@ -916,6 +917,7 @@ class WorkspaceTest(unittest.TestCase):
             window.change_language("en")
             self.assertEqual([card.findChild(QLabel, "caseSectionTitle").text()
                               for card in cards], ["Case management", "Import / Export"])
+            self.assertEqual(actions[1].description.text(), "Export the case as a complete archive.")
             self.assertEqual(controls.findChild(QLabel, "mountControlTitle").text(),
                              "Mount / Unmount")
             self.close_workspace(window)
@@ -993,6 +995,44 @@ class WorkspaceTest(unittest.TestCase):
                 window.refresh_case_mount()
                 self.assertIn("Non monté", window.investigation_mount.text())
                 self.assertNotIn("/dev/loop7p1", window.investigation_mount.text())
+            self.close_workspace(window)
+
+    def test_session_language_applies_before_acceptance(self):
+        from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QListWidget, QPushButton
+        from vigil.desktop import Workspace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prefs = QSettings(str(root / "prefs"), QSettings.Format.IniFormat)
+            prefs.setValue("language", "fr")
+            window = Workspace(prefs, root / "cases.sqlite")
+            with patch.object(window, "session_operator_input", return_value=("Alice", True)):
+                self.assertTrue(window.choose_session_operator())
+
+            def inspect_dialog(dialog):
+                choice = dialog.findChild(QComboBox, "session-language")
+                search = dialog.findChild(QLineEdit, "analystSearch")
+                analysts = dialog.findChild(QListWidget, "analystList")
+                add = dialog.findChild(QPushButton, "session-add-operator")
+                selected = analysts.currentItem()
+                choice.setCurrentIndex(choice.findData("en"))
+                self.assertEqual(window.language, "en")
+                self.assertEqual(prefs.value("language"), "en")
+                self.assertTrue(window.language_buttons["en"].isChecked())
+                self.assertEqual(search.placeholderText(), "Search analysts…")
+                self.assertIs(analysts.currentItem(), selected)
+                add.click()
+                self.assertEqual(add.toolTip(), "Choose an existing operator")
+                choice.setCurrentIndex(choice.findData("fr"))
+                self.assertEqual(window.language, "fr")
+                self.assertEqual(add.toolTip(), "Choisir un opérateur existant")
+                add.click()
+                self.assertIs(analysts.currentItem(), selected)
+                choice.setCurrentIndex(choice.findData("en"))
+                return QDialog.DialogCode.Accepted
+
+            with patch.object(QDialog, "exec", autospec=True, side_effect=inspect_dialog):
+                self.assertEqual(window.session_operator_input(), ("Alice", True))
             self.close_workspace(window)
 
     def test_startup_requires_an_operator_and_guards_changes(self):
