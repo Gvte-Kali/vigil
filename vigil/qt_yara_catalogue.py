@@ -85,7 +85,7 @@ class CatalogueConsole(QPlainTextEdit):
         self.logs.setFont(self.font())
         self.logs.setStyleSheet("QPlainTextEdit { color: #a6aeb8; }")
         self.setStyleSheet("QPlainTextEdit { color: #55c5d2; }")
-        self.setMinimumHeight(155)
+        self.setMinimumHeight(220)
         self.workflow = None
         self.profiles = {}
         self.language = "en"
@@ -104,6 +104,7 @@ class CatalogueConsole(QPlainTextEdit):
                  if language == "fr" else ["Preparation and validation", "Compile Standard",
                   "Compile Deep", "Verify caches", "Finalization"])
         self.workflow = WorkflowDisplay(names, Console(file=io.StringIO(), width=80))
+        self.workflow.language = language
         self.profiles = {}
         self.last_log_stage = None
         self.refresh()
@@ -155,6 +156,22 @@ class CatalogueConsole(QPlainTextEdit):
                           frame, key_values(rows))
         console.print(frame)
         self.setPlainText(output.getvalue())
+        from PySide6.QtGui import QColor, QTextCursor, QTextCharFormat
+        # Apply semantic status colours without interpreting log text as HTML.
+        for marker, color in (("[OK]", "#79cda0"), ("[RUN]", "#55c5d2"),
+                              ("[FAIL]", "#f87171"), ("[!]", "#e4bc72"),
+                              ("[ — ]", "#89939d")):
+            cursor = QTextCursor(self.document())
+            while True:
+                cursor = self.document().find(marker, cursor)
+                if cursor.isNull():
+                    break
+                fmt = QTextCharFormat()
+                fmt.setForeground(QColor(color))
+                cursor.mergeCharFormat(fmt)
+        cursor = self.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.Start)
+        self.setTextCursor(cursor)
 
     def finish(self, result):
         self.timer.stop()
