@@ -37,7 +37,7 @@ from .evidence_panel import EvidencePanel
 from .desktop_integration import (checked_descriptor, dispatch_viewing_copy, graphical_user,
                                   prepare_view, reveal_in_file_manager)
 from . import dev_mode
-from .entity import data_directory, legacy_base
+from .entity import data_directory, legacy_base, load_entity
 from .report_settings import LANGUAGE_LABELS, get_report_language, set_report_language
 from .entity_panel import EntityPanel
 from .history import PAGE_SIZE, case_events
@@ -273,7 +273,6 @@ class Workspace(QMainWindow):
         self.case_title.setObjectName("pageTitle")
         self.case_title.setTextFormat(Qt.TextFormat.PlainText)
         self.case_title.setWordWrap(True)
-        case_header.addWidget(self.case_title, 1)
         self.mount_controls = QFrame()
         self.mount_controls.setObjectName("mountControlBox")
         mount_layout = QVBoxLayout(self.mount_controls)
@@ -288,7 +287,9 @@ class Workspace(QMainWindow):
         mount_title.setObjectName("mountControlTitle")
         self.bind(mount_title.setText, "Montage / Démontage", "Mount / Unmount")
         mount_heading.addWidget(mount_title)
-        mount_heading.addStretch()
+        mount_heading.addSpacing(12)
+        self.case_title.setStyleSheet("font-size: 15px; font-weight: 700;")
+        mount_heading.addWidget(self.case_title, 1)
         policy = QLabel("[RO]")
         policy.setObjectName("mountPolicy")
         self.bind(policy.setToolTip, "Politique d’investigation : lecture seule",
@@ -314,8 +315,8 @@ class Workspace(QMainWindow):
         mount_options.addWidget(self.mount_usb)
         mount_options.addWidget(self.mount_image)
         mount_options.addWidget(self.image_format)
-        mount_actions = QHBoxLayout()
-        mount_layout.addLayout(mount_actions)
+        mount_options.addStretch()
+        mount_actions = mount_options
         self.case_action_button(mount_actions, "Monter", "Mount", self.request_mount, "plug", "cyan")
         self.case_action_button(mount_actions, "Démonter", "Unmount", self.request_unmount, "log-out", "warning")
         case_header.addWidget(self.mount_controls)
@@ -324,7 +325,7 @@ class Workspace(QMainWindow):
         self.investigation_mount = QLabel()
         self.investigation_mount.setTextFormat(Qt.TextFormat.PlainText)
         self.investigation_mount.setWordWrap(True)
-        case_workspace.addWidget(self.investigation_mount)
+        mount_heading.insertWidget(mount_heading.count() - 1, self.investigation_mount, 1)
         self.case_workspace_page = case_workspace.parentWidget()
         self.case_navigation, self.case_pages = self.workspace_tabs(case_workspace, "Vues de l’affaire", "Case views")
 
@@ -347,6 +348,18 @@ class Workspace(QMainWindow):
         self.case_overview.setWordWrap(True)
         self.case_overview.setObjectName("caseActiveStatus")
         management.addWidget(self.case_overview)
+        self.case_details = QLabel()
+        self.case_details.setObjectName("caseDetails")
+        self.case_details.setTextFormat(Qt.TextFormat.PlainText)
+        self.case_details.setWordWrap(True)
+        self.case_details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.case_details.hide()
+        management.addWidget(self.case_details)
+        self.case_mount_details = QLabel()
+        self.case_mount_details.setTextFormat(Qt.TextFormat.PlainText)
+        self.case_mount_details.setWordWrap(True)
+        self.case_mount_details.hide()
+        management.addWidget(self.case_mount_details)
         # Two compact rows keep long translated labels usable at small widths.
         case_actions = QHBoxLayout()
         management.addLayout(case_actions)
@@ -1502,6 +1515,40 @@ class Workspace(QMainWindow):
             name, Qt.TextElideMode.ElideRight, 200
         ))
         self.active_case.setToolTip(name)
+        self.refresh_case_details()
+
+    def refresh_case_details(self):
+        if not hasattr(self, 'case_details'):
+            return
+        self.case_details.clear()
+        self.case_details.setVisible(bool(self.active_case_id))
+        self.case_mount_details.setVisible(bool(self.active_case_id))
+        if not self.active_case_id:
+            self.case_mount_details.clear()
+            return
+        tr = self.tr_pair
+        try:
+            row = next((row for row in storage.case_manager_rows(self.database_path)
+                        if row['id'] == self.active_case_id), {})
+            directory = storage.case_storage_directory(self.database_path, self.active_case_id)
+        except (OSError, ValueError, sqlite3.Error):
+            self.case_details.setText(tr('Informations indisponibles', 'Details unavailable'))
+            return
+        try:
+            entity = load_entity(data_directory()).get('entity_name') or '—'
+        except (OSError, ValueError):
+            entity = '—'
+        operator = self.operator.currentText() if self.operator.currentData() else '—'
+        lines = [
+            f"{tr('Entité', 'Entity')} : {entity}    ·    {tr('Opérateur actuel', 'Current operator')} : {operator}",
+            f"{tr('Référence', 'Reference')} : {row.get('reference') or '—'}    ·    {tr('Créée le', 'Created')} : {row.get('created_at') or '—'}",
+            f"{tr('Preuves enregistrées', 'Registered evidence')} : {row.get('evidence_count', '—')}",
+            f"{tr('Dossier', 'Folder')} : {directory}",
+        ]
+        if row.get('description'):
+            lines.append(f"{tr('Description', 'Description')} : {row['description']}")
+        self.case_details.setText('\n'.join(lines))
+        self.case_mount_details.setText(self.investigation_mount.text())
 
     def refresh_evidence(self, *_):
         self.update_case_label()
@@ -2055,6 +2102,7 @@ class Workspace(QMainWindow):
     def save_operator(self, *_):
         self.save_session_context()
         self.settings.setValue("operator_id", self.operator.currentData() or "")
+        self.refresh_case_details()
 
     def session_operator_input(self):
         tr = self.tr_pair
@@ -2653,6 +2701,10 @@ class Workspace(QMainWindow):
         self.investigation_mount.setText("\n".join([f"/investigation  ·  {state}", *sources]))
         color = "#80D7A4" if entries and all(row[3] == "ro" for row in entries) else "#EBC47A"
         self.investigation_mount.setStyleSheet(f"color: {color}; padding: 4px;")
+        if self.active_case_id:
+            self.case_mount_details.setText(self.investigation_mount.text())
+            self.case_mount_details.setStyleSheet(f"color: {color};")
+        self.case_toolbar.setFixedHeight(self.case_header.sizeHint().height() + 16)
 
     def request_footer_unmount(self, zone):
         """Recovery shortcut; never bypass the device lease or unmount safeguards."""
