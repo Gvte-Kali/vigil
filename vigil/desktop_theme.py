@@ -100,6 +100,37 @@ QScrollBar::handle:hover { background: #80DEE8; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QPushButton:disabled { background: #202A36; color: #91A1B3; border-color: #35404E; }
+QScrollArea#caseManagementScroll { background: transparent; border: 0; }
+QFrame#caseSectionCard, QFrame#mountControlBox {
+    background: #141B22; border: 1px solid #526C8D; border-radius: 9px;
+}
+QFrame#caseSectionCard { border-color: #34434E; }
+QFrame#caseSectionCard QLabel, QFrame#mountControlBox QLabel { background: transparent; }
+QLabel#caseSectionTitle { font-size: 15px; font-weight: 700; }
+QFrame#caseSectionDivider { background: #34434E; border: 0; }
+QLabel#mountControlTitle { color: #55C5D2; font-weight: 700; }
+QLabel#mountPolicy { color: #79CDA0; font-weight: 700; }
+QFrame#mountControlBox QRadioButton {
+    background: transparent; color: #DCE3EA; spacing: 6px; padding: 2px;
+}
+QFrame#mountControlBox QRadioButton:checked { color: #55C5D2; font-weight: 700; }
+QFrame#mountControlBox QRadioButton::indicator {
+    width: 16px; height: 16px; border-radius: 9px;
+    background: #101419; border: 2px solid #8294A6;
+}
+QFrame#mountControlBox QRadioButton::indicator:checked {
+    background: #55C5D2; border: 2px solid #A3F3FC;
+}
+QFrame#mountControlBox QRadioButton:focus { border: 1px solid #A3F3FC; border-radius: 4px; padding: 1px; }
+QFrame#mountControlBox QComboBox:disabled { color: #8494A4; background: #18212B; border-color: #34434E; }
+QPushButton[caseActionRole="cyan"]:enabled { background: #203741; color: #55C5D2; border-color: #55C5D2; }
+QPushButton[caseActionRole="violet"]:enabled { background: #292437; color: #B59AF0; border-color: #7866A2; }
+QPushButton[caseActionRole="warning"]:enabled { background: #342B20; color: #E4BC72; border-color: #927446; }
+QPushButton[caseActionRole="blue"]:enabled { background: #243244; color: #C6D9F5; border-color: #526C8D; }
+QPushButton[caseActionRole="green"]:enabled { background: #20372E; color: #79CDA0; border-color: #79CDA0; }
+QPushButton[caseActionRole]:enabled:hover { background: #35475D; border-color: #A3F3FC; }
+QPushButton[caseActionRole]:enabled:pressed { background: #101419; }
+QPushButton[caseActionRole]:focus { border: 2px solid #A3F3FC; padding: 7px 12px; }
 """
 
 for old, new in (("#101318", GRAPHITE), ("#1A2029", SURFACE), ("#35404E", BORDER),
