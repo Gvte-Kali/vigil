@@ -98,8 +98,8 @@ vigil_triage_mount_stream() {
 }
 vigil_triage_wait_panel() {
     local elapsed=$1 total=$2 fill='' i
-    for ((i=0; i<elapsed; i++)); do fill+="━"; done
-    for ((i=elapsed; i<total; i++)); do fill+="─"; done
+    for ((i=0; i<elapsed; i++)); do fill+="█"; done
+    for ((i=elapsed; i<total; i++)); do fill+="░"; done
     vigil_menu_heading "$(vigil_text 'Détection par le noyau' 'Kernel detection')"
     vigil_menu_field "$(vigil_text 'Attente' 'Waiting')" "$fill · $elapsed / $total s"
     vigil_menu_end
