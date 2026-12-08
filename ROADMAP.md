@@ -29,6 +29,18 @@ Dernière validation des lots stockage, commit `ff15cdc` : 366 tests locaux réu
 
 ## P0. Clôturer les chantiers en cours
 
+### Priorité et recette Parrot native — 8 décembre 2026
+
+Priorité utilisateur : stabiliser les scripts existants et uniformiser leur rendu via le moteur commun avant les nouveaux modules. Voir AGENTS.md. Recette sur `83613fe` : 5 validés, 1 fonctionnel avec amélioration souhaitée, 1 anomalie fonctionnelle, 6 non testés.
+
+- [x] Montage investigation complet, démontage complet, montage rapide, démontage rapide, recensement automatique : cinq parcours validés (fonctionnement et rendu).
+- [x] Triage : ordre des informations, prompt jaune et curseur au niveau de la saisie validés.
+- [ ] Triage : mettre davantage en valeur capacité, nom de volume et type de partition ; sélection multiple et annulation non confirmées dans cette recette.
+- [ ] Montage /stockage : sélection invisible/inutilisable signalée. La lecture silencieuse ne transmettait pas les caractères au renderer. Correctifs `0e9d7ae`, `f43aa44`, `bede072`, `ca16ecd` : saisie rendue à chaque caractère pour sélection et confirmation explicite RW, validation originale conservée, R/Q et EOF conservés ; test synthétique ajouté `6174fc7`, exécution à confirmer. Recette réelle encore ouverte, ne pas déduire une validation RW du seul triage.
+- [ ] Démontage /stockage, recensement manuel, analyses bureautique/images, sélecteur Textual et inspection RAW : non testés dans cette recette.
+- [ ] Analyses bureautique/images : migration graphique livrée (`0469764`, `3c5f24a`, `eabb8ef`) ; tests et recette à confirmer, conserver le parcours historique. 
+
+
 ### Recette des correctifs — lot 3 (7 décembre 2026)
 
 Parrot OS, commit `3189d74` : 16 validés, 1 anomalie, 0 non testé sur 17 essais ; remarques complémentaires hors décompte. Historique intégral dans [tests.txt](tests.txt).
@@ -106,7 +118,7 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 | Maintenance ClamAV en ligne et USB, maintenance YARA | Helpers et journaux propres au parcours ; migration restante |
 | Scan ClamAV, contrôles complémentaires, recherche de menaces | Rendu partagé partiel, progression ClamAV dédiée, orchestrateur historique pour la chasse |
 | Acquisition RAW, clonage, imageur historique | Triage et confirmations partagés, progression de transfert dédiée |
-| Office, images, visages, audio, vidéo | Présentation historique |
+| Office, images, visages, audio, vidéo | Office et images en affaire raccordés au moteur commun, recette ouverte ; autres parcours historiques |
 | Archives, gros fichiers, chiffrement, entropie, multi-scan, exports | Présentation historique ou agrégation propre au script |
 | Installation, mise à niveau, désinstallation, activation USB, wrappers de compatibilité et diagnostics | Helpers de maintenance ou restitution des scripts délégués ; qualifier la pertinence d’une migration |
 
