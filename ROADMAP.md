@@ -29,7 +29,7 @@ Dernière validation des lots stockage, commit `ff15cdc` : 366 tests locaux réu
 
 ## P0. Clôturer les chantiers en cours
 
-- [ ] Priorité immédiate : harmoniser les scripts existants un par un, en commençant par l’acquisition RAW. Intégration de bout en bout livrée : session avant triage, sélections et confirmations, logs, copie/sync/SHA-256/finalisation, avertissement en cas de repli (`4771b9c`, `90ed231`, `b73e62c`, `331f3bb`, `e53d30b`, `37d1e21`). Recette physique et tests automatiques à confirmer. Le clonage conserve sa migration partielle précédente ; autres Actions rapides à traiter ensuite. Icône USB de mise à jour des signatures livrée (`1985033`).
+- [ ] Priorité immédiate : harmoniser les scripts existants un par un, en commençant par l’acquisition RAW. Intégration de bout en bout livrée : session avant triage, sélections et confirmations, logs, copie/sync/SHA-256/finalisation, avertissement en cas de repli (`4771b9c`, `90ed231`, `b73e62c`, `331f3bb`, `e53d30b`, `37d1e21`). Recette utilisateur du 8 décembre : logo et panneau global visibles, blocage apparent au premier prompt ; descripteur d’événements non transmis au Bash identifié et corrigé (`a8fbdea`), test de transmission ajouté. Nouvelle recette et CI à confirmer. Le clonage conserve sa migration partielle précédente ; autres Actions rapides à traiter ensuite. Icône USB de mise à jour des signatures livrée (`1985033`).
 
 ### Priorité et recette Parrot native — 8 décembre 2026
 
