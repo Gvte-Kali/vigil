@@ -6,10 +6,10 @@ from pathlib import Path
 from .desktop_integration import checked_descriptor
 from .inspection import list_evidence_directory
 
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QBrush, QColor, QFontDatabase
 from PySide6.QtCore import QItemSelectionModel, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QLabel, QMenu, QLineEdit, QPlainTextEdit, QPushButton, QSplitter, QTabWidget, QTreeWidget, QTreeWidgetItem,
+    QAbstractItemView, QFrame, QHBoxLayout, QLabel, QMenu, QLineEdit, QPlainTextEdit, QPushButton, QSplitter, QTabWidget, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget,
 )
 
@@ -24,6 +24,7 @@ class EvidencePanel(QWidget):
         self.external_action = external_action
         self.icon = icon
         self.has_case = has_case
+        self.section_labels = []
         self.mounts = {}
         self.registered_files = {}
         self.archived = False
@@ -73,6 +74,8 @@ class EvidencePanel(QWidget):
 
     def retranslate(self):
         tr = self.tr_pair
+        for label, french, english in self.section_labels:
+            label.setText(tr(french, english))
         self.open_folder.setText(tr("Ouvrir le dossier", "Open folder"))
         self.open_folder.setEnabled(self.current_location() is not None)
         self.filter.setPlaceholderText(tr("Filtrer les fichiers affichés", "Filter displayed files"))
@@ -107,7 +110,7 @@ class EvidencePanel(QWidget):
         data = item.data(0, Qt.ItemDataRole.UserRole)
         if data and len(data) == 4:
             return ("mounted", data[0], tuple(data[2] or ()))
-        return ("registered", data[0]) if data else ("group", item.text(0))
+        return ("registered", data[0]) if data else ("group", item.data(0, Qt.ItemDataRole.UserRole + 1) or item.text(0))
 
     def items(self):
         stack = [self.tree.topLevelItem(i) for i in reversed(range(self.tree.topLevelItemCount()))]
@@ -115,6 +118,34 @@ class EvidencePanel(QWidget):
             item = stack.pop()
             yield item
             stack.extend(item.child(i) for i in reversed(range(item.childCount())))
+
+    def section_header(self, key, french, english, color):
+        item = QTreeWidgetItem(self.tree)
+        item.setData(0, Qt.ItemDataRole.UserRole + 1, key)
+        item.setFlags(Qt.ItemFlag.NoItemFlags)
+        widget = QWidget()
+        widget.setStyleSheet("background: transparent;")
+        layout = QHBoxLayout(widget)
+        layout.setContentsMargins(5, 6, 5, 4)
+        label = QLabel(self.tr_pair(french, english))
+        label.setStyleSheet(f"color: {color}; font-weight: 700;")
+        line = QFrame()
+        line.setFrameShape(QFrame.Shape.HLine)
+        line.setStyleSheet(f"background: {color}; border: none;")
+        line.setFixedHeight(1)
+        layout.addWidget(label)
+        layout.addWidget(line, 1)
+        self.tree.setItemWidget(item, 0, widget)
+        item.setSizeHint(0, widget.sizeHint())
+        self.section_labels.append((label, french, english))
+        return item
+
+    @staticmethod
+    def color_root(item, color):
+        item.setForeground(0, QBrush(QColor(color)))
+        font = item.font(0)
+        font.setBold(True)
+        item.setFont(0, font)
 
     def rebuild_tree(self, *, keep_state=False):
         expanded, collapsed, selected, populated = set(), set(), set(), set()
@@ -132,11 +163,14 @@ class EvidencePanel(QWidget):
                     selected.add(key)
         if not keep_state:
             self.displayed_directory = None
+        self.section_labels = []
         self.tree.clear()
         if not keep_state:
             for view in self.views:
                 view.clear()
         groups = {}
+        if self.has_case():
+            self.section_header('case-contents', 'CONTENU DE L’AFFAIRE', 'CASE CONTENTS', '#55C5D2')
         for name, digest in self.registered_files.items():
             if self.registered_source(name)[1] is not None:
                 continue
@@ -144,18 +178,29 @@ class EvidencePanel(QWidget):
             copy = self.local_copies.get(name)
             parent = next((str(folder) for folder in reversed(copy.parents) if folder.name == "preuves"), str(copy.parent)) if copy else self.tr_pair("Sans copie locale", "No local copy")
             if parent not in groups:
-                groups[parent] = QTreeWidgetItem(self.tree, [parent])
+                title = self.tr_pair("Preuves", "Evidence") if copy else self.tr_pair("Sans copie locale", "No local copy")
+                groups[parent] = QTreeWidgetItem(self.tree, [title])
+                groups[parent].setData(0, Qt.ItemDataRole.UserRole + 1, parent)
+                groups[parent].setToolTip(0, parent)
                 groups[parent].setIcon(0, self.icon("folder", "#55C5D2"))
+                self.color_root(groups[parent], "#55C5D2")
             item = QTreeWidgetItem(groups[parent], [path.name])
             item.setData(0, Qt.ItemDataRole.UserRole, (name, digest))
             item.setIcon(0, self.file_icon(path))
             item.setToolTip(0, f"{copy}\n{name}" if copy else name)
         for group in groups.values():
             group.setExpanded(self.item_key(group) not in collapsed)
-        for root, mount_id in sorted(self.mounts.items()):
-            self.add_live_item(self.tree, root, Path(root), (root, mount_id), True)
         for root, labels in self.result_folders.items():
-            self.add_live_item(self.tree, self.tr_pair(*labels), root, None, True)
+            item = self.add_live_item(self.tree, self.tr_pair(*labels), root, None, True)
+            color = "#E4BC72" if labels[1] == "PDF reports" else "#B59AF0"
+            self.color_root(item, color)
+            item.setIcon(0, self.icon("folder", color))
+        if self.mounts:
+            self.section_header("mounted-media", "SUPPORTS MONTÉS · RO", "MOUNTED MEDIA · RO", "#79CDA0")
+        for root, mount_id in sorted(self.mounts.items()):
+            item = self.add_live_item(self.tree, root, Path(root), (root, mount_id), True)
+            self.color_root(item, "#79CDA0")
+            item.setIcon(0, self.icon("folder", "#79CDA0"))
         if keep_state:
             for item in self.items():
                 key = self.item_key(item)
