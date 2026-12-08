@@ -29,6 +29,8 @@ Dernière validation des lots stockage, commit `ff15cdc` : 366 tests locaux réu
 
 ## Priorité absolue — Refonte des workflows d’investigation (8 décembre 2026)
 
+**Branche dédiée : `rework-core-modules`**, créée depuis `main` après l’audit complémentaire. Tous les lots R1–R7, corrections et recettes associés sont livrés sur cette branche. `main` reste stable ; aucune fusion sans validation explicite de l’utilisateur. Codex peut auditer, concevoir et implémenter par lots autonomes, documenter les choix techniques réversibles et exécuter les tests disponibles. Solliciter l’utilisateur uniquement pour les décisions fonctionnelles, de sécurité, de compatibilité ou d’architecture irréversibles, ainsi que les recettes humaines nécessaires. La validation technique R1 peut être documentée par Codex pour les choix réversibles conformes aux décisions acquises ; toute décision structurante non résolue doit être soumise avant le lot dépendant.
+
 Architecture cible approuvée par l’utilisateur : Vigil est un environnement forensique centré sur l’affaire, ses sources, ses preuves et ses résultats structurés. Construire les évolutions futures autour de ce socle, jamais en parallèle. Ce chantier est bloquant pour toutes les autres évolutions (P0–P5, migrations visuelles isolées, nouveaux modules, Kiosk, conteneurs). Les acquis, recettes ouvertes et tâches historiques restent conservés mais différés ; les corrections indispensables à la sécurité, à l’intégrité ou au déroulement de la refonte sont traitées dans ce cadre.
 
 ### Décisions d’architecture validées
