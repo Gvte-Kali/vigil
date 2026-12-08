@@ -884,18 +884,18 @@ class WorkspaceTest(unittest.TestCase):
             window = Workspace(prefs, root / "cases.sqlite")
             page = window.case_management_page
             cards = page.findChildren(QFrame, "caseSectionCard")
-            self.assertEqual(len(cards), 3)
-            expected = ["Gestion de l’affaire", "Importation", "Exportation"]
+            self.assertEqual(len(cards), 2)
+            expected = ["Gestion de l’affaire", "Import / Export"]
             self.assertEqual([card.findChild(QLabel, "caseSectionTitle").text()
                               for card in cards], expected)
-            self.assertEqual(len(page.findChildren(QFrame, "caseSectionDivider")), 3)
+            self.assertEqual(len(page.findChildren(QFrame, "caseSectionDivider")), 2)
             buttons = page.findChildren(QPushButton)
-            self.assertEqual(len(buttons), 7)
+            self.assertEqual(len(buttons), 6)
             from vigil.action_card import ActionCard
             actions = page.findChildren(ActionCard)
-            self.assertEqual(len(actions), 3)
+            self.assertEqual(len(actions), 2)
+            self.assertEqual([card.text() for card in actions], ["Importer", "Exporter"])
             self.assertLessEqual(cards[1].maximumWidth(), 360)
-            self.assertLessEqual(cards[2].maximumWidth(), 360)
             self.assertTrue(all(card.description.text() for card in actions))
             for button in buttons:
                 self.assertFalse(button.icon().isNull(), button.text())
@@ -904,7 +904,7 @@ class WorkspaceTest(unittest.TestCase):
                     self.assertGreaterEqual(button.minimumHeight(), 36)
                     self.assertIn(button.property("caseActionRole"),
                                   {"cyan", "violet", "warning", "blue", "green"})
-            self.assertTrue(all(cards[1].isAncestorOf(card) or cards[2].isAncestorOf(card) for card in actions))
+            self.assertTrue(all(cards[1].isAncestorOf(card) for card in actions))
             controls = window.findChild(QFrame, "mountControlBox")
             self.assertIsNotNone(controls)
             for radio in (window.mount_usb, window.mount_image):
@@ -915,7 +915,7 @@ class WorkspaceTest(unittest.TestCase):
             self.assertEqual(len(controls.findChildren(QPushButton)), 2)
             window.change_language("en")
             self.assertEqual([card.findChild(QLabel, "caseSectionTitle").text()
-                              for card in cards], ["Case management", "Import", "Export"])
+                              for card in cards], ["Case management", "Import / Export"])
             self.assertEqual(controls.findChild(QLabel, "mountControlTitle").text(),
                              "Mount / Unmount")
             self.close_workspace(window)
