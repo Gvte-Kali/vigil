@@ -10,6 +10,8 @@
 
 - Priorité utilisateur du 8 décembre 2026 : stabiliser et améliorer les scripts existants avant d’ajouter de nouveaux modules. Migrer leurs affichages vers le moteur commun à étapes, par lots limités et testés, sans réécrire leur logique métier ni affaiblir les contrôles forensiques. Conserver les sorties machine, les diagnostics, les codes de sortie et les parcours déjà validés. La recette physique reste distincte des tests synthétiques.
 
+- Standard graphique validé le 8 décembre 2026 : barre de progression mesurable verte épaisse en cellules pleines (`█` / `░`), via `ThickProgressBar` du moteur commun ; conserver le pourcentage ou compteur explicite, respecter NO_COLOR, ne jamais inventer un pourcentage pour une activité indéterminée.
+
 ## Core, interfaces et forensique
 
 - La TUI Textual, la CLI Typer et la GUI consomment les mêmes services Core. Préserver les fonctions existantes et valider leur remplaçant avant retrait.
