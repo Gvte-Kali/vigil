@@ -503,17 +503,6 @@ def list_cases(db: DatabaseOption = None):
         emit(result, "cases.list")
 
 
-@cases.command("import", cls=CompactCommand, help="Import a legacy project directory.",
-                  epilog="Example: vigil cases import /path/to/project --operator Analyst")
-def import_case(path: Annotated[Path, typer.Argument(help="Input file or directory path.")], operator: str = typer.Option(..., help="Operator name."), db: DatabaseOption = None):
-    with command():
-        path = path.resolve(strict=True)
-        name, raw = storage.read_legacy_project(path)
-        with storage.database(db or storage.default_database()) as connection:
-            case_id = storage.create_case(connection, name, operator, str(path), raw)
-        emit({"id": case_id, "legacy_path": str(path)}, "cases.import")
-
-
 @cases.command("verify-archive", cls=CompactCommand, help="Verify an exported case archive.",
                   epilog="Example: vigil cases verify-archive case.tar.gz")
 def verify_case_archive(path: Annotated[Path, typer.Argument(help="Input file or directory path.")]):
