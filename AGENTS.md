@@ -2,8 +2,8 @@
 
 ## Branche et ordre de travail
 
-- Travailler exclusivement sur `main`. Utiliser `vigil` comme commande publique.
-- Corriger directement les anomalies signalées par l’utilisateur, ajouter les tests de non-régression adaptés et pousser sur `main` sans attendre une demande distincte de correction. Respecter les décisions de périmètre et distinguer livraison, CI et recette humaine.
+- Exception explicite du 8 décembre 2026 : réaliser la refonte R1–R7 exclusivement sur `rework-core-modules`. Ne pas pousser sur `main`, fusionner, rebaser ou force-push sans accord utilisateur. `main` reste la référence stable. Utiliser `vigil` comme commande publique.
+- Corriger directement les anomalies signalées par l’utilisateur, ajouter les tests de non-régression adaptés et pousser sur la branche de travail autorisée (`rework-core-modules` pour R1–R7) sans attendre une demande distincte de correction. Respecter les décisions de périmètre et distinguer livraison, CI et recette humaine.
 - `ROADMAP.md` est l’unique feuille de route active pour les développements, les tests à réaliser et les validations humaines. La consulter avant chaque lot et l’actualiser après chaque livraison ou validation : grands jalons cochés, actions restantes, résultats et références utiles. Ne pas recréer de listes TODO parallèles ; consulter les anciennes listes uniquement dans l’historique Git.
 - Distinguer une fonctionnalité livrée, un test automatisé réussi et une recette humaine validée. Ne cocher une action qu’avec une preuve adaptée ; noter le commit, l’environnement et le résultat. Une assertion CI de présentation ne remet pas en cause les essais antivirus, RAW et clonage déjà validés. Un test ignoré n’est pas un échec ni une réussite.
 - Livrer par lots cohérents avec tests de non-régression et validation humaine entre phases. Conserver `tests.txt` comme journal historique des tests exécutés, non comme feuille de route concurrente.
