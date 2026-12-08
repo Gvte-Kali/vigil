@@ -915,7 +915,7 @@ class WorkspaceTest(unittest.TestCase):
                              "Mount / Unmount")
             self.close_workspace(window)
 
-    def test_case_details_follow_active_case_and_mount_state(self):
+    def test_case_details_follow_active_case_without_duplicate_mount_state(self):
         from vigil.desktop import Workspace
         from vigil import storage
 
@@ -937,12 +937,12 @@ class WorkspaceTest(unittest.TestCase):
                 self.assertIn(value, window.case_details.text())
             window.change_language("en")
             self.assertIn("Current operator", window.case_details.text())
-            self.assertEqual(window.case_mount_details.text(), window.investigation_mount.text())
+            self.assertNotIn("/investigation", window.case_details.text())
+            self.assertFalse(window.case_management_page.isAncestorOf(window.investigation_mount))
             window.active_case_id = ""
             window.update_case_label()
             self.assertTrue(window.case_details.isHidden())
             self.assertEqual(window.case_details.text(), "")
-            self.assertEqual(window.case_mount_details.text(), "")
             self.close_workspace(window)
 
     def test_case_mount_kind_is_exclusive_and_raw_never_launches_usb(self):
