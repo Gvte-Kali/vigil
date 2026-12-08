@@ -28,6 +28,29 @@ class RenderSessionTest(unittest.TestCase):
     def setUp(self):
         FakeLive.instances.clear()
 
+    def test_workflow_heartbeat_updates_elapsed_without_step_change(self):
+        from unittest.mock import patch
+        output = io.StringIO()
+        console = Console(file=output, width=100)
+        event = json.dumps({"version": 1, "type": "workflow-start", "steps": ["Fixture"]})
+        def source():
+            with patch("time.monotonic", return_value=100):
+                yield event
+            with patch("time.monotonic", return_value=103):
+                yield None
+            with patch("time.monotonic", return_value=104):
+                yield json.dumps({"version": 1, "type": "workflow-end", "code": 1})
+            yield None
+        serve(source(), console, live_factory=FakeLive)
+        self.assertEqual(len(FakeLive.instances), 1)
+        frames = FakeLive.instances[0].frames
+        self.assertEqual(len(frames), 3)
+        console.print(frames[0])
+        console.print(frames[1])
+        self.assertIn("00:00:00", output.getvalue())
+        self.assertIn("00:00:03", output.getvalue())
+        self.assertEqual(output.getvalue().count("[RUN]"), 2)
+
     def test_one_live_for_multiple_modules(self):
         events = [
             {"version": 1, "type": "triage", "step": "6/7", "title": "Mount",
