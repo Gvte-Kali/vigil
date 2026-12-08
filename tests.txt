@@ -1135,3 +1135,12 @@ Fermeture : 7/7 validés (bilan, montages, restitution USB, états, détails apr
 Correctifs ouverture : sélection FR/EN avec opérateur et langue explicite du
 terminal 83ddd80 ; attente Entrée après résultat et localisation 19f7020.
 Aucun changement du bilan de fermeture. Nouvelle recette et CI non confirmées.
+
+8 décembre 2026 — recette finale ouverture Vigil, Parrot OS, 03a3b7d
+11/11 validés : choix de langue avec opérateur, langue GUI, langue du script,
+logo unique, logs gris numérotés, avancement permanent, chronomètre,
+activation effective des protections USB, bilan visible, attente Entrée,
+second lancement en anglais. Fermeture 7/7 déjà validée sur 9b60eef.
+Demande esthétique : libellés ops et lang communs FR/EN, bouton + à droite
+du sélecteur d’opérateur. Livré a910425, retour à la liste via − ; contrôle
+visuel et CI à confirmer. Aucun changement de logique des protections.
