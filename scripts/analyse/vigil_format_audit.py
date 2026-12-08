@@ -246,6 +246,8 @@ def main():
             continue
         res = audit_file(path, size, mime, mismatch, signatures,
                          use_binwalk=not args.no_binwalk)
+        # JSON and PDF need a display path. Filesystem reads above use the original path.
+        res["path"] = "".join(char if char.isprintable() else ascii(char)[1:-1] for char in path)
         audited.append(res)
         if res["high_entropy"]:
             high_entropy_count += 1

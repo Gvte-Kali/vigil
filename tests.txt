@@ -1232,3 +1232,10 @@ scan automatique full. Assertion alignée sur la protection en vigueur.
 Ajout des caractérisations de formats et de la migration v7 au job.
 Tests ciblés locaux : 17/17 workspace, 3/3 recensement, 3/3 migration,
 2/2 audit de formats. Aucun changement de la logique antivirus.
+
+8 décembre 2026 — R2, recensement des noms Linux atypiques
+Base 31497a8, Debian 13 Cloud, Python 3.12.14. Recensement 3/3,
+requête historique 2/2, audit de formats 2/2, localisation 7/7.
+La fixture de recensement vérifie les octets et le MIME de chaque chemin
+ainsi que le signalement des omissions de la sortie TSV. Point de montage
+simulé, aucune recette physique.

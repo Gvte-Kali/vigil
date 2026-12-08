@@ -56,7 +56,11 @@ def query_files(db_path, mismatched=False, octet_stream=False,
         cur.execute("PRAGMA trusted_schema=OFF")
         if limit is not None:
             conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 16384)
-        sql = f"SELECT {COLUMNS} FROM files"
+        columns = {row["name"] for row in cur.execute("PRAGMA table_info(files)")}
+        projection = COLUMNS
+        if "path_bytes" in columns:
+            projection = COLUMNS.replace("path,", "COALESCE(path_bytes, path) AS path,", 1)
+        sql = f"SELECT {projection} FROM files"
         where = []
         params = []
         if mismatched:
@@ -75,7 +79,7 @@ def query_files(db_path, mismatched=False, octet_stream=False,
         if limit is not None:
             sql += " LIMIT ?"
             params.append(limit)
-        return [tuple(r) for r in cur.execute(sql, params)]
+        return [(os.fsdecode(row[0]), *tuple(row)[1:]) for row in cur.execute(sql, params)]
     finally:
         conn.close()
 
@@ -109,8 +113,15 @@ def main():
     except (OSError, sqlite3.Error) as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
         sys.exit(1)
+    skipped = 0
     for row in rows:
+        path = row[0]
+        if any(char in path for char in "\t\r\n") or any(0xDC80 <= ord(char) <= 0xDCFF for char in path):
+            skipped += 1
+            continue
         print("\t".join(str(c) for c in row))
+    if skipped:
+        print(f"{skipped} chemin(s) non représentable(s) en TSV / path(s) omitted from TSV", file=sys.stderr)
     return 0
 
 

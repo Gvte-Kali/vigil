@@ -265,15 +265,9 @@ CENSUS_PROGRESS_PYTHON="$VIGIL_BASE/.venv/bin/python"
 [ -x "$CENSUS_PROGRESS_PYTHON" ] || CENSUS_PROGRESS_PYTHON=python3
 
 
-# Format TSV : chemin \t taille \t atime \t mtime \t ctime \t btime \t mode \t uid \t gid
-# Dates au format find (%Y%m%d%H%M) puis normalisees en UTC par la suite.
-RAW_LIST="$WORK_DIR/raw_list.tsv"
-: > "$RAW_LIST"
-
-# find -printf : %p chemin | %s taille | dates a/m/c/b | %A* atime | %T* mtime |
-# %C* ctime. Le champ btime reste vide : GNU find ne fournit pas %w.
-# (vide si absent).
-FIND_FORMAT="%p\t%s\t%AY%Am%Ad%AH%AM\t%TY%Tm%Td%TH%TM\t%CY%Cm%Cd%CH%CM\t\t%m\t%u\t%g\n"
+# Nine fields separated by NUL, including the empty birth time.
+RAW_LIST="$WORK_DIR/raw_list.bin"
+FIND_FORMAT="%p\0%s\0%AY%Am%Ad%AH%AM\0%TY%Tm%Td%TH%TM\0%CY%Cm%Cd%CH%CM\0\0%m\0%u\0%g\0"
 FIND_LOG="$WORK_DIR/find-errors.log"
 FIND_STATUS=0
 if [ "${VIGIL_CASE_CENSUS:-}" = "1" ]; then
@@ -290,7 +284,11 @@ if [ "$FIND_STATUS" -ne 0 ] || [ -s "$FIND_LOG" ]; then
     echo -e "${YELLOW}⚠️  Parcours incomplet : conservation des entrées lisibles et des diagnostics dans SQLite.${NC}"
 fi
 
-TOTAL_FILES=$(wc -l < "$RAW_LIST")
+PATH_LIST="$WORK_DIR/paths.bin"
+if ! python3 "$(dirname -- "$0")/vigil_census_records.py" "$RAW_LIST" > "$PATH_LIST"; then
+    fail "Recensement interrompu : inventaire brut incomplet."
+fi
+TOTAL_FILES=$(LC_ALL=C tr -cd '\000' < "$PATH_LIST" | wc -c)
 if [ "$FIND_STATUS" -eq 0 ] && [ ! -s "$FIND_LOG" ]; then vigil_census_step 1 ok "$TOTAL_FILES"; else vigil_census_step 1 partial "$TOTAL_FILES"; fi
 echo -e "${GREEN}✅ ${TOTAL_FILES} fichier(s) recensé(s).${NC}"
 echo ""
@@ -298,51 +296,27 @@ echo ""
 # --- Etape 2 : detection MIME + normalisation ---
 
 
-# Keep diagnostics separate from the machine-readable MIME results.
-MIME_TYPE_STATUS=0
-MIME_ENCODING_STATUS=0
-MIME_TYPE_LOG="$WORK_DIR/mime-type-errors.log"
-MIME_ENCODING_LOG="$WORK_DIR/mime-encoding-errors.log"
-: > "$MIME_TYPE_LOG"
-: > "$MIME_ENCODING_LOG"
+MIME_STATUS=0
+MIME_LOG="$WORK_DIR/mime-errors.log"
+MIME_RESULTS="$WORK_DIR/mime.bin"
+: > "$MIME_LOG"
+: > "$MIME_RESULTS"
 if [ "$TOTAL_FILES" -eq 0 ]; then
-    : > "$WORK_DIR/mime_types.txt"
-    : > "$WORK_DIR/mime_encodings.txt"
     vigil_census_step 2 skipped
 else
     vigil_census_step 2 running
-    cut -f 1 "$RAW_LIST" | LC_ALL=C "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" \
-        "$(vigil_text 'RECENSEMENT · 2/4 — Formats MIME' 'INVENTORY · 2/4 — MIME formats')" "$MIME_TYPE_LOG" \
-        file --mime-type -b -e compress -e tar -e elf -f - \
-        > "$WORK_DIR/mime_types.txt" || MIME_TYPE_STATUS=$?
-    # Normalisation des types office (identique a scalpel/bin/census).
-    sed -i \
-        -e 's;^application/vnd.ms-powerpoint;office/microsoft.powerpoint;' \
-        -e 's;^application/vnd.ms-excel;office/microsoft.excel;' \
-        -e 's;^application/msword;office/microsoft.word;' \
-        -e 's;^application/x-ole-storage;windows/cdfv2;' \
-        -e 's;^application/encrypted;office/microsoft.encrypted;' \
-        "$WORK_DIR/mime_types.txt"
-
-    # Encodage MIME (optionnel, informatif) via file --mime.
-    cut -f 1 "$RAW_LIST" | LC_ALL=C "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" \
-        --quiet-success "$(vigil_text 'RECENSEMENT · 2/4 — Encodages' 'INVENTORY · 2/4 — Encodings')" "$MIME_ENCODING_LOG" \
-        file --mime -b -e compress -e tar -e elf -f - \
-        | sed 's/.*; charset=//' > "$WORK_DIR/mime_encodings.txt" || MIME_ENCODING_STATUS=$?
-    for diagnostic in "$MIME_TYPE_LOG" "$MIME_ENCODING_LOG"; do
-        if [ -s "$diagnostic" ]; then
-            printf '%s\n' "$(vigil_text 'Diagnostics MIME conservés dans l’index' 'MIME diagnostics retained in the index')" >&2
-        fi
-    done
-    if [ "$MIME_TYPE_STATUS" -ge 128 ] || [ "$MIME_ENCODING_STATUS" -ge 128 ]; then
+    LC_ALL=C "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" \
+        "$(vigil_text 'RECENSEMENT · 2/4 — Formats MIME' 'INVENTORY · 2/4 — MIME formats')" "$MIME_LOG" \
+        xargs -0 -r file --raw --mime -0 -0 -e compress -e tar -e elf -- \
+        < "$PATH_LIST" > "$MIME_RESULTS" || MIME_STATUS=$?
+    if [ "$MIME_STATUS" -ge 124 ]; then
         fail "$(vigil_text 'Détection MIME interrompue.' 'MIME detection interrupted.')"
     fi
-
-    MIME_COUNT=$(wc -l < "$WORK_DIR/mime_types.txt")
-    if [ "$MIME_TYPE_STATUS" -eq 0 ] && [ "$MIME_ENCODING_STATUS" -eq 0 ]; then vigil_census_step 2 ok "$MIME_COUNT"; else vigil_census_step 2 partial; fi
-    echo -e "${GREEN}✅ ${MIME_COUNT} type(s) MIME déterminé(s).${NC}"
-
-    echo ""
+    if [ "$MIME_STATUS" -eq 0 ] && [ ! -s "$MIME_LOG" ]; then
+        vigil_census_step 2 ok
+    else
+        vigil_census_step 2 partial
+    fi
 fi
 
 # --- Etape 3 : dedoublonnage + checksafe + stockage SQLite (Python) ---
@@ -351,17 +325,16 @@ fi
 vigil_census_step 3 running
 JSON_FILE="$WORK_DIR/resultat.json"
 DATE_ANALYSIS=$(date +"%d/%m/%Y à %H:%M:%S")
-VIGIL_VERSION="vigil-census-1.0"
+VIGIL_VERSION="vigil-census-2.0"
 EXT_MAP_FILE="$VIGIL_DATA_DIR/config/ext_mime_map.json"
 [ ! -f "$EXT_MAP_FILE" ] && EXT_MAP_FILE="$VIGIL_BASE/config/ext_mime_map.json"
 
-"$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" "$(vigil_text 'RECENSEMENT · 3/4 — Index SQLite' 'INVENTORY · 3/4 — SQLite index')" "$WORK_DIR/index-errors.log" python3 - "$RAW_LIST" "$WORK_DIR/mime_types.txt" "$WORK_DIR/mime_encodings.txt" \
+"$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" "$(vigil_text 'RECENSEMENT · 3/4 — Index SQLite' 'INVENTORY · 3/4 — SQLite index')" "$WORK_DIR/index-errors.log" python3 - "$RAW_LIST" "$MIME_RESULTS" \
           "$JSON_FILE" "$DATE_ANALYSIS" "$ACTIVE_USER" "$ACTIVE_PROJECT" \
           "$ACTIVE_ENTITY" "$PROJECT_LOG_DIR" "$INVESTIGATION_DIR" \
           "$STOCKAGE_DIR" "$DO_DEDUP" "$DO_CHECKSAFE" "$VIGIL_VERSION" \
           "$EXT_MAP_FILE" "$DO_NO_PROJECT" "$(dirname -- "$0")" "${WORK_DIR##*.}" \
-          "$FIND_LOG" "$FIND_STATUS" "$MIME_TYPE_LOG" "$MIME_TYPE_STATUS" \
-          "$MIME_ENCODING_LOG" "$MIME_ENCODING_STATUS" > "$WORK_DIR/index-output.log" <<'PYCENSUS'
+          "$FIND_LOG" "$FIND_STATUS" "$MIME_LOG" "$MIME_STATUS" > "$WORK_DIR/index-output.log" <<'PYCENSUS'
 import os
 import sys
 import json
@@ -369,13 +342,13 @@ import sqlite3
 import hashlib
 from datetime import datetime, timezone
 
-(raw_list, mime_types_file, mime_encodings_file, out_json, date_analysis,
+(raw_list, mime_results, out_json, date_analysis,
  active_user, active_project, active_entity, project_log_dir,
  investigation_dir, stockage_dir, do_dedup, do_checksafe,
- vigil_version, ext_map_file, no_project, script_dir, run_suffix, find_log, find_status, mime_type_log, mime_type_status,
- mime_encoding_log, mime_encoding_status) = sys.argv[1:]
+ vigil_version, ext_map_file, no_project, script_dir, run_suffix, find_log, find_status, mime_log, mime_status) = sys.argv[1:]
 sys.path.insert(0, script_dir)
 from vigil_checksafe import is_safe, load_database
+from vigil_census_records import records as read_records
 from pathlib import Path
 sys.path.insert(0, str(Path(script_dir).resolve().parents[1]))
 from vigil.progress import LiveActivity
@@ -387,15 +360,11 @@ with open(find_log, encoding="utf-8", errors="backslashreplace") as fh:
     inventory_errors = [("find", None, line.rstrip("\n")) for line in fh if line.strip()]
 if find_status and not inventory_errors:
     inventory_errors.append(("find", None, f"find: code de sortie {find_status}"))
-for stage, diagnostic, status in (
-    ("mime_type", mime_type_log, mime_type_status),
-    ("mime_encoding", mime_encoding_log, mime_encoding_status),
-):
-    with open(diagnostic, encoding="utf-8", errors="backslashreplace") as fh:
-        errors = [line.rstrip("\n") for line in fh if line.strip()]
-    inventory_errors.extend((stage, None, message) for message in errors)
-    if int(status) and not errors:
-        inventory_errors.append((stage, None, f"file: exit code {status}"))
+with open(mime_log, encoding="utf-8", errors="backslashreplace") as fh:
+    errors = [line.rstrip("\n") for line in fh if line.strip()]
+inventory_errors.extend(("mime", None, message) for message in errors)
+if int(mime_status) and not errors:
+    inventory_errors.append(("mime", None, f"file: exit code {mime_status}"))
 
 # --- Audit extension vs format reel (extensions trompeuses) ---
 # Charge la table extension -> MIME attendus (data/config/ext_mime_map.json).
@@ -482,62 +451,48 @@ def content_hash(path):
                 h.update(chunk)
         return h.hexdigest()
     except OSError as exc:
-        inventory_errors.append(("sha256", path, str(exc)))
+        inventory_errors.append(("sha256", display_text(path), str(exc)))
         return ""
 
 
-# --- Lecture du recensement brut ---
-paths = []
+def display_text(value):
+    return "".join(char if char.isprintable() and char != "\\" else ascii(char)[1:-1]
+                   for char in value)
+
+
 records = []
-with open(raw_list, encoding="utf-8", errors="replace") as fh:
-    for line in fh:
-        line = line.rstrip("\n")
-        if not line:
-            continue
-        cols = line.split("\t")
-        # %p %s atime mtime ctime btime mode uid gid
-        if len(cols) < 9:
-            cols += [""] * (9 - len(cols))
-        path, size = cols[0], cols[1]
-        atime, mtime, ctime, btime = cols[2], cols[3], cols[4], cols[5]
-        mode, uid, gid = cols[6], cols[7], cols[8]
-        try:
-            size_i = int(size) if size else 0
-        except ValueError:
-            size_i = 0
+with open(raw_list, "rb") as fh:
+    for fields in read_records(fh):
+        path, size, atime, mtime, ctime, btime, mode, uid, gid = map(os.fsdecode, fields)
         rel = path
         if path.startswith(investigation_dir + "/"):
             rel = path[len(investigation_dir) + 1:]
         records.append({
-            "path": path, "rel": rel, "size": size_i,
+            "path": path, "path_bytes": fields[0], "rel": display_text(rel), "size": int(size),
             "atime": norm_date(atime), "mtime": norm_date(mtime),
             "ctime": norm_date(ctime), "btime": norm_date(btime),
             "mode": mode, "uid": uid, "gid": gid,
         })
-        paths.append(path)
 
-# --- Types MIME + encodages ---
+mime_by_path = {}
+with open(mime_results, "rb") as fh:
+    try:
+        for path, result in read_records(fh, width=2):
+            mime_by_path[path] = result.decode("utf-8", "backslashreplace")
+    except ValueError as exc:
+        inventory_errors.append(("mime", None, str(exc)))
+normalized_mime = {value: key for key, value in NORM_TO_FILE_MIME.items()}
+normalized_mime["application/x-ole-storage"] = "windows/cdfv2"
 mime_types = []
-with open(mime_types_file, encoding="utf-8", errors="replace") as fh:
-    mime_types = [ln.rstrip("\n") for ln in fh]
 mime_encodings = []
-try:
-    with open(mime_encodings_file, encoding="utf-8", errors="replace") as fh:
-        mime_encodings = [ln.rstrip("\n") for ln in fh]
-except OSError:
-    mime_encodings = [""] * len(records)
-for stage, values in (("mime_type", mime_types), ("mime_encoding", mime_encodings)):
-    if len(values) != len(records):
-        inventory_errors.append((stage, None, f"{len(values)} résultat(s) pour {len(records)} entrée(s)"))
-        values.clear()
-    for i, (rec, value) in enumerate(zip(records, values)):
-        if value.startswith(("cannot open ", "cannot read ", "ERROR:")):
-            inventory_errors.append((stage, rec["path"], value))
-            values[i] = ""
-if len(mime_types) < len(records):
-    mime_types += [""] * (len(records) - len(mime_types))
-if len(mime_encodings) < len(records):
-    mime_encodings += [""] * (len(records) - len(mime_encodings))
+for rec in records:
+    result = mime_by_path.get(rec["path_bytes"], "")
+    mime, separator, encoding = result.partition("; charset=")
+    if not separator:
+        inventory_errors.append(("mime", display_text(rec["path"]), result or "missing MIME result"))
+        mime = encoding = ""
+    mime_types.append(normalized_mime.get(mime, mime))
+    mime_encodings.append(encoding)
 
 # Extension (nom de fichier) pour le filtrage checksafe par nom.
 def extension(path):
@@ -680,7 +635,7 @@ if no_project or (active_project and active_project != "(no-project)"):
         CREATE TABLE IF NOT EXISTS files (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             inventory_id INTEGER,
-            path TEXT, size INTEGER,
+            path TEXT, path_bytes BLOB NOT NULL, size INTEGER,
             mtime TEXT, atime TEXT, ctime TEXT, btime TEXT,
             mime_type TEXT, mime_encoding TEXT, extension TEXT,
             mode TEXT, uid TEXT, gid TEXT,
@@ -732,22 +687,24 @@ if no_project or (active_project and active_project != "(no-project)"):
     rows = []
     for i, rec in enumerate(records):
         rows.append((
-            inv_id, rec["path"], rec["size"], rec["mtime"], rec["atime"],
+            inv_id, rec["path"] if all(not 0xDC80 <= ord(char) <= 0xDCFF
+                                       for char in rec["path"]) else None,
+            rec["path_bytes"], rec["size"], rec["mtime"], rec["atime"],
             rec["ctime"], rec["btime"], mime_types[i] if i < len(mime_types) else "",
             mime_encodings[i] if i < len(mime_encodings) else "",
-            extension(rec["path"]), rec["mode"], rec["uid"], rec["gid"],
+            display_text(extension(rec["path"])), rec["mode"], rec["uid"], rec["gid"],
             investigation_dir, "", rec["content_hash"], rec["is_duplicate"],
             rec["duplicate_of"], rec["duplicate_group"], rec["is_safe_filtered"],
             rec["extension_mismatch"], rec["expected_format"],
         ))
     cur.executemany("""
         INSERT INTO files (
-            inventory_id, path, size, mtime, atime, ctime, btime,
+            inventory_id, path, path_bytes, size, mtime, atime, ctime, btime,
             mime_type, mime_encoding, extension, mode, uid, gid,
             device, partition, content_hash, is_duplicate, duplicate_of,
             duplicate_group, is_safe_filtered, extension_mismatch,
             expected_format)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, rows)
     conn.commit()
 
@@ -765,7 +722,7 @@ if no_project or (active_project and active_project != "(no-project)"):
                 rec["ctime"], rec["btime"],
                 mime_types[i] if i < len(mime_types) else "",
                 mime_encodings[i] if i < len(mime_encodings) else "",
-                extension(rec["path"]), rec["mode"], rec["uid"], rec["gid"],
+                display_text(extension(rec["path"])), rec["mode"], rec["uid"], rec["gid"],
                 rec["content_hash"], rec["is_duplicate"], rec["duplicate_of"],
                 rec["duplicate_group"], rec["is_safe_filtered"],
                 rec["extension_mismatch"], rec["expected_format"])) + "\n")
