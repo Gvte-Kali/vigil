@@ -32,6 +32,77 @@ from vigil_progress import Progress, sync_notice, duration, human_size, indeterm
 # acquisition. Do not accept a render socket supplied by an unprivileged caller.
 from vigil.render_client import workflow_event, send
 
+@contextmanager
+def acquisition_display():
+    """One renderer for the confirmed transfer, owned inside the private namespace."""
+    if (not sys.stdin.isatty() or not sys.stdout.isatty()
+            or os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1"
+            or os.environ.get("VIGIL_SCAN_VERBOSE") == "1"
+            or os.environ.get("TERM") == "dumb"
+            or shutil.get_terminal_size((80, 24)).lines < 18):
+        yield
+        return
+    root = SCRIPT_DIR.parents[1]
+    python = root / ".venv/bin/python"
+    if not python.is_file():
+        python = sys.executable
+    names = [tr("Triage et sélection de la source", "Source triage and selection"),
+             tr("Sélection de la destination", "Destination selection"),
+             tr("Confirmation et protections", "Confirmation and protections"),
+             tr("Copie bit à bit", "Bit-for-bit copy"),
+             tr("Synchronisation des écritures", "Flush writes"),
+             tr("Vérification SHA-256", "SHA-256 verification"),
+             tr("Finalisation", "Finalization")]
+    with tempfile.TemporaryDirectory(prefix="vigil-acquisition-render-") as directory:
+        endpoint = str(Path(directory) / "render.sock")
+        env = os.environ.copy()
+        env["VIGIL_RENDER_SOCKET"] = endpoint
+        try:
+            renderer = subprocess.Popen([str(python), str(root / "vigil/render_session.py"),
+                                         "--socket", endpoint], stdin=subprocess.DEVNULL, env=env)
+        except OSError:
+            yield
+            return
+        saved = {key: os.environ.get(key) for key in
+                 ("VIGIL_RENDER_SOCKET", "VIGIL_ACQUISITION_WORKFLOW", "VIGIL_VISUAL_PANELS")}
+        try:
+            for _ in range(100):
+                if Path(endpoint).is_socket() or renderer.poll() is not None:
+                    break
+                time.sleep(.025)
+            if not send({"type": "workflow-start", "steps": names}, endpoint):
+                yield
+                return
+            os.environ.update(VIGIL_RENDER_SOCKET=endpoint, VIGIL_ACQUISITION_WORKFLOW="1",
+                              VIGIL_VISUAL_PANELS="1")
+            stage(1, "ok")
+            stage(2, "ok")
+            stage(3, "running")
+            try:
+                yield
+            except (InterruptedError, KeyboardInterrupt, EOFError):
+                workflow_event("end", code=130)
+                raise
+            except BaseException:
+                workflow_event("end", code=1)
+                raise
+            else:
+                workflow_event("end", code=0)
+        finally:
+            send({"type": "close"}, endpoint)
+            if renderer.poll() is None:
+                try:
+                    renderer.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    renderer.terminate()
+                    renderer.wait()
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
 def stage(index, state, detail=""):
     if os.environ.get("VIGIL_ACQUISITION_WORKFLOW") == "1":
         workflow_event("step", index=index, state=state, detail=detail)
@@ -448,16 +519,18 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
         displayed_confirmation = menu_text(confirmation)
         if input(terminal_style(tr(f"\nSaisissez {displayed_confirmation} : ", f"\nType {displayed_confirmation}: "), "1;96")).strip() != confirmation:
             raise InterruptedError(tr("Clonage annulé.", "Cloning cancelled."))
-        stage(3, "running")
-        begin_acquisition()
-        timings, started = {}, time.monotonic()
-        with block_device(source, sequence, source=True) as origin:
-            with writable_target(target, target_sequence):
-                with block_device(target, target_sequence, source=False) as output:
-                    stage(3, "ok")
-                    digest = transfer(origin, output, size, timings,
-                                      clone_context=(source["name"], target["name"], started))
-        acquisition_summary(tr("Clonage bloc", "Block clone"), source["name"], target["name"], size, digest, timings, started)
+        with acquisition_display():
+            stage(3, "running")
+            if os.environ.get("VIGIL_ACQUISITION_WORKFLOW") != "1":
+                begin_acquisition()
+            timings, started = {}, time.monotonic()
+            with block_device(source, sequence, source=True) as origin:
+                with writable_target(target, target_sequence):
+                    with block_device(target, target_sequence, source=False) as output:
+                        stage(3, "ok")
+                        digest = transfer(origin, output, size, timings,
+                                          clone_context=(source["name"], target["name"], started))
+            acquisition_summary(tr("Clonage bloc", "Block clone"), source["name"], target["name"], size, digest, timings, started)
         return
 
     if local_directory is not None:
@@ -495,24 +568,26 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
         raise ValueError(tr("Nom attendu : nom-image.raw (lettres, chiffres, points, tirets).", "Expected image-name.raw (letters, digits, dots and hyphens)."))
     if input(terminal_style(tr("Saisissez COPIER pour lancer l’acquisition : ", "Type COPIER to start acquisition : "), "1;96")).strip() != "COPIER":
         raise InterruptedError(tr("Imagerie annulée.", "Imaging cancelled."))
-    stage(3, "running")
-    begin_acquisition()
-    timings, started = {}, time.monotonic()
-    with block_device(source, sequence, source=True) as origin:
-        if mode == "1":
-            stage(3, "ok")
-            digest = create_image(origin, size, local, filename, owner, timings)
-        else:
-            with writable_target(target, target_sequence, selected):
-                with external_directory(target, target_sequence, selected, owner) as directory:
-                    stage(3, "ok")
-                    digest = create_image(origin, size, directory, filename,
-                                          owner if selected["fstype"] == "ext4" else None, timings)
-            if not graphical_acquisition():
-                print(terminal_style(f"Destination démontée : {selected['name']}", "92"))
-    image_path = str(local / filename) if mode == "1" else f"{selected['name']} : /{filename}"
-    acquisition_summary("Image RAW", source["name"], image_path, size, digest, timings, started,
-                        manifest=image_path + ".sha256", unmounted=mode == "2")
+    with acquisition_display():
+        stage(3, "running")
+        if os.environ.get("VIGIL_ACQUISITION_WORKFLOW") != "1":
+            begin_acquisition()
+        timings, started = {}, time.monotonic()
+        with block_device(source, sequence, source=True) as origin:
+            if mode == "1":
+                stage(3, "ok")
+                digest = create_image(origin, size, local, filename, owner, timings)
+            else:
+                with writable_target(target, target_sequence, selected):
+                    with external_directory(target, target_sequence, selected, owner) as directory:
+                        stage(3, "ok")
+                        digest = create_image(origin, size, directory, filename,
+                                              owner if selected["fstype"] == "ext4" else None, timings)
+                if not graphical_acquisition():
+                    print(terminal_style(f"Destination démontée : {selected['name']}", "92"))
+        image_path = str(local / filename) if mode == "1" else f"{selected['name']} : /{filename}"
+        acquisition_summary("Image RAW", source["name"], image_path, size, digest, timings, started,
+                            manifest=image_path + ".sha256", unmounted=mode == "2")
 
 
 def main():
