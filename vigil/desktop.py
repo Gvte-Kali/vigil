@@ -15,7 +15,7 @@ from PySide6.QtCore import QByteArray, QLibraryInfo, QRectF, QSize, QSettings, Q
 from PySide6.QtGui import QDesktopServices, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QBoxLayout, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QInputDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPlainTextEdit, QSplitter,
+    QAbstractItemView, QApplication, QBoxLayout, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QInputDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPlainTextEdit, QRadioButton, QSplitter,
     QListWidgetItem, QMainWindow, QMessageBox, QProgressDialog, QPushButton, QScrollArea, QStackedWidget, QTabBar,
     QHeaderView, QTabWidget, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
@@ -274,15 +274,24 @@ class Workspace(QMainWindow):
         self.case_title.setTextFormat(Qt.TextFormat.PlainText)
         self.case_title.setWordWrap(True)
         case_header.addWidget(self.case_title, 1)
-        self.button(case_header, "Choisir l’affaire", "Choose case", self.choose_case)
-        self.button(case_header, "Fermer l’affaire", "Close case", self.close_active_case)
-        self.case_folder_button = self.button(case_header, "Ouvrir le dossier de l’affaire", "Open case folder",
-                                              self.open_case_folder)
-        self.case_folder_button.hide()
-        self.button(case_header, "Monter périphérique/image", "Mount device/image",
-                    self.request_mount, primary=True)
-        self.button(case_header, "Démonter périphérique/image", "Unmount device/image",
-                    self.request_unmount)
+        self.mount_usb = QRadioButton()
+        self.mount_image = QRadioButton()
+        self.mount_kind = QButtonGroup(self)
+        self.mount_kind.addButton(self.mount_usb)
+        self.mount_kind.addButton(self.mount_image)
+        self.mount_usb.setChecked(True)
+        self.bind(self.mount_usb.setText, "Périphérique USB", "USB device")
+        self.bind(self.mount_image.setText, "Image", "Image")
+        self.image_format = QComboBox()
+        self.image_format.addItem("RAW", "raw")
+        self.image_format.setEnabled(False)
+        self.bind(self.image_format.setAccessibleName, "Format de l’image", "Image format")
+        self.mount_image.toggled.connect(self.image_format.setEnabled)
+        case_header.addWidget(self.mount_usb)
+        case_header.addWidget(self.mount_image)
+        case_header.addWidget(self.image_format)
+        self.button(case_header, "Monter", "Mount", self.request_mount, primary=True)
+        self.button(case_header, "Démonter", "Unmount", self.request_unmount)
         case_toolbar.setFixedHeight(case_header.sizeHint().height() + 16)
         self.investigation_mount = QLabel()
         self.investigation_mount.setTextFormat(Qt.TextFormat.PlainText)
@@ -290,6 +299,39 @@ class Workspace(QMainWindow):
         case_workspace.addWidget(self.investigation_mount)
         self.case_workspace_page = case_workspace.parentWidget()
         self.case_navigation, self.case_pages = self.workspace_tabs(case_workspace, "Vues de l’affaire", "Case views")
+
+        case_panel = self.case_view("Affaire", "Case")
+        self.case_management_page = case_panel.parentWidget()
+        self.case_overview = QLabel()
+        self.case_overview.setTextFormat(Qt.TextFormat.PlainText)
+        self.case_overview.setObjectName("pageTitle")
+        case_panel.addWidget(self.case_overview)
+        case_actions = QHBoxLayout()
+        case_panel.addLayout(case_actions)
+        self.button(case_actions, "Choisir l’affaire", "Choose case", self.choose_case, primary=True)
+        self.button(case_actions, "Créer une affaire", "Create case", self.new_case)
+        self.button(case_actions, "Fermer l’affaire", "Close case", self.close_active_case)
+        self.case_folder_button = self.button(case_actions, "Ouvrir le dossier", "Open folder", self.open_case_folder)
+        self.case_folder_button.hide()
+        case_actions.addStretch()
+        divider = QFrame()
+        divider.setFrameShape(QFrame.Shape.HLine)
+        case_panel.addWidget(divider)
+        imports = QHBoxLayout()
+        case_panel.addLayout(imports)
+        self.button(imports, "Importer une archive Vigil", "Import Vigil archive", self.import_case_archive)
+        self.button(imports, "Importer un projet historique", "Import legacy project", self.import_case)
+        imports.addStretch()
+        export_intro = QLabel()
+        export_intro.setWordWrap(True)
+        self.bind(export_intro.setText,
+                  "L’archive complète contient les preuves copiées, les résultats, le journal et les empreintes SHA-256.",
+                  "The full archive contains saved evidence, results, audit history and SHA-256 checksums.")
+        case_panel.addWidget(export_intro)
+        self.button(case_panel, "Créer l’archive complète", "Create full archive",
+                    self.export_full_case, primary=True)
+        self.button(case_panel, "Exporter l’audit de l’affaire", "Export case audit", self.export_case_report)
+        case_panel.addStretch()
 
         explorer = self.case_view("Explorateur", "Evidence explorer")
         self.explorer_case_id = None
@@ -390,18 +432,6 @@ class Workspace(QMainWindow):
         self.button(reports, "Actualiser la liste", "Refresh list", self.refresh_pdf_reports)
         self.button(reports, "Ouvrir le dossier du rapport", "Open report folder",
                     self.open_pdf_folder, primary=True)
-
-        export = self.case_view("Exporter l’affaire", "Export case")
-        export_intro = QLabel()
-        export_intro.setWordWrap(True)
-        self.bind(export_intro.setText,
-                  "L’archive complète contient les preuves copiées, les résultats, le journal et les empreintes SHA-256.",
-                  "The full archive contains saved evidence, results, audit history and SHA-256 checksums.")
-        export.addWidget(export_intro)
-        self.button(export, "Créer l’archive complète", "Create full archive",
-                    self.export_full_case, primary=True)
-        self.button(export, "Exporter l’audit de l’affaire", "Export case audit", self.export_case_report)
-        export.addStretch()
 
         quick_actions = self.page("Actions rapides", "Quick actions")
         action_area = QuickActionArea()
@@ -1375,6 +1405,7 @@ class Workspace(QMainWindow):
         name = item.text() if item else self.tr_pair("Aucune affaire active", "No active case")
         title = self.tr_pair("Affaire en cours", "Current case")
         self.case_title.setText(f"{title} · {name}" if item else title)
+        self.case_overview.setText(name)
         self.active_case.setText("·  " + self.active_case.fontMetrics().elidedText(
             name, Qt.TextElideMode.ElideRight, 200
         ))
@@ -2560,6 +2591,12 @@ class Workspace(QMainWindow):
             self.fail(error)
 
     def request_mount(self):
+        if self.mount_image.isChecked():
+            self.notify("Montage RAW non disponible pour le moment.",
+                        "RAW mounting is not available yet.",
+                        self.tr_pair("L’inspection RAW sans montage reste disponible dans Preuves.",
+                                     "RAW inspection without mounting remains available in Evidence."))
+            return
         self.request_mount_action("mount")
 
     def request_unmount(self):
@@ -2583,7 +2620,7 @@ class Workspace(QMainWindow):
             (self.tr_pair("Monter le support et lancer automatiquement son recensement ?",
                           "Mount the device and start its census automatically?")
              if operation == "mount" else
-             self.tr_pair("Ouvrir le démontage Vigil 1.0 dans le terminal par défaut ?", "Open Vigil 1.0 unmounting in the default terminal?")),
+             self.tr_pair("Démonter les supports d’investigation dans le terminal ?", "Unmount investigation media in the terminal?")),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
