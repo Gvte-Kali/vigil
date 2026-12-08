@@ -151,7 +151,7 @@ class ThickProgressBar:
         yield Text("█" * filled + "░" * (width - filled), style="bright_green")
 
 
-def operation_dashboard(title, context, metrics, status, events=(), *, separate_information=True):
+def operation_dashboard(title, context, metrics, status, events=(), *, separate_information=True, information_first=False):
     from rich.console import Group
     from rich.text import Text
     percent, detail, rows = status
@@ -173,6 +173,9 @@ def operation_dashboard(title, context, metrics, status, events=(), *, separate_
     if events:
         components.append(Text(ui("Recent events"), style="bold cyan"))
         components.extend(Text(safe(event), style="yellow") for event in events)
+    if information_first:
+        return Group(*(information_panel(heading, body) for heading, body in secondary),
+                     operation_frame(workflow_title(ui(title)), Group(*components)))
     return operation_frame(workflow_title(ui(title)), Group(*components), information=secondary)
 
 
@@ -200,7 +203,7 @@ def scan_dashboard(state, elapsed, dots, percent, detail, *, total, offset, expe
           ("Progress", f"{percent}%" if percent is not None else ui("Unknown")),
           ("Elapsed", duration(elapsed + elapsed_offset)), *workflow_elapsed(detail), ("ETA", eta),
           ("Engine silence", f"{int(quiet)} s"), ("Last result", latest or "—")]),
-        events,
+        events, information_first=True,
     )
 
 def transfer_dashboard(title, label, total, human_size, rate, *, context=None):
