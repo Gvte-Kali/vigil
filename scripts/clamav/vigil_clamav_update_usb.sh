@@ -6,7 +6,8 @@ script_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 . "$script_root/lib/vigil-terminal.sh"
 . "$script_root/lib/vigil-device-ops.sh"
 vigil_device_begin
-vigil_banner "$(vigil_text "Mise à jour antivirus depuis USB" "Antivirus update from USB")"
+. "$script_root/lib/vigil-render-session.sh"
+if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then vigil_banner "$(vigil_text "Mise à jour antivirus depuis USB" "Antivirus update from USB")"; fi
 
 core="$script_root/../vigil/clamav.py"
 python_bin="${VIGIL_REPORT_PYTHON:-python3}"
@@ -18,12 +19,16 @@ export VIGIL_MOUNT_TRIAGE_JSON_OUT="$run/usb-triage.json"
 cleanup() {
     local status=$?
     trap - EXIT INT TERM
+    vigil_workflow_step 10 running
     if ! "$python_bin" "$core" mounts-clear; then
-        bash "$script_root/analyse/vigil_usb_umount.sh" || status=1
+        VIGIL_STEP_WORKFLOW=0 VIGIL_USB_WORKFLOW=0 bash "$script_root/analyse/vigil_usb_umount.sh" || status=1
     fi
     if ! "$python_bin" "$core" mounts-clear; then
         echo "$(vigil_text "Démontage non confirmé." "Unmount was not verified.")" >&2
         status=1
+        vigil_workflow_step 10 failed
+    else
+        vigil_workflow_step 10 ok
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 2 ]; then
         echo "$(vigil_text "Libération du support confirmée." "USB release verified.")" | tee -a "$run/update.log"
@@ -33,6 +38,6 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-sudo -v || exit 1
+if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then sudo -v || exit 1; fi
 bash "$script_root/analyse/vigil_usb_mount.sh" || exit 1
 "$python_bin" -u "$core" offline 2>&1 | tee -a "$run/update.log"
