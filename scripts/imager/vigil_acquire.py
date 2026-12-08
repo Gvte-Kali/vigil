@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
 # The launcher uses isolated Python. Load the companion module from this script's directory.
@@ -31,6 +31,7 @@ from vigil_progress import Progress, sync_notice, duration, human_size, indeterm
 # Use the common renderer only inside the already privileged, isolated
 # acquisition. Do not accept a render socket supplied by an unprivileged caller.
 from vigil.render_client import workflow_event, send
+from vigil.progress import safe
 
 @contextmanager
 def acquisition_display():
@@ -101,6 +102,48 @@ def acquisition_display():
                     os.environ.pop(key, None)
                 else:
                     os.environ[key] = value
+
+
+def raw_steps():
+    return [tr("Triage et sélection de la source", "Source triage and selection"),
+            tr("Sélection de la destination", "Destination selection"),
+            tr("Confirmation et protections", "Confirmation and protections"),
+            tr("Copie bit à bit", "Bit-for-bit copy"),
+            tr("Synchronisation des écritures", "Flush writes"),
+            tr("Vérification SHA-256", "SHA-256 verification"),
+            tr("Finalisation", "Finalization")]
+
+
+def raw_input(prompt):
+    """Retain exact input (including invalid characters) and terminal signals."""
+    if os.environ.get("VIGIL_RAW_WORKFLOW") != "1":
+        return input(prompt)
+    import termios
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
+    settings = termios.tcgetattr(fd)
+    settings[3] &= ~(termios.ECHO | termios.ICANON)
+    settings[6][termios.VMIN] = 1
+    settings[6][termios.VTIME] = 0
+    answer = ""
+    try:
+        termios.tcsetattr(fd, termios.TCSANOW, settings)
+        while True:
+            if not workflow_event("prompt", prompt=safe(prompt), answer=safe(answer)):
+                raise InterruptedError(tr("Affichage indisponible : opération annulée.", "Display unavailable: operation cancelled."))
+            key = sys.stdin.read(1)
+            if not key or key == "\x04":
+                raise EOFError
+            if key in ("\n", "\r"):
+                return answer
+            if key in ("\x7f", "\b"):
+                answer = answer[:-1]
+            elif len(answer) >= 4096:
+                raise InterruptedError(tr("Saisie trop longue.", "Input too long."))
+            else:
+                answer += key
+    finally:
+        termios.tcsetattr(fd, termios.TCSANOW, saved)
 
 
 def stage(index, state, detail=""):
@@ -539,13 +582,13 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
         mode = "2"
     else:
         triage_command("destinations", SCRIPT_DIR)
-        mode = input(terminal_style(tr("Choix : ", "Choice: "), "1;96")).strip()
+        mode = raw_input(terminal_style(tr("Choix : ", "Choice: "), "1;96")).strip()
     if mode not in {"1", "2"}:
         raise InterruptedError(tr("Imagerie annulée.", "Imaging cancelled."))
     owner = int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"])
     if mode == "1":
         local = Path(local_directory if local_directory is not None else
-                     input(tr(f"Dossier local existant [{local_default}] : ", f"Existing local folder [{local_default}]: ")).strip() or local_default)
+                     raw_input(tr(f"Dossier local existant [{local_default}] : ", f"Existing local folder [{local_default}]: ")).strip() or local_default)
         local = writable_destination(local).path
         if not local.is_dir() or local.stat().st_uid != owner[0] or local.is_relative_to("/investigation"):
             raise ValueError(tr("Choisissez un dossier local existant qui vous appartient, hors de /investigation.", "Choose an existing local folder you own, outside /investigation."))
@@ -561,14 +604,14 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
         tr("Une image sera écrite sur la destination.", "An image will be written to the destination."), "1;93",
     )
     if filename is None:
-        filename = input(terminal_style(tr("Nom de l’image [acquisition.raw] : ", "Image filename [acquisition.raw] : "), "1;96")).strip() or "acquisition.raw"
+        filename = raw_input(terminal_style(tr("Nom de l’image [acquisition.raw] : ", "Image filename [acquisition.raw] : "), "1;96")).strip() or "acquisition.raw"
         if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,170}", filename):
             filename += ".raw"
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,170}\.raw", filename):
         raise ValueError(tr("Nom attendu : nom-image.raw (lettres, chiffres, points, tirets).", "Expected image-name.raw (letters, digits, dots and hyphens)."))
-    if input(terminal_style(tr("Saisissez COPIER pour lancer l’acquisition : ", "Type COPIER to start acquisition : "), "1;96")).strip() != "COPIER":
+    if raw_input(terminal_style(tr("Saisissez COPIER pour lancer l’acquisition : ", "Type COPIER to start acquisition : "), "1;96")).strip() != "COPIER":
         raise InterruptedError(tr("Imagerie annulée.", "Imaging cancelled."))
-    with acquisition_display():
+    with (nullcontext() if os.environ.get("VIGIL_RAW_WORKFLOW") == "1" else acquisition_display()):
         stage(3, "running")
         if os.environ.get("VIGIL_ACQUISITION_WORKFLOW") != "1":
             begin_acquisition()
@@ -624,12 +667,29 @@ def main():
 
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGHUP, interrupt)
-    print(flush=True)
+    # Launch inside the existing sudo/unshare boundary. The outer renderer
+    # captures ordinary logs; the child owns the lock and all device decisions.
+    if args.operation == "image" and os.environ.get("VIGIL_RAW_CHILD") != "1" and args.interface != "tui" and sys.stdin.isatty() and sys.stdout.isatty():
+        import json
+        root = SCRIPT_DIR.parents[1]
+        python = root / ".venv/bin/python"
+        if not python.is_file():
+            python = sys.executable
+        env = os.environ.copy()
+        env["VIGIL_RAW_CHILD"] = "1"
+        return subprocess.call([str(python), str(root / "vigil/usb_workflow.py"),
+                                "--steps", json.dumps(raw_steps(), ensure_ascii=False),
+                                "--raw-acquisition", "--", sys.executable, "-I", str(__file__),
+                                *sys.argv[1:]], env=env)
+    if os.environ.get("VIGIL_RAW_WORKFLOW") != "1":
+        print(flush=True)
     terminal_library = Path(__file__).resolve().parents[1] / "lib/vigil-terminal.sh"
     logo = terminal_library.parents[2] / "data/icons/vigil.svg"
-    subprocess.run(("/bin/sh", "-c", '. "$1"; vigil_logo "$2"', "vigil",
-                    str(terminal_library), str(logo)), check=False)
-    section(tr("Vigil - Clonage bit à bit", "Vigil - Bit-for-bit cloning") if args.operation == "clone" else tr("Vigil - Acquisition d’une image RAW", "Vigil - RAW image acquisition"))
+    if os.environ.get("VIGIL_RAW_WORKFLOW") != "1":
+        subprocess.run(("/bin/sh", "-c", '. "$1"; vigil_logo "$2"', "vigil",
+                        str(terminal_library), str(logo)), check=False)
+    if os.environ.get("VIGIL_RAW_WORKFLOW") != "1":
+        section(tr("Vigil - Clonage bit à bit", "Vigil - Bit-for-bit cloning") if args.operation == "clone" else tr("Vigil - Acquisition d’une image RAW", "Vigil - RAW image acquisition"))
     try:
         with device_lease():
             run(args.operation, args.local_default, local_directory=args.local_directory, external=args.external,
