@@ -402,7 +402,12 @@ select_usb_device() {
         else
             vigil_prompt "$(vigil_text 'Votre choix ›' 'Your choice ›')"
         fi
-        if ! read "${read_options[@]}" number || [[ "$number" == [qQ] ]]; then
+        if [ "${VIGIL_SELECTION_SILENT:-0}" = 1 ] && [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
+            vigil_triage_read_single number || return 1
+        else
+            read "${read_options[@]}" number || return 1
+        fi
+        if [[ "$number" == [qQ] ]]; then
             vigil_style 93 "$(vigil_text 'Annulé.' 'Cancelled.')"
             return 1
         fi
