@@ -115,6 +115,26 @@ def analysis_command(state, case_id, operator, module_id, *, profile="standard",
         wrapper = ('exec "$VIGIL_CENSUS_WORKFLOW_PYTHON" "$VIGIL_BASE/vigil/usb_workflow.py" '
                    '--steps "$VIGIL_CENSUS_WORKFLOW_STEPS" -- '
                    '/usr/bin/bash -c "$VIGIL_CENSUS_WORKFLOW_COMMAND" vigil "$@"')
+    elif module_id in {"vigil.office", "vigil.images"}:
+        language = interface_language or os.environ.get("VIGIL_LANG", "fr")
+        if module_id == "vigil.office":
+            names = (["Check sources and dependencies", "Detect office files", "Statistics",
+                      "SHA-256 hashes", "Export results and PDF"] if language == "en"
+                     else ["Contrôle des sources et dépendances", "Détection des fichiers bureautiques",
+                           "Statistiques", "Empreintes SHA-256", "Export des résultats et PDF"])
+        else:
+            names = (["Check sources and dependencies", "Detect images", "Statistics and metadata",
+                      "SHA-256 hashes", "Export results and PDF"] if language == "en"
+                     else ["Contrôle des sources et dépendances", "Détection des images",
+                           "Statistiques et métadonnées", "Empreintes SHA-256", "Export des résultats et PDF"])
+        report_environment.extend([
+            f"VIGIL_ANALYSIS_WORKFLOW_PYTHON={sys.executable}",
+            f"VIGIL_ANALYSIS_WORKFLOW_STEPS={json.dumps(names, ensure_ascii=False)}",
+            f"VIGIL_ANALYSIS_WORKFLOW_COMMAND={wrapper}",
+        ])
+        wrapper = ('exec "$VIGIL_ANALYSIS_WORKFLOW_PYTHON" "$VIGIL_BASE/vigil/usb_workflow.py" '
+                   '--steps "$VIGIL_ANALYSIS_WORKFLOW_STEPS" -- '
+                   '/usr/bin/bash -c "$VIGIL_ANALYSIS_WORKFLOW_COMMAND" vigil "$@"')
     return [
         "/usr/bin/env", *report_environment, *report_sync_context(custody), f"VIGIL_BASE={base}", f"VIGIL_DATA_DIR={data_directory(base)}",
         "VIGIL_CASE_ANALYSIS=1", f"VIGIL_CASE_CENSUS={int(module_id == 'vigil.census')}",
