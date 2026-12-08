@@ -27,6 +27,21 @@ class TerminalPanelsTest(unittest.TestCase):
             "RAW", "Copy", 100, str, lambda: 10)((50,), 5, ".", 50, ""))
         self.assertIn("████", output.getvalue())
 
+    def test_antivirus_information_above_progress(self):
+        from unittest.mock import Mock
+        from time import monotonic
+        from vigil.terminal_panels import scan_dashboard
+        stream = io.StringIO()
+        Console(file=stream, width=100).print(scan_dashboard(
+            (5, 0, 0, 0, monotonic(), "fixture"), 5, "...", 50, "",
+            total=10, offset=0, expected=10, target_index=1, target_count=1,
+            elapsed_offset=0, rate=Mock(rate=Mock(return_value=1)),
+            context=[("Engine", "ClamAV fixture"), ("Signatures", "fixture signatures")],
+            events=[]))
+        rendered = stream.getvalue()
+        self.assertLess(rendered.index("fixture signatures"), rendered.index("VIGIL / CLAMAV"))
+        self.assertIn("████", rendered)
+
     def test_literal_values_and_narrow_width(self):
         for width in (40, 48, 80, 120):
             stream = io.StringIO()
