@@ -570,7 +570,15 @@ def offline_update(directory):
                             revision = int(stream.read(512).split(b":")[2])
                         chosen = selected.get(f"{name}.cvd")
                         if chosen is not None and chosen < revision:
-                            raise ValueError(f"{name}: {chosen} < {revision} · {tr('rétrogradation refusée', 'downgrade refused')}")
+                            reason = f"{name}: {chosen} < {revision} · {tr('rétrogradation refusée', 'downgrade refused')}"
+                            update_stage(8, "failed")
+                            update_stage(9, "skipped")
+                            update_event("summary", rows=[
+                                [tr("Importation", "Import"), tr("Refusée", "Rejected")],
+                                [tr("Motif", "Reason"), reason],
+                                [tr("Base locale", "Local database"), tr("Conservée sans modification", "Retained unchanged")],
+                            ])
+                            raise ValueError(reason)
                         if chosen is None:
                             shutil.copyfile(path, candidate / path.name)
             advisory = directory / ENGINE_RECORD
@@ -585,6 +593,11 @@ def offline_update(directory):
             print_transition(previous, proposed)
             if update_prompt(tr("Importer ces signatures ? [o/N] : ", "Import these signatures? [y/N]: ")).casefold() not in {"o", "y"}:
                 update_stage(8, "cancelled")
+                update_stage(9, "skipped")
+                update_event("summary", rows=[
+                    [tr("Importation", "Import"), tr("Annulée par l’opérateur", "Cancelled by operator")],
+                    [tr("Base locale", "Local database"), tr("Conservée sans modification", "Retained unchanged")],
+                ])
                 raise ValueError(tr("Import annulé.", "Import cancelled."))
             update_stage(8, "ok")
             update_stage(9, "running")
