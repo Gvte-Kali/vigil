@@ -389,9 +389,6 @@ class Workspace(QMainWindow):
         self.quick_action_card(imports, "Importer une archive Vigil", "Import Vigil archive",
                                "Restaurer une affaire exportée au format Vigil.",
                                "Restore a case exported in Vigil format.", "archive", self.import_case_archive, color="#9DBEF2")
-        self.quick_action_card(imports, "Importer un projet historique", "Import legacy project",
-                               "Intégrer un ancien projet Vigil dans une affaire.",
-                               "Import a legacy Vigil project into a case.", "folder-input", self.import_case, color="#9DBEF2")
         exports = self.case_section(exchange, "Exportation", "Export", "upload", SUCCESS)
         self.quick_action_card(exports, "Créer l’archive complète", "Create full archive",
                                "Exporter les preuves copiées, résultats, rapports, journal et empreintes SHA-256.",
@@ -401,6 +398,10 @@ class Workspace(QMainWindow):
                                "Exporter les événements et éléments de traçabilité de l’affaire.",
                                "Export the case audit events and traceability records.",
                                "list", self.export_case_report, color="#9DBEF2")
+        imports.parentWidget().setMaximumWidth(360)
+        exports.parentWidget().setMaximumWidth(360)
+        imports.addStretch()
+        exchange.addStretch(1)
         sections.addStretch()
 
         explorer = self.case_view("Explorateur", "Evidence explorer")
@@ -1327,7 +1328,7 @@ class Workspace(QMainWindow):
     def choose_case(self):
         state = self.database_path
         dialog = CaseManager(self, lambda: storage.case_manager_rows(state), self.new_case,
-                             self.import_case, self.delete_selected_case, self.open_managed_case,
+                             self.delete_selected_case, self.open_managed_case,
                              import_archive=self.import_case_archive)
         self.case_picker = dialog
         dialog.reload()
@@ -2350,8 +2351,6 @@ class Workspace(QMainWindow):
                 f"{preview.evidence_count} / {preview.evidence_count - preview.missing} / {preview.missing}",
                 f"{tr('Fichiers de résultats / PDF archivés', 'Result files / archived PDFs')} · "
                 f"{preview.results} / {preview.reports}",
-                f"{tr('Projet Vigil 1.0 embarqué', 'Vigil 1.0 project included')} · "
-                f"{tr('Oui', 'Yes') if preview.legacy else tr('Non', 'No')}",
                 f"{tr('Taille décompressée', 'Expanded size')} · {preview.bytes:,} {tr('octets', 'bytes')}",
                 tr("Somme externe vérifiée.", "External checksum verified.") if preview.sidecar_verified else
                 tr("Somme externe absente. Manifeste interne vérifié.", "No external checksum. Internal manifest verified."),
@@ -2379,27 +2378,6 @@ class Workspace(QMainWindow):
             french, english = "Affaire restaurée.", "Case restored."
         self.notify(french, english, f"{result['case_id']}\nSHA-256 · {result['sha256']}\n"
                     + self.tr_pair(f"Preuves sans contenu · {missing}", f"Evidence without content · {missing}"))
-
-    def import_case(self):
-        operator = self.require_operator()
-        if not operator:
-            return
-        directory = QFileDialog.getExistingDirectory(
-            self.case_picker or self, self.tr_pair("Dossier du projet historique", "Legacy project folder"),
-            options=QFileDialog.Option.DontUseNativeDialog,
-        )
-        if not directory:
-            return
-        try:
-            path = Path(directory).resolve(strict=True)
-            name, raw = storage.read_legacy_project(path)
-            with storage.database(self.database_path) as connection:
-                case_id = storage.create_case(connection, name, operator, str(path), raw)
-        except (OSError, ValueError, sqlite3.Error) as error:
-            self.notify("Import impossible ou projet incompatible.", "Import failed or project is incompatible.", str(error))
-            return
-        self.refresh_cases(case_id)
-        self.notify("Projet importé.", "Project imported.", name)
 
     def choose_file(self):
         path, _ = QFileDialog.getOpenFileName(
