@@ -139,10 +139,21 @@ def operation_frame(title, content, *, information=(), actions=()):
     return Group(*blocks)
 
 
+class ThickProgressBar:
+    """Shared full-cell green progress bar for measured terminal operations."""
+    def __init__(self, percent):
+        self.percent = max(0, min(100, percent))
+
+    def __rich_console__(self, console, options):
+        from rich.text import Text
+        width = max(1, options.max_width)
+        filled = int(width * self.percent / 100)
+        yield Text("█" * filled + "░" * (width - filled), style="bright_green")
+
+
 def operation_dashboard(title, context, metrics, status, events=(), *, separate_information=True):
     from rich.console import Group
     from rich.text import Text
-    from rich.progress_bar import ProgressBar
     percent, detail, rows = status
     overview = workflow_overview()
     components = [overview] if overview is not None else []
@@ -157,8 +168,7 @@ def operation_dashboard(title, context, metrics, status, events=(), *, separate_
         components.append(key_values(metrics))
     components.append(Text(safe(detail), style="bold bright_yellow" if detail.startswith(ui("Waiting for engine output")) else "bold bright_cyan"))
     if percent is not None:
-        components.append(ProgressBar(total=100, completed=max(0, min(100, percent)),
-                                      complete_style="cyan", finished_style="green"))
+        components.append(ThickProgressBar(percent))
     components.append(key_values(rows))
     if events:
         components.append(Text(ui("Recent events"), style="bold cyan"))
@@ -215,19 +225,7 @@ def transfer_dashboard(title, label, total, human_size, rate, *, context=None):
         parts = [key_values(context()), Text("")] if context else []
         parts.append(rows)
         if percent is not None:
-            # Clone copy only: a full-cell bar is thicker than Rich's thin line.
-            # Keep numeric percentage and volume visible independently of color.
-            if context is not None and label in {"Copie", "Copy"}:
-                class ThickCopyBar:
-                    def __rich_console__(self, console, options):
-                        width = max(1, options.max_width)
-                        filled = min(width, max(0, int(width * percent / 100)))
-                        yield Text("█" * filled + "░" * (width - filled),
-                                   style="bright_green")
-
-                parts.append(ThickCopyBar())
-            else:
-                parts.append(ProgressBar(total=100, completed=percent, complete_style="cyan", finished_style="green"))
+            parts.append(ThickProgressBar(percent))
         return operation_frame(workflow_title(title), Group(*parts))
     return render
 
