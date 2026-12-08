@@ -25,6 +25,7 @@ class EvidencePanel(QWidget):
         self.icon = icon
         self.has_case = has_case
         self.section_labels = []
+        self.root_labels = []
         self.mounts = {}
         self.registered_files = {}
         self.archived = False
@@ -76,6 +77,8 @@ class EvidencePanel(QWidget):
         tr = self.tr_pair
         for label, french, english in self.section_labels:
             label.setText(tr(french, english))
+        for item, french, english in self.root_labels:
+            item.setText(0, tr(french, english))
         self.open_folder.setText(tr("Ouvrir le dossier", "Open folder"))
         self.open_folder.setEnabled(self.current_location() is not None)
         self.filter.setPlaceholderText(tr("Filtrer les fichiers affichés", "Filter displayed files"))
@@ -164,6 +167,7 @@ class EvidencePanel(QWidget):
         if not keep_state:
             self.displayed_directory = None
         self.section_labels = []
+        self.root_labels = []
         self.tree.clear()
         if not keep_state:
             for view in self.views:
@@ -180,6 +184,7 @@ class EvidencePanel(QWidget):
             if parent not in groups:
                 title = self.tr_pair("Preuves", "Evidence") if copy else self.tr_pair("Sans copie locale", "No local copy")
                 groups[parent] = QTreeWidgetItem(self.tree, [title])
+                self.root_labels.append((groups[parent], "Preuves", "Evidence") if copy else (groups[parent], "Sans copie locale", "No local copy"))
                 groups[parent].setData(0, Qt.ItemDataRole.UserRole + 1, parent)
                 groups[parent].setToolTip(0, parent)
                 groups[parent].setIcon(0, self.icon("folder", "#55C5D2"))
@@ -192,6 +197,7 @@ class EvidencePanel(QWidget):
             group.setExpanded(self.item_key(group) not in collapsed)
         for root, labels in self.result_folders.items():
             item = self.add_live_item(self.tree, self.tr_pair(*labels), root, None, True)
+            self.root_labels.append((item, *labels))
             color = "#E4BC72" if labels[1] == "PDF reports" else "#B59AF0"
             self.color_root(item, color)
             item.setIcon(0, self.icon("folder", color))
