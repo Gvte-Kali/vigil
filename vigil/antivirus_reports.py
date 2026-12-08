@@ -442,6 +442,14 @@ def main():
     ])
     correlations = summary.get("correlations", [])
     rows.append(("Cross-engine correlated files" if en else "Fichiers avec concordances inter-moteurs", len(correlations)))
+    if os.environ.get("VIGIL_AV_STEP_WORKFLOW") == "1":
+        try:
+            from .render_client import workflow_event
+        except ImportError:
+            from render_client import workflow_event
+        workflow_event("summary", rows=[[key, str(value)] for key, value in rows])
+    # Keep the existing literal result in terminal diagnostics even with a
+    # renderer; it remains useful for archived execution logs.
     result_panel("VIGIL / RESULT", rows)
     if correlations:
         result_panel("VIGIL / CORRELATION", [(row["path"], ", ".join(row["engines"]))
