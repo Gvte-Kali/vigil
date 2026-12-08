@@ -1144,3 +1144,12 @@ second lancement en anglais. Fermeture 7/7 déjà validée sur 9b60eef.
 Demande esthétique : libellés ops et lang communs FR/EN, bouton + à droite
 du sélecteur d’opérateur. Livré a910425, retour à la liste via − ; contrôle
 visuel et CI à confirmer. Aucun changement de logique des protections.
+
+8 décembre 2026 — recette GUI Vigil, Parrot OS, 3bbc9d3
+14/15 validés : gestion affaire 3/4 (disposition, import/export côte à côte,
+descriptions), sélection initiale 5/5, changement analyste 6/6.
+Import/export effectifs non testés. Demande : réduire largeur des cartes et
+retirer l'import de projets Vigil 1.0. Correctifs 06616d6, 0ba1e85,
+bfd8789, 702992e ; assertions Qt adaptées 2dece21. Conservation des données
+et compatibilité interne des archives existantes. Nouvelle recette et CI non
+confirmées. Aucun identifiant personnel reproduit.
