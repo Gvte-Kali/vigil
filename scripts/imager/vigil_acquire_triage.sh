@@ -13,18 +13,6 @@ print_banner() {
 # Acquisition can be performed without a case or a custody log.
 log_action() { :; }
 
-# Preserve the role on every triage screen, including security and kernel wait.
-# The shared implementation remains unchanged for all other callers.
-eval "$(declare -f vigil_triage_render | sed '1s/vigil_triage_render/acquisition_base_render/')"
-vigil_triage_render() {
-    local step=$1 title=$2
-    shift 2
-    if [ -n "${ACQUISITION_ROLE_TITLE:-}" ]; then
-        title="$ACQUISITION_ROLE_TITLE · $title"
-    fi
-    acquisition_base_render "$step" "$title" "$@"
-}
-
 # All terminal I/O stays attached to the operator's terminal. FD 3 carries
 # only the triage result back to the Python caller.
 exec 3>&1 1>&2
