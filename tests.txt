@@ -991,3 +991,13 @@ amélioration souhaitée, 1 anomalie, 6 non testés.
 [ ] NON TESTÉ : démontage stockage, recensement manuel, analyse bureautique,
     analyse images, sélecteur Textual, inspection RAW.
 Aucune nouvelle validation matérielle ou automatique par l’assistant.
+
+8 décembre 2026 — recette ciblée du correctif de montage /stockage
+Parrot OS natif ; version de référence 8c1c173, commit local non relevé.
+Retour utilisateur : tout est bon ; quatre essais marqués validés.
+[x] Sélection du support et affichage des caractères saisis.
+[x] Actualisation R, annulation Q et Retour arrière.
+[x] Confirmation OUI/YES et refus du montage.
+[x] Montage RW et bilan final.
+Bilan : 4 réussis, 0 anomalie, 0 non testé sur la recette ciblée.
+Démontage /stockage, recensement manuel, sélecteur Textual et inspection RAW restent à recetter. Recette des modules d’analyse reportée à la demande de l’utilisateur. Aucun résultat CI nouveau déclaré.
