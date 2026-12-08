@@ -105,6 +105,9 @@ def triage_frame(step, title, lines, *, french, compact_prompt=False, prompt_onl
             continue
         if line.plain.strip() == title or (step == "4/7" and line.plain.strip() in {"Contrôles de sécurité USB", "USB security checks"}):
             continue
+        if step == "3/7":
+            for match in re.finditer(r"[█░]+", line.plain):
+                line.stylize("bright_green", match.start(), match.end())
         if destination is disk and disk is not None:
             content = line.plain.strip()
             match = re.match(r"^\[(\d+)\]\s*(.*)$", content)
