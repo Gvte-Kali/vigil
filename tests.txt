@@ -1080,3 +1080,11 @@ installation non exécutée, démontage sans erreur et sortie 1 en 47 s.
 Confirmation, installation réussie et annulation manuelle restent non testées.
 Correctifs de présentation du refus et de libération : 2b03101, 94ee278.
 Nouvelle recette et CI non confirmées. Aucun identifiant personnel reproduit.
+
+8 décembre 2026 — recette finale ClamAV USB, référence 4b3d2b7
+0/5 contrôles cochés ; aucune nouvelle validation acquise.
+Demande : motif explicite après la liste des étapes du bilan.
+Rendu commun modifié (75c10e6), recette et CI à confirmer.
+Essai envisagé avec sauvegarde temporaire des signatures locales, import USB
+puis restauration des signatures récentes. Aucun changement de la protection
+contre les rétrogradations. Aucun essai de suppression effectué par l’assistant.
