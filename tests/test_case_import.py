@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import io
 import json
@@ -18,6 +19,7 @@ from vigil.case_import import ArchiveError, ArchiveLimits, import_archive, verif
 from vigil.cli import app
 from vigil.history import case_events
 from vigil.reporting import case_pdf_reports, case_report
+from vigil.source_index import publish_census
 
 
 class CaseImportTest(unittest.TestCase):
@@ -106,6 +108,76 @@ class CaseImportTest(unittest.TestCase):
         self.assertEqual({x["sha256"] for x in manifest["evidence"]}, {x["sha256"] for x in records})
         self.assertEqual(verify_archive(second).coverage, "complete")
 
+    def add_saved_census(self):
+        custody = storage.case_storage_directory(self.state, self.case)
+        custody.mkdir(parents=True, exist_ok=True)
+        artifact = custody / "census_fixture.sqlite"
+        with sqlite3.connect(artifact) as database:
+            database.execute("CREATE TABLE inventory_meta(total_files INTEGER)")
+            database.execute("INSERT INTO inventory_meta VALUES (2)")
+        digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+        mount = {"disk": "/dev/sda", "disk_sequence": "123", "major_minor": "8:1",
+                 "mountpoint": "/investigation/a", "capacity": 4096, "filesystem": "ext4"}
+        publish_census(
+            self.state, self.case, "Alice", [mount],
+            [(b"/investigation/a/folder/\xff", 2, "text/plain"),
+             (b"/investigation/a/plain", 5, "text/plain")],
+            digest, "complete", artifact=artifact.name, recheck=lambda mounts: None,
+        )
+        return digest
+
+    def test_cli_roundtrip_restores_saved_inventory_without_mount(self):
+        digest = self.add_saved_census()
+        cli = CliRunner()
+
+        def run(*arguments):
+            result = cli.invoke(app, ["--json", "cases", *map(str, arguments)])
+            self.assertEqual(result.exit_code, 0, result.output)
+            return json.loads(result.stdout)
+
+        exported = run("export", self.case, self.output, "--operator", "Alice", "--db", self.state)
+        self.assertEqual(run("verify-archive", exported["archive"])["schema_version"], 4)
+        # Import into the same DB to exercise a collision with the original case ID.
+        restored = run("import-archive", exported["archive"], "--operator", "Bob", "--db", self.state)
+        self.assertNotEqual(restored["case_id"], self.case)
+        self.assertTrue(run("import-archive", exported["archive"], "--operator", "Bob",
+                            "--db", self.state)["reused"])
+        snapshot, = run("snapshots", restored["case_id"], "--db", self.state)
+        self.assertEqual(snapshot["inventory_sha256"], digest)
+        artifact = storage.case_storage_directory(self.state, restored["case_id"]) / "census_fixture.sqlite"
+        self.assertEqual(hashlib.sha256(artifact.read_bytes()).hexdigest(), digest)
+        rows = run("index-files", restored["case_id"], snapshot["source_id"], snapshot["snapshot_id"],
+                   "--db", self.state)
+        self.assertEqual([base64.b64decode(row["path_base64"]) for row in rows],
+                         [b"folder/\xff", b"plain"])
+        repacked = run("export", restored["case_id"], self.output, "--operator", "Bob", "--db", self.state)
+        imported = run("import-archive", repacked["archive"], "--operator", "Bob", "--db", self.target)
+        self.assertEqual(run("snapshots", imported["case_id"], "--db", self.target), [snapshot])
+
+    def test_valid_checksums_do_not_allow_dangling_index_references(self):
+        self.add_saved_census()
+        archive = export_case(self.state, self.case, "Alice", self.output).archive
+
+        def break_reference(entries):
+            for member, content in entries:
+                if member.name == "affaire.json":
+                    manifest = json.loads(content)
+                    manifest["source_index"]["indexed_files"][0][2] = "f" * 32
+                    content = json.dumps(manifest).encode()
+                    member.size = len(content)
+                    digest = hashlib.sha256(content).hexdigest().encode()
+                if member.name == "SHA256SUMS":
+                    content = b"\n".join(digest + b"  affaire.json" if line.endswith(b"  affaire.json") else line
+                                          for line in content.split(b"\n"))
+                yield member, content
+
+        bad = self.repack(archive, "bad-index.tar.gz", break_reference)
+        with self.assertRaisesRegex(ArchiveError, "invalid source index graph"):
+            verify_archive(bad)
+        with self.assertRaisesRegex(ArchiveError, "invalid source index graph"):
+            import_archive(self.target, bad, "Bob")
+        self.assertFalse(self.target.exists())
+
     def test_partial_refuses_original_even_if_present_and_conflicts_make_distinct_cases(self):
         archive, _, records = self.sample_archive(missing=True)
         first = import_archive(self.state, archive, "Alice")
@@ -124,16 +196,14 @@ class CaseImportTest(unittest.TestCase):
         with self.assertRaisesRegex(ArchiveError, "conflict"):
             import_archive(self.state, archive, "Alice")
 
-    def test_legacy_import_and_packaged_legacy_files_survive_transfer(self):
+    def test_packaged_legacy_files_survive_transfer(self):
         legacy = self.root / "legacy"
         legacy.mkdir()
         (legacy / "info.json").write_text('{"name": "Legacy fixture"}')
         (legacy / "rapport_fixture.pdf").write_bytes(b"%PDF legacy")
-        cli = CliRunner()
-        result = cli.invoke(app, ["cases", "import", str(legacy), "--operator", "Alice",
-                                  "--db", str(self.state)])
-        self.assertEqual(result.exit_code, 0, result.output)
-        identifier = json.loads(result.stdout)["id"]
+        name, raw = storage.read_legacy_project(legacy)
+        with storage.database(self.state) as connection:
+            identifier = storage.create_case(connection, name, "Alice", str(legacy), raw)
         initial = export_case(self.state, identifier, "Alice", self.output).path
         restored = import_archive(self.target, initial, "Alice")
         self.assertTrue(restored["legacy"])

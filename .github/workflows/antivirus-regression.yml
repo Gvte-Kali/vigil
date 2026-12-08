@@ -48,6 +48,10 @@ on:
       - "tests/test_census_publication.py"
       - "tests/test_census_mount_guard.py"
       - "tests/test_case_export.py"
+      - "tests/test_case_import.py"
+      - "vigil/case_export.py"
+      - "vigil/case_import.py"
+      - "vigil/archive_index.py"
       - "scripts/analyse/vigil_census_mount_guard.py"
       - "vigil/source_index.py"
       - "tests/test_format_audit_characterization.py"
@@ -120,6 +124,7 @@ jobs:
           python -m unittest discover -s tests -p test_census_publication.py -v
           python -m unittest discover -s tests -p test_census_mount_guard.py -v
           python -m unittest discover -s tests -p test_case_export.py -v
+          python -m unittest discover -s tests -p test_case_import.py -v
           python -m unittest discover -s tests -p test_format_audit_characterization.py -v
           python -m unittest discover -s tests -p test_operation_presentation.py -v
           python -m unittest discover -s tests -p test_scan_progress.py -v

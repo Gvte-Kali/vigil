@@ -1257,3 +1257,14 @@ Base 94e2b7e. Tests locaux : publication et consultation 4/4, CLI
 vérifie l’octet non UTF-8 après décodage Base64 et refuse une autre affaire.
 CI de 94e2b7e : antivirus 48109255094, localisation 48109255332,
 CLI 48109255141 et shell 48109254973 réussis. Aucune recette physique.
+
+8 décembre 2026 — R2, transfert d’inventaire via une archive d’affaire
+Base 213f8da. Debian 13 Cloud, Python 3.12.14. Suites ciblées : import 10/10,
+export 6/6, publication/consultation 4/4, migration 3/3, recensement 3/3.
+Le parcours CLI vérifie export v4, collision d’affaire au réimport,
+réimport idempotent, restitution byte à byte hors montage et réexport
+depuis l’affaire restaurée. Un graphe dont une relation est cassée malgré
+des sommes SHA-256 valides est rejeté avant publication de l’affaire.
+Archives v2/v3 et données projet historiques testées. La fixture de projet
+historique établit l’état ancien via le Core, sans appeler l’ancienne
+commande publique retirée. Aucune recette physique.

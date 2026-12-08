@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from . import evidence_layout
-from .case_import import verify_archive
+from . import archive_index, evidence_layout
+from .case_import import ArchiveLimits, verify_archive
 from .destination import writable_destination
 from .history import case_events
 from .report_copies import sync_report_copies
@@ -160,6 +160,8 @@ def export_case(state, case_id, operator, destination, name="affaire"):
         if destination.is_relative_to(custody.resolve()) or (
                 legacy and destination.is_relative_to(legacy.resolve())):
             raise ValueError("export destination must be outside the case directories")
+        index_graph = archive_index.export_index(connection, case_id, limit=ArchiveLimits().metadata)
+        has_index = any(index_graph.values())
         audit(connection, operator, case_id, "case.export.start", {})
         events = case_events(connection, case_id, limit=None)
 
@@ -207,14 +209,19 @@ def export_case(state, case_id, operator, destination, name="affaire"):
                 release = version("vigil-dfir")
             except PackageNotFoundError:
                 release = "2.0.0a1"
-            metadata = json.dumps({
-                "schema_version": 3, "vigil_version": release,
+            document = {
+                "schema_version": 4 if has_index else 3, "vigil_version": release,
                 "coverage": "partial" if missing else "complete",
                 "missing_evidence_count": len(missing), "exported_at": utc_now(), "operator": operator,
                 "case": case, "evidence": evidence, "audit": events, "members": members,
                 "audit_cutoff": events[-1]["sequence"] if events else None,
                 "source_archive": source_archive,
-            }, ensure_ascii=True, indent=2).encode() + b"\n"
+            }
+            if has_index:
+                document["source_index"] = index_graph
+            metadata = json.dumps(document, ensure_ascii=True, separators=(",", ":")).encode() + b"\n"
+            if len(metadata) > ArchiveLimits().metadata:
+                raise ValueError("case archive manifest exceeds byte limit")
             archive.addfile(archive_info("affaire.json", len(metadata)), io.BytesIO(metadata))
             hashes["affaire.json"] = hashlib.sha256(metadata).hexdigest()
             # GNU sha256sum escaping keeps paths with newlines and backslashes verifiable.
@@ -235,6 +242,8 @@ def export_case(state, case_id, operator, destination, name="affaire"):
                 "SELECT id, path, size, sha256 FROM evidence WHERE case_id = ? ORDER BY id", (case_id,)
             )]
             snapshot = [(row["id"], row["path"], row["size"], row["sha256"]) for row in evidence]
+            if archive_index.export_index(connection, case_id, limit=ArchiveLimits().metadata) != index_graph:
+                raise ValueError("source index changed during export")
             if current != snapshot:
                 raise ValueError("evidence selection changed during export")
             if (collect_results(state, case_id, custody, legacy) != sources
