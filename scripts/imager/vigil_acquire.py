@@ -188,8 +188,20 @@ def section(title):
 
 def triage_command(action, directory, *arguments):
     sys.stdout.flush()
+    # Bash inherits the renderer's event descriptor, not just its number.
+    # Otherwise its first prompt is silently lost before the blocking read.
+    event_fds = ()
+    if os.environ.get("VIGIL_RAW_WORKFLOW") == "1":
+        value = os.environ.get("VIGIL_WORKFLOW_EVENT_FD", "")
+        if value.isdecimal():
+            fd = int(value)
+            try:
+                if fd >= 3 and stat.S_ISFIFO(os.fstat(fd).st_mode):
+                    event_fds = (fd,)
+            except (OSError, OverflowError):
+                pass
     return subprocess.run(("/usr/bin/bash", str(TRIAGE), action, str(directory), *arguments),
-                          stdout=subprocess.PIPE, text=True, check=False)
+                          stdout=subprocess.PIPE, text=True, check=False, pass_fds=event_fds)
 
 
 def choose(inventory, title, prompt, directory):
