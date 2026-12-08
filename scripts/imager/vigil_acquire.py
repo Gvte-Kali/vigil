@@ -163,6 +163,11 @@ def menu_text(value):
     return "".join(character if character.isprintable() else " " for character in str(value or "")).strip()
 
 
+def disk_label(disk):
+    model = menu_text(disk.get("model")) or tr("Modèle inconnu", "Unknown model")
+    return f"{model} · {human_size(disk['size'])} · {menu_text(disk['name'])}"
+
+
 def menu_size(size):
     size = int(size)
     scale = float(size)
@@ -508,11 +513,11 @@ def disk_options(approved, *, source=None, sequence=None, image=False):
 
 
 def choose_target(source, sequence, directory, data_directory, *, image=False):
-    approved = triage_usb(tr("Destination", "Destination"), directory, data_directory)
+    approved = triage_usb(tr("Destination", "Destination") if image else tr("DISQUE CIBLE — À ÉCRASER", "TARGET DISK — TO BE OVERWRITTEN"), directory, data_directory)
     title = (tr("Partition USB de destination", "USB destination partition") if image
-             else tr("Disque USB de destination à écraser", "USB destination disk to overwrite"))
+             else tr("DISQUE CIBLE — sélectionner le disque USB à écraser", "TARGET DISK — select USB disk to overwrite"))
     return choose(lambda: list(disk_options(approved, source=source, sequence=sequence, image=image)),
-                  title, "de destination", directory)
+                  title, "de destination" if image else "target", directory)
 
 
 @contextmanager
@@ -552,23 +557,23 @@ def writable_target(disk, sequence, partition=None):
 def run(operation, local_default, *, local_directory=None, external=False, data_directory=None, filename=None):
     data_directory = data_directory or SCRIPT_DIR.parents[1] / "data"
     with tempfile.TemporaryDirectory(prefix="vigil-source-") as directory:
-        approved = triage_usb(tr("Source", "Source"), directory, data_directory, allow_internal=True)
+        approved = triage_usb(tr("DISQUE SOURCE — À LIRE", "SOURCE DISK — READ ONLY") if operation == "clone" else tr("Source", "Source"), directory, data_directory, allow_internal=True)
         source, _, sequence = choose(lambda: list(disk_options(approved)),
-                                     tr("Disque source entier, démonté", "Whole unmounted source disk"),
+                                     tr("DISQUE SOURCE — sélectionner le disque entier à lire", "SOURCE DISK — select whole disk to read") if operation == "clone" else tr("Disque source entier, démonté", "Whole unmounted source disk"),
                                      "source", directory)
     check_disk(source, sequence)
     size = source["size"]
-    stage(1, "ok", menu_text(source["name"]))
+    stage(1, "ok", disk_label(source) if operation == "clone" else menu_text(source["name"]))
     stage(2, "running")
     if operation == "clone":
         with tempfile.TemporaryDirectory(prefix="vigil-destination-") as directory:
             target, _, target_sequence = choose_target(source, sequence, directory, data_directory)
-        stage(2, "ok", menu_text(target["name"]))
+        stage(2, "ok", disk_label(target))
         stage(3, "waiting")
         if os.environ.get("VIGIL_RAW_WORKFLOW") == "1":
             workflow_event("log", index=3, lines=[
-                tr("Source", "Source") + " : " + menu_text(source["name"]) + " · " + menu_size(size),
-                tr("Disque cible", "Target disk") + " : " + menu_text(target["name"]) + " · " + menu_size(target["size"]),
+                tr("DISQUE SOURCE", "SOURCE DISK") + " : " + disk_label(source),
+                tr("DISQUE CIBLE", "TARGET DISK") + " : " + disk_label(target),
                 tr("ATTENTION : les données de la cible seront écrasées sur la longueur de la source.",
                    "WARNING: target data will be overwritten up to the size of the source.")])
         else:
@@ -593,8 +598,8 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
                     with block_device(target, target_sequence, source=False) as output:
                         stage(3, "ok")
                         digest = transfer(origin, output, size, timings,
-                                          clone_context=(source["name"], target["name"], started))
-            acquisition_summary(tr("Clonage bloc", "Block clone"), source["name"], target["name"], size, digest, timings, started)
+                                          clone_context=(disk_label(source), disk_label(target), started))
+            acquisition_summary(tr("Clonage bloc", "Block clone"), disk_label(source), disk_label(target), size, digest, timings, started)
         return
 
     if local_directory is not None:
