@@ -207,7 +207,6 @@ def transfer_dashboard(title, label, total, human_size, rate, *, context=None):
     """Keep the animated status separate from stable transfer metrics."""
     def render(state, elapsed, dots, percent, detail):
         from rich.console import Group
-        from rich.progress_bar import ProgressBar
         from rich.text import Text
         done, = state
         speed = rate()
