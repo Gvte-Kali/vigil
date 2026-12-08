@@ -641,10 +641,13 @@ class Workspace(QMainWindow):
         console.setWindowTitle("Vigil — YARA")
         console.resize(850, 500)
         console_layout = QVBoxLayout(console)
-        console_layout.addWidget(details)
+        console_layout.addWidget(details, 1)
+        from .qt_yara_catalogue import CatalogueConsole
+        progress = CatalogueConsole(details, console)
+        console_layout.addWidget(progress)
         copy_button = QPushButton()
         self.bind(copy_button.setText, "Copier les logs", "Copy logs")
-        copy_button.clicked.connect(lambda: QApplication.clipboard().setText(details.toPlainText()))
+        copy_button.clicked.connect(lambda: QApplication.clipboard().setText(details.toPlainText() + "\\n" + progress.toPlainText()))
         console_layout.addWidget(copy_button)
         details.setMaximumBlockCount(20000)
         cache_label = QLabel()
@@ -730,6 +733,7 @@ class Workspace(QMainWindow):
                 return
             status_label.setText(self.tr_pair("Suppression en cours…", "Removing…") if purge else self.tr_pair("Opération YARA en cours…", "YARA operation in progress…"))
             details.clear()
+            progress.begin(self.tr_pair("fr", "en"))
             console.show()
             console.raise_()
             cache_label.setText(self.tr_pair("Bases YARA : opération en cours", "YARA bases: working"))
@@ -737,7 +741,7 @@ class Workspace(QMainWindow):
             update_buttons()
 
         def finished_yara(result):
-            details.appendPlainText(result)
+            progress.finish(result)
             status_label.setText(
                 self.tr_pair("Échec de l’opération YARA. Consultez la console.", "YARA operation failed. See the console.")
                 if result.startswith("ERROR:") else
@@ -885,7 +889,9 @@ class Workspace(QMainWindow):
         self.yara_worker.cache_text.connect(cache_label.setText)
         table.itemSelectionChanged.connect(update_buttons)
         table.itemChanged.connect(update_buttons)
-        self.yara_worker.log_text.connect(details.appendPlainText)
+        self.yara_worker.log_text.connect(progress.log)
+        self.yara_worker.stage_changed.connect(progress.stage)
+        self.yara_worker.summary_ready.connect(progress.set_summary)
         self.yara_worker.finished_text.connect(finished_yara)
         self.yara_worker.finished.connect(refresh_yara)
         self.yara_worker.finished.connect(refresh_cache_status)
