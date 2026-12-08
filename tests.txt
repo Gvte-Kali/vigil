@@ -1070,3 +1070,13 @@ ou empreinte de support reproduit dans ce journal public.
 commit exact et détail des essais non communiqués. CI distincte non confirmée.
 Mises à jour ClamAV : migration des parcours GUI/TUI livrée ensuite
 (002f6ee, 6d0a9b2, c85b52c). Recette et tests automatiques à confirmer.
+
+8 décembre 2026 — recette mises à jour ClamAV, Parrot OS, a810a2f
+En ligne : 6/6 validés par utilisateur (logo/avancement, moteur, téléchargement,
+validation/installation, bilan versions, résultat partiel moteur obsolète).
+USB : formulaire non testé ; journal confirme triage, montage RO, découverte et
+vérification officielle main/daily/bytecode, refus main 62 < 63 avant confirmation,
+installation non exécutée, démontage sans erreur et sortie 1 en 47 s.
+Confirmation, installation réussie et annulation manuelle restent non testées.
+Correctifs de présentation du refus et de libération : 2b03101, 94ee278.
+Nouvelle recette et CI non confirmées. Aucun identifiant personnel reproduit.
