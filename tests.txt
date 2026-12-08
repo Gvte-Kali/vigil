@@ -1117,3 +1117,12 @@ Résultat utilisateur : 11/11, aucun commentaire ni anomalie.
 Recette graphique des deux parcours gérés validée. Annulation volontaire
 validée précédemment sur dbbae0c. CI et point d'entrée historique autonome
 refresh distincts, non confirmés. Aucun changement de code dans ce lot.
+
+8 décembre 2026 — recette maintenance YARA, Parrot OS, commit 1ee0de1
+Affichage : 5/5 validés (logs gris numérotés, avancement permanent,
+chronomètre chaque seconde, bilan final lisible, copie des logs).
+Opérations : 3/7 validées (recompilation, désactivation et réactivation).
+Non testés : import personnalisé, suppression, restauration et purge.
+Total 8/12 validés, 4 non testés, 0 anomalie, 0 amélioration demandée.
+Harmonisation graphique Qt validée ; recette fonctionnelle restante et CI
+non confirmées. Aucun changement de code dans ce lot.
