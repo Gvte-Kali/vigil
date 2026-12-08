@@ -1168,16 +1168,12 @@ class Workspace(App):
                     await self.refresh_case_views()
                 case "import-case":
                     path = self.form_path(response["path"])
-                    if response["choice"] == "legacy":
-                        await asyncio.to_thread(self.import_legacy, path)
-                        await self.refresh_cases()
-                    else:
-                        preview = await asyncio.to_thread(verify_archive, path)
-                        self.push_screen(Form(t("Vérifier puis importer", "Verify and import"), t,
-                                              message=f"{path}\nSHA-256 : {preview.sha256}"),
-                                         lambda choice: self.submit_form("restore-archive", {
-                                             "path": str(path), "sha256": preview.sha256,
-                                         }) if choice is not None else None)
+                    preview = await asyncio.to_thread(verify_archive, path)
+                    self.push_screen(Form(t("Vérifier puis importer", "Verify and import"), t,
+                                          message=f"{path}\nSHA-256 : {preview.sha256}"),
+                                     lambda choice: self.submit_form("restore-archive", {
+                                         "path": str(path), "sha256": preview.sha256,
+                                     }) if choice is not None else None)
                 case "restore-archive":
                     await asyncio.to_thread(import_archive, self.state, self.form_path(response["path"]),
                                             operator, expected_sha256=response["sha256"])
@@ -1239,13 +1235,6 @@ class Workspace(App):
             self.pick_for("export-case", self.tr("Destination de l’archive", "Archive destination"),
                           PickerOptions("directory", writable=True), fields=answer)
 
-    def choose_import(self, answer):
-        if answer is not None:
-            legacy = answer["choice"] == "legacy"
-            self.pick_for("import-case", self.tr("Choisir le projet ou l’archive", "Choose project or archive"),
-                          PickerOptions("directory" if legacy else "open", () if legacy else (".tar.gz",)),
-                          fields=answer)
-
     def choose_logo(self, answer):
         if answer is None:
             return
@@ -1269,11 +1258,6 @@ class Workspace(App):
         if not path:
             raise ValueError(self.tr("Indiquez un chemin.", "Enter a path."))
         return Path(path).expanduser().absolute()
-
-    def import_legacy(self, path):
-        name, raw = storage.read_legacy_project(path.resolve(strict=True))
-        with storage.database(self.state) as connection:
-            storage.create_case(connection, name, self.operator, str(path.resolve()), raw)
 
     def remove_case(self, identifier):
         with storage.database(self.state) as connection:
@@ -1320,10 +1304,8 @@ class Workspace(App):
                 self.show_case_manager(True)
                 await self.refresh_case_views()
             case "import-case":
-                self.push_screen(Form(t("Importer une affaire", "Import case"), t, choices=(
-                    ("Vigil 2.0 · " + t("Archive", "Archive"), "archive"),
-                    ("Vigil 1.0 · " + t("Dossier du projet", "Project folder"), "legacy"),
-                )), self.choose_import)
+                self.pick_for("import-case", t("Choisir une archive Vigil", "Choose a Vigil archive"),
+                              PickerOptions("open", (".tar.gz",)))
             case "delete-case" | "delete-evidence":
                 table = "case-table" if action == "delete-case" else "evidence-table"
                 if key := self.selected_key(table):
