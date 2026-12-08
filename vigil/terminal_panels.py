@@ -215,7 +215,19 @@ def transfer_dashboard(title, label, total, human_size, rate, *, context=None):
         parts = [key_values(context()), Text("")] if context else []
         parts.append(rows)
         if percent is not None:
-            parts.append(ProgressBar(total=100, completed=percent, complete_style="cyan", finished_style="green"))
+            # Clone copy only: a full-cell bar is thicker than Rich's thin line.
+            # Keep numeric percentage and volume visible independently of color.
+            if context is not None and label in {"Copie", "Copy"}:
+                class ThickCopyBar:
+                    def __rich_console__(self, console, options):
+                        width = max(1, options.max_width)
+                        filled = min(width, max(0, int(width * percent / 100)))
+                        yield Text("█" * filled + "░" * (width - filled),
+                                   style="bright_green")
+
+                parts.append(ThickCopyBar())
+            else:
+                parts.append(ProgressBar(total=100, completed=percent, complete_style="cyan", finished_style="green"))
         return operation_frame(workflow_title(title), Group(*parts))
     return render
 
