@@ -18,6 +18,9 @@ vigil_triage_header() {
 vigil_triage_render() {
     local step=$1 title=$2
     shift 2
+    if [ -n "${ACQUISITION_ROLE_TITLE:-}" ]; then
+        title="$ACQUISITION_ROLE_TITLE · $title"
+    fi
     local frame dimensions rows cols body
     if ! vigil_triage_live; then
         vigil_triage_header "$step" "$title"
