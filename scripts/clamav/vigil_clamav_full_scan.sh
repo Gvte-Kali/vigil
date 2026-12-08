@@ -367,7 +367,9 @@ if [ "$GEN_PDF" = 1 ]; then
             "$ACTIVE_USER" "${VIGIL_LEGACY_PROJECT:-}" "$_scan_rc" "$workflow_status" || report_status=$?
         if [ "${AV_WORKFLOW_ACTIVE:-0}" = 1 ]; then
             if [ "$report_status" -eq 0 ]; then av_step 11 ok; else av_step 11 partial; fi
-            vigil_workflow_summary "$(vigil_text Profil Profile)" "$SCAN_PROFILE" "ClamAV" "$_scan_rc" "$(vigil_text 'Code rapport' 'Report code')" "$report_status" "$(vigil_text Erreurs Errors)" "$ERRORS"
+            if [ "$report_status" -ne 0 ] && [ "$report_status" -ne 2 ]; then
+                vigil_workflow_summary "$(vigil_text Profil Profile)" "$SCAN_PROFILE" "ClamAV" "$_scan_rc" "$(vigil_text 'Code rapport' 'Report code')" "$report_status" "$(vigil_text Erreurs Errors)" "$ERRORS"
+            fi
             local final_code="$workflow_status"
             if [ "$workflow_status" -eq 0 ]; then final_code="$report_status"; elif [ "$report_status" -eq 2 ] && [ "$workflow_status" -eq 1 ]; then final_code=2; fi
             av_finish "$final_code"
