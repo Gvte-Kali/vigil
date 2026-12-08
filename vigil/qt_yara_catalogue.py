@@ -2,6 +2,7 @@ import traceback
 from datetime import datetime
 
 from PySide6.QtCore import QThread, Signal
+from PySide6.QtWidgets import QPlainTextEdit
 
 from .yara_catalogue import purge_legacy
 from .yara_manager import import_rules, prepare_profiles, set_disabled_collections, change_imports
@@ -70,3 +71,97 @@ class CatalogueWorker(QThread):
             self.log(f'[ERROR] {error}')
             self.log(traceback.format_exc())
             self.finished_text.emit(f"ERROR: {error}")
+
+
+class CatalogueConsole(QPlainTextEdit):
+    """Qt adapter for the shared WorkflowDisplay; all rendering on GUI thread."""
+    def __init__(self, logs, parent=None):
+        super().__init__(parent)
+        from PySide6.QtCore import QTimer
+        from PySide6.QtGui import QFontDatabase
+        self.logs = logs
+        self.setReadOnly(True)
+        self.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        self.logs.setFont(self.font())
+        self.logs.setStyleSheet("QPlainTextEdit { color: #a6aeb8; }")
+        self.setStyleSheet("QPlainTextEdit { color: #55c5d2; }")
+        self.setMinimumHeight(155)
+        self.workflow = None
+        self.profiles = {}
+        self.language = "en"
+        self.last_log_stage = None
+        self.timer = QTimer(self)
+        self.timer.setInterval(1000)
+        self.timer.timeout.connect(self.refresh)
+
+    def begin(self, language):
+        import io
+        from rich.console import Console
+        from .render_session import WorkflowDisplay
+        self.language = language
+        names = (["Préparation et validation", "Compilation Standard",
+                  "Compilation Approfondi", "Vérification des caches", "Finalisation"]
+                 if language == "fr" else ["Preparation and validation", "Compile Standard",
+                  "Compile Deep", "Verify caches", "Finalization"])
+        self.workflow = WorkflowDisplay(names, Console(file=io.StringIO(), width=80))
+        self.profiles = {}
+        self.last_log_stage = None
+        self.refresh()
+        self.timer.start()
+
+    def stage(self, index, state):
+        if self.workflow is not None and self.timer.isActive():
+            self.workflow.step({"index": index, "state": state})
+            self.refresh()
+
+    def log(self, message):
+        if self.workflow is not None:
+            index = self.workflow.active
+            if index != self.last_log_stage:
+                self.logs.appendPlainText(
+                    ("Logs — étape" if self.language == "fr" else "Logs — step")
+                    + f" {index:02} · {self.workflow.names[index-1]}")
+                self.last_log_stage = index
+        self.logs.appendPlainText(message)
+
+    def set_summary(self, profiles):
+        self.profiles = profiles
+
+    def refresh(self, final=False, error=""):
+        if self.workflow is None:
+            return
+        from rich.console import Console
+        from rich.text import Text
+        from rich.console import Group
+        from .terminal_panels import key_values
+        import io
+        output = io.StringIO()
+        width = max(40, self.viewport().width() // max(1, self.fontMetrics().horizontalAdvance("M")) - 2)
+        console = Console(file=output, width=width, color_system=None)
+        frame = self.workflow.frame(final=final)
+        if final:
+            rows = [("Résultat" if self.language == "fr" else "Result",
+                     ("Échec" if self.language == "fr" else "Failed") if error else
+                     ("Terminé" if self.language == "fr" else "Completed"))]
+            if error:
+                rows.append(("Motif" if self.language == "fr" else "Reason", error))
+            else:
+                for profile, value in self.profiles.items():
+                    rows.append(("Standard" if profile == "standard" else
+                                 ("Approfondi" if self.language == "fr" else "Deep"),
+                                 f"{value['rules']} " + ("règles" if self.language == "fr" else "rules")
+                                 + f" · {value['seconds']} s"))
+            frame = Group(Text("VIGIL / " + ("BILAN FINAL" if self.language == "fr" else "FINAL SUMMARY")),
+                          frame, key_values(rows))
+        console.print(frame)
+        self.setPlainText(output.getvalue())
+
+    def finish(self, result):
+        self.timer.stop()
+        self.log(result)
+        if self.workflow is not None:
+            error = result if result.startswith("ERROR:") else ""
+            for index, state in enumerate(self.workflow.states):
+                if state in {"running", "waiting"}:
+                    self.workflow.states[index] = "failed" if error else "partial"
+            self.refresh(final=True, error=error)
