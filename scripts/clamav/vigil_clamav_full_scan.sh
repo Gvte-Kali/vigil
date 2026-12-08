@@ -261,8 +261,7 @@ print_banner
 workflow_render_start
 trap 'rc=$?; av_finish "$rc"' EXIT
 
-echo -e "${BLUE}=== Utilisateur ===${NC}"
-echo ""
+if [ "${AV_WORKFLOW_ACTIVE:-0}" != 1 ]; then echo -e "${BLUE}=== Utilisateur ===${NC}"; echo ""; fi
 
 # --- Sélection de l'utilisateur ---
 # Si un utilisateur a été passé en argument (--user), l'utiliser tel quel.
@@ -271,8 +270,7 @@ echo ""
 # de saisir un nom libre : seuls les utilisateurs configurés sont acceptés.
 if [ -n "$SELECTED_USER" ]; then
     ACTIVE_USER="$SELECTED_USER"
-    echo -e "${GREY}--user : utilisateur fourni en argument.${NC}"
-    echo -e "  ${BOLD}${ACTIVE_USER}${NC}"
+    workflow_notice "$(vigil_text Opérateur Operator) : $ACTIVE_USER"
 else
     # Lister les utilisateurs configurés (un dossier par utilisateur, avec
     # un fichier profile.json, comme dans la page Configuration de la GUI).
@@ -304,28 +302,29 @@ else
         fi
         echo -e "${GREY}Mode non interactif : utilisateur « ${ACTIVE_USER} » sélectionné automatiquement.${NC}"
     else
-        echo -e "${GREY}Sélectionnez l'utilisateur qui effectue le scan :${NC}"
-        echo ""
-        vigil_menu_heading "$(vigil_text "Opérateur" "Operator")"
-        for idx in "${!USERS_LIST[@]}"; do
-            vigil_menu_item "$((idx+1))" "${USERS_LIST[$idx]}"
-        done
-        vigil_menu_item q "$(vigil_text Quitter Quit)"
-        vigil_menu_end
-        echo ""
+        if [ "${AV_WORKFLOW_ACTIVE:-0}" = 1 ]; then
+            for idx in "${!USERS_LIST[@]}"; do workflow_notice "[$((idx+1))] ${USERS_LIST[$idx]}"; done
+            workflow_notice "[Q] $(vigil_text Quitter Quit)"
+        else
+            vigil_menu_heading "$(vigil_text "Opérateur" "Operator")"
+            for idx in "${!USERS_LIST[@]}"; do vigil_menu_item "$((idx+1))" "${USERS_LIST[$idx]}"; done
+            vigil_menu_item q "$(vigil_text Quitter Quit)"
+            vigil_menu_end
+        fi
         while true; do
             av_read CHOICE "$(vigil_text "Numéro de l’opérateur (q pour quitter) : " "Operator number (q to quit): ")" || exit 1
             [ -z "$CHOICE" ] && continue
-            if [ "$CHOICE" = "q" ]; then
+            if [[ "$CHOICE" == [qQ] ]]; then
                 echo -e "${YELLOW}$(vigil_text "Annulé." "Cancelled.")${NC}"
                 if [ "${AV_WORKFLOW_ACTIVE:-0}" = 1 ]; then av_step 1 cancelled; exit 130; fi
                 exit 0
             fi
             if ! [[ "$CHOICE" =~ ^[0-9]+$ ]] || [ "$CHOICE" -lt 1 ] || [ "$CHOICE" -gt "${#USERS_LIST[@]}" ]; then
-                echo -e "${RED}❌ Numéro invalide : $CHOICE${NC}"
+                workflow_notice "$(vigil_text 'Numéro invalide' 'Invalid number') : $CHOICE"
                 continue
             fi
             ACTIVE_USER="${USERS_LIST[$((CHOICE-1))]}"
+            workflow_notice "$(vigil_text Opérateur Operator) : $ACTIVE_USER"
             break
         done
     fi
@@ -397,6 +396,7 @@ if [ "${AV_WORKFLOW_ACTIVE:-0}" != 1 ]; then
     print_banner
 fi
 av_step 1 running
+if [ "$GEN_PDF" = 1 ]; then workflow_notice "$(vigil_text Rapport Report) : $report_name"; fi
 if [ "$MOUNTED_ONLY" -eq 1 ]; then
     phase "$(vigil_text "[1/5] Vérification des montages existants" "[1/5] Verify existing mounts")"
 else
