@@ -299,7 +299,7 @@ def publish_signatures(directory, candidate):
     return result
 
 
-def refresh_signatures(directory):
+def refresh_signatures(directory, *, update_workflow=False):
     from .quick_actions import freshclam_command
 
     with signature_lock(directory):
@@ -311,7 +311,16 @@ def refresh_signatures(directory):
                 if current.is_file() and not current.is_symlink():
                     shutil.copyfile(current, candidate / name)
             update_signatures(candidate, freshclam_command(candidate))
-            return publish_signatures(directory, candidate)
+            if update_workflow:
+                update_stage(3, "ok")
+                update_stage(4, "running")
+            try:
+                result = publish_signatures(directory, candidate)
+            except BaseException:
+                if update_workflow: update_stage(4, "failed")
+                raise
+            if update_workflow: update_stage(4, "ok")
+            return result
 
 
 def update_error(output):
@@ -377,10 +386,64 @@ def installed_clamav(family):
                    and (family != "debian" or len(line.split()) > 1 and line.split()[1].startswith("ii"))})
 
 
+def update_event(kind, **fields):
+    """Presentation only; do not modify signature validation or exit policy."""
+    if not os.environ.get("VIGIL_RENDER_SOCKET"):
+        return False
+    from .render_client import workflow_event
+    return workflow_event(kind, **fields)
+
+
+def update_stage(index, state, detail=""):
+    update_event("step", index=index, state=state, detail=detail)
+
+
+def update_summary(previous, current, outcome):
+    update_event("summary", rows=[
+        [tr("Résultat de la mise à jour", "Update result"), outcome],
+        [tr("Moteur avant / après", "Engine before / after"),
+         f"{previous.get('engine', '—')} → {current.get('engine', '—')}"],
+        ["Daily", f"{previous.get('daily_version', '—')} → {current.get('daily_version', '—')}"],
+        [tr("Fraîcheur", "Freshness"), str(current.get("freshness", "—"))],
+    ])
+
+
+def update_prompt(prompt):
+    if not (os.environ.get("VIGIL_RENDER_SOCKET") and sys.stdin.isatty()):
+        return input(prompt)
+    import termios
+    fd = sys.stdin.fileno()
+    original = termios.tcgetattr(fd)
+    settings = termios.tcgetattr(fd)
+    settings[3] &= ~(termios.ICANON | termios.ECHO)
+    settings[6][termios.VMIN] = 1
+    settings[6][termios.VTIME] = 0
+    answer = ""
+    try:
+        termios.tcsetattr(fd, termios.TCSANOW, settings)
+        while True:
+            if not update_event("prompt", prompt=prompt, answer=answer):
+                raise ValueError(tr("Confirmation indisponible.", "Confirmation unavailable."))
+            key = sys.stdin.read(1)
+            if key in ("", "\x04"):
+                raise EOFError
+            if key in ("\n", "\r"):
+                return answer
+            if key in ("\x7f", "\b"):
+                answer = answer[:-1]
+            elif key.isprintable() and len(answer) < 128:
+                answer += key
+    finally:
+        termios.tcsetattr(fd, termios.TCSANOW, original)
+
+
 def online_update(directory):
     from .linux_distribution import identify
 
+    update_stage(1, "running")
     previous = previous_status(directory)
+    update_stage(1, "ok")
+    update_stage(2, "running")
     engine_ok = False
     try:
         family = identify(Path("/etc/os-release"))
@@ -396,11 +459,18 @@ def online_update(directory):
             print(tr("Paquets ClamAV vérifiés.", "ClamAV packages checked."))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"{tr('Étape moteur en échec', 'Engine stage failed')} · {error}", file=sys.stderr)
+    update_stage(2, "ok" if engine_ok else "partial")
+    update_stage(3, "running")
     try:
-        current = refresh_signatures(directory)
+        current = refresh_signatures(directory, update_workflow=True)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"{tr('Étape signatures en échec', 'Signature stage failed')} · {error}", file=sys.stderr)
-        print_transition(previous, previous_status(directory))
+        current = previous_status(directory)
+        print_transition(previous, current)
+        update_stage(3, "partial")
+        update_stage(5, "running")
+        update_summary(previous, current, tr("Partiel" if engine_ok else "Échec", "Partial" if engine_ok else "Failed"))
+        update_stage(5, "ok")
         print(tr("Résultat : partiel." if engine_ok else "Résultat : échec.",
                  "Result: partial." if engine_ok else "Result: failed."))
         return 2 if engine_ok else 1
@@ -409,7 +479,11 @@ def online_update(directory):
         print(tr("La version récente du moteur n’est pas disponible dans la mise à jour appliquée.",
                  "The newer engine version was not available in the applied package update."))
     complete = engine_ok and current["freshness"] == "current"
+    if not engine_ok: update_stage(2, "partial")
+    update_stage(5, "running")
     print_transition(previous, current)
+    update_summary(previous, current, tr("Réussite complète" if complete else "Partiel", "Complete" if complete else "Partial"))
+    update_stage(5, "ok")
     print(tr("Résultat : réussite complète." if complete else "Résultat : partiel.",
              "Result: complete." if complete else "Result: partial."))
     return 0 if complete else 2
@@ -481,10 +555,13 @@ def offline_update(directory):
         previous = previous_status(directory)
         with tempfile.TemporaryDirectory(prefix=".usb-update-", dir=directory) as staging:
             candidate = Path(staging)
+            update_stage(7, "running")
             selected = usb_candidates(candidate)
             if not {"main.cvd", "daily.cvd"} <= selected.keys():
                 raise ValueError(tr("Le support doit fournir main et daily signées et vérifiées.",
                                     "The medium must provide verified, signed main and daily CVD files."))
+            update_stage(7, "ok")
+            update_stage(8, "running")
             for name in ("main", "daily", "bytecode"):
                 current = [directory / f"{name}.{ext}" for ext in ("cvd", "cld")]
                 for path in current:
@@ -506,15 +583,24 @@ def offline_update(directory):
                   flush=True)
             proposed = signature_status(candidate)
             print_transition(previous, proposed)
-            if input(tr("Importer ces signatures ? [o/N] : ", "Import these signatures? [y/N]: ")).casefold() not in {"o", "y"}:
+            if update_prompt(tr("Importer ces signatures ? [o/N] : ", "Import these signatures? [y/N]: ")).casefold() not in {"o", "y"}:
+                update_stage(8, "cancelled")
                 raise ValueError(tr("Import annulé.", "Import cancelled."))
+            update_stage(8, "ok")
+            update_stage(9, "running")
             print(f"{tr('Installation et vérification dans', 'Installing and verifying in')} {directory}", flush=True)
-            current = publish_signatures(directory, candidate)
+            try:
+                current = publish_signatures(directory, candidate)
+            except BaseException:
+                update_stage(9, "failed")
+                raise
+            update_stage(9, "ok")
         for stem, name, version, *_ in database_snapshot(directory):
             result = tr("importé depuis USB", "imported from USB") if name in selected else tr("conservé", "retained")
             print(f"{directory / name} · {version} · {result}")
         print_transition(previous, current)
         partial = current["freshness"] == "stale"
+        update_summary(previous, current, tr("Partiel" if partial else "Réussite complète", "Partial" if partial else "Complete"))
         print(tr("Résultat : partiel (signatures anciennes)." if partial else "Résultat : réussite complète.",
                  "Result: partial (stale signatures)." if partial else "Result: complete."))
         return 2 if partial else 0
