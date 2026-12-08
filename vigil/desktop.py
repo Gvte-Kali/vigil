@@ -2111,6 +2111,13 @@ class Workspace(QMainWindow):
         choices.addItems([self.operator.itemText(index) for index in range(1, self.operator.count())])
         choices.setCurrentIndex(max(0, self.operator.currentIndex() - 1))
         layout.addWidget(choices)
+        layout.addWidget(QLabel("Langue de Vigil / Vigil language"))
+        language_choice = QComboBox()
+        language_choice.setObjectName("session-language")
+        language_choice.addItem("Français", "fr")
+        language_choice.addItem("English", "en")
+        language_choice.setCurrentIndex(max(0, language_choice.findData(self.language)))
+        layout.addWidget(language_choice)
         create = QPushButton(tr("Créer un opérateur", "Create an operator"))
         layout.addWidget(create)
         new_name = QLineEdit()
@@ -2141,6 +2148,8 @@ class Workspace(QMainWindow):
         if not choices.count():
             create_operator()
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        if accepted:
+            self.change_language(language_choice.currentData())
         return (choices.currentText() if new_name.isHidden() else new_name.text()), accepted
 
     def choose_session_operator(self):
@@ -2629,7 +2638,8 @@ class Workspace(QMainWindow):
             script = legacy_base() / "scripts/post-install/activate-hotplug.sh"
             if not script.is_file():
                 raise FileNotFoundError(script)
-            launch_terminal(["/usr/bin/sh", str(script), os.environ.get("VIGIL_SESSION_GUARD", str(os.getpid()))],
+            launch_terminal(["/usr/bin/env", f"VIGIL_LANG={self.language}",
+                             "/usr/bin/sh", str(script), os.environ.get("VIGIL_SESSION_GUARD", str(os.getpid()))],
                             self.settings.value("external_terminal", ""), detached=True)
         except (OSError, ValueError) as error:
             self.statusBar().showMessage(str(error), 10000)
