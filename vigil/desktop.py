@@ -168,6 +168,7 @@ class Workspace(QMainWindow):
         # Retain the internal selection model for existing core/UI consumers.
         self.operator.setParent(header_frame)
         self.operator.hide()
+        self.operator.setEnabled(False)
         self.manage_operator_button = QPushButton()
         self.manage_operator_button.setObjectName("activeAnalystButton")
         self.manage_operator_button.setMinimumWidth(145)
@@ -2179,7 +2180,10 @@ class Workspace(QMainWindow):
                     first = item
             current = choices.currentItem()
             if current is None or current.isHidden():
-                choices.setCurrentItem(first)
+                if first is None:
+                    choices.setCurrentRow(-1)
+                else:
+                    choices.setCurrentItem(first)
             update_confirm()
 
         def create_operator():
@@ -2197,7 +2201,7 @@ class Workspace(QMainWindow):
 
         search.textChanged.connect(filter_analysts)
         choices.currentItemChanged.connect(update_confirm)
-        choices.itemDoubleClicked.connect(lambda item: dialog.accept() if confirm.isEnabled() else None)
+        choices.itemDoubleClicked.connect(lambda item: dialog.accept() if confirm.isEnabled() and not item.isHidden() and new_name.isHidden() else None)
         create.clicked.connect(create_operator)
         new_name.textChanged.connect(update_confirm)
         for index in range(choices.count()):
