@@ -98,7 +98,7 @@ class WorkspaceTest(unittest.TestCase):
             self.assertEqual(reopened.operator.currentText(), "Alice")
             self.assertTrue(reopened.language_buttons["en"].isChecked())
             reopened.language_buttons["fr"].click()
-            self.assertEqual(reopened.case_navigation.tabText(1), "Preuves")
+            self.assertEqual(reopened.case_navigation.tabText(2), "Preuves")
             self.close_workspace(reopened)
 
     def test_close_active_case_preserves_database_and_refuses_mounted_media(self):
@@ -322,14 +322,14 @@ class WorkspaceTest(unittest.TestCase):
             self.assertFalse(window.case_folder_button.isHidden())
             source.unlink()
             window.change_language("en")
-            group = window.explorer.tree.topLevelItem(0)
+            group = window.explorer.tree.topLevelItem(1)
             window.explorer.inspect(group.child(0), 0)
             self.wait_for_task(window)
             metadata = window.explorer.views[0].toPlainText()
             self.assertIn("local case copy", metadata)
             self.assertIn(f"Original path: {source}", metadata)
             self.assertEqual(Path(metadata.splitlines()[0]).name, source.name)
-            self.assertEqual(Path(group.text(0)).name, "preuves")
+            self.assertEqual(Path(group.toolTip(0)).name, "preuves")
             self.assertEqual(window.explorer.views[2].toPlainText(), "fixture")
             evidence_item = window.evidence.topLevelItem(0).child(0)
             digest = evidence_item.text(1)
@@ -406,7 +406,7 @@ class WorkspaceTest(unittest.TestCase):
             self.wait_for_task(window)
             window.show()
             case_id = window.active_case_id
-            item = window.explorer.tree.topLevelItem(0).child(0)
+            item = window.explorer.tree.topLevelItem(1).child(0)
             opener = root / "xdg-open"
             opener.write_text("#!/bin/sh\nexit 7\n")
             opener.chmod(0o700)
@@ -457,7 +457,7 @@ class WorkspaceTest(unittest.TestCase):
                 source.write_text(name)
                 storage.register_file(window.database_path, window.active_case_id, source, "Alice")
             window.refresh_evidence()
-            group = window.explorer.tree.topLevelItem(0)
+            group = window.explorer.tree.topLevelItem(1)
             window.explorer.tabs.setCurrentIndex(1)
             with patch.object(window.explorer, "external_action") as external:
                 for index in range(2):
@@ -578,8 +578,8 @@ class WorkspaceTest(unittest.TestCase):
             with patch("vigil.desktop.investigation_mounts", return_value={"/investigation/sdb1": 42}):
                 window.refresh_case_mount()
             window.explorer.set_files([("id", "/investigation/sdb1/note.txt", "fixture-digest")])
-            self.assertEqual(window.explorer.tree.topLevelItemCount(), 1)
-            root_item = window.explorer.tree.topLevelItem(0)
+            self.assertEqual(window.explorer.tree.topLevelItemCount(), 3)
+            root_item = window.explorer.tree.topLevelItem(2)
             self.assertEqual(root_item.text(0), "/investigation/sdb1")
             with patch("vigil.evidence_panel.list_evidence_directory",
                        return_value=[("docs", True), ("note.txt", False)]) as list_directory:
@@ -590,7 +590,7 @@ class WorkspaceTest(unittest.TestCase):
             with patch("vigil.evidence_panel.list_evidence_directory",
                        return_value=[("docs", True), ("note.txt", False)]):
                 window.explorer.set_files([("id", "/investigation/sdb1/note.txt", "fixture-digest")])
-            root_item = window.explorer.tree.topLevelItem(0)
+            root_item = window.explorer.tree.topLevelItem(2)
             self.assertTrue(root_item.isExpanded())
             self.assertTrue(root_item.child(1).isSelected())
             with patch.object(window.explorer, "request_preview") as preview:
@@ -598,8 +598,8 @@ class WorkspaceTest(unittest.TestCase):
             preview.assert_called_once_with("/investigation/sdb1/note.txt", "fixture-digest", ("/investigation/sdb1", 42))
             with patch("vigil.desktop.investigation_mounts", return_value={}):
                 window.refresh_case_mount()
-            self.assertEqual(window.explorer.tree.topLevelItemCount(), 1)
-            self.assertEqual(window.explorer.tree.topLevelItem(0).child(0).text(0), "note.txt")
+            self.assertEqual(window.explorer.tree.topLevelItemCount(), 2)
+            self.assertEqual(window.explorer.tree.topLevelItem(1).child(0).text(0), "note.txt")
             self.assertNotEqual(window.active_case_id, first)
             self.close_workspace(window)
 
@@ -863,9 +863,9 @@ class WorkspaceTest(unittest.TestCase):
                 window.case_navigation.tabText(i) for i in range(window.case_navigation.count())
             ]
             self.assertEqual(sections, [
-                "Explorateur", "Preuves", "Analyses", "Actions et journal", "Rapports PDF", "Exporter l’affaire",
+                "Affaire", "Explorateur", "Preuves", "Analyses", "Actions et journal", "Rapports PDF",
             ])
-            window.case_navigation.setCurrentIndex(2)
+            window.case_navigation.setCurrentIndex(3)
             self.assertTrue(window.case_pages.currentWidget().isAncestorOf(window.modules))
             self.assertIn("Recensement de fichiers", [
                 window.modules.item(i).text().split("  ·  ")[0]
@@ -874,6 +874,29 @@ class WorkspaceTest(unittest.TestCase):
             self.assertTrue(window.case_navigation.usesScrollButtons())
             self.assertTrue(all(not window.case_navigation.tabIcon(i).isNull()
                                 for i in range(window.case_navigation.count())))
+            self.close_workspace(window)
+
+    def test_case_mount_kind_is_exclusive_and_raw_never_launches_usb(self):
+        from vigil.desktop import Workspace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            window = Workspace(QSettings(str(root / "prefs"), QSettings.Format.IniFormat),
+                               root / "cases.sqlite")
+            self.assertTrue(window.mount_usb.isChecked())
+            self.assertFalse(window.image_format.isEnabled())
+            window.mount_image.setChecked(True)
+            self.assertFalse(window.mount_usb.isChecked())
+            self.assertTrue(window.image_format.isEnabled())
+            self.assertEqual(window.image_format.currentData(), "raw")
+            with patch.object(window, "request_mount_action") as action, patch.object(window, "notify") as notify:
+                window.request_mount()
+                action.assert_not_called()
+                notify.assert_called_once()
+                window.mount_usb.setChecked(True)
+                self.assertFalse(window.image_format.isEnabled())
+                window.request_mount()
+                action.assert_called_once_with("mount")
             self.close_workspace(window)
 
     def test_case_header_displays_mounted_source_and_clears_it(self):
