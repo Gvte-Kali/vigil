@@ -1195,3 +1195,20 @@ Bilan utilisateur : 6/6 validés, aucune anomalie ni correction supplémentaire.
 CI distincte non confirmée. Aucun changement de code nécessaire dans ce lot.
 Décision utilisateur : prochain chantier, revoir la logique des modules d’analyse ;
 inventaire et définition du périmètre avant migration ou modification d’architecture.
+
+8 décembre 2026 — R1, audit de la refonte sur la base 120f78a
+Debian 13 Cloud, Python 3.12.14, Qt offscreen, environnement virtuel avec
+les extras desktop/security et reportlab, pypdf, pexpect, pyte.
+unittest discover -s tests -v : 390 exécutés, 383 réussis, 5 échecs,
+2 erreurs, 0 ignoré. Aucun support physique utilisé. Aucun changement
+métier dans le lot R1.
+Échecs : deux tests appellent l’ancienne commande CLI « cases import » ;
+un test Qt de vérification attend un explorateur vide ; la barre Rich
+mesure 80 cellules au lieu de 32 ; un test attend encore le mode fast
+pour l’appel AV automatique qui demande full.
+Erreurs : texte attendu avant sudo absent dans un test hotplug ;
+le mock Qt de QDialog.exec ne reçoit pas l’argument dialog attendu.
+Suites ciblées test_*characterization.py et test_census_partial.py :
+6 réussis, 0 échec, 0 ignoré, incluant la nouvelle fixture de noms,
+exécutée après le démarrage de la suite globale. CI et recette
+physique non confirmées.

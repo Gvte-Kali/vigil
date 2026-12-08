@@ -11,30 +11,19 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts/analyse"
 
 class PartialCensusTest(unittest.TestCase):
     def test_index_preserves_find_diagnostics_with_or_without_readable_files(self):
-        writer = (SCRIPTS / "vigil_census.sh").read_text().split(
-            "<<'PYCENSUS'\n", 1
-        )[1].split("\nPYCENSUS\n", 1)[0]
         for readable in (True, False):
             with self.subTest(readable=readable), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 find_log = root / "find.log"
                 message = "find: '/investigation/test/broken': Input/output error"
                 find_log.write_text(message + "\n", encoding="utf-8")
-                raw, mime, encoding, result = (root / name for name in ("raw", "mime", "encoding", "result"))
+                raw, mime, encoding = (root / name for name in ("raw", "mime", "encoding"))
                 raw.write_text("/investigation/test/ok.txt\t5\t\t\t\t\t644\t0\t0\n" if readable else "")
                 mime_log = root / "mime-errors.log"
                 mime_log.touch()
                 mime.write_text("text/plain\n" if readable else "")
                 encoding.write_text("us-ascii\n" if readable else "")
-                subprocess.run(
-                    [sys.executable, "-", str(raw), str(mime), str(encoding),
-                     str(result), "date", "Alice", "Test", "Lab", tmp,
-                     "/investigation", "/stockage", "0", "0", "test",
-                     "", "0", str(SCRIPTS), "fixture", str(find_log), "1",
-                     str(mime_log), "0", str(mime_log), "0"],
-                    input=writer, text=True, check=True, capture_output=True, timeout=10,
-                )
-                summary = json.loads(result.read_text())
+                summary = self.write_index(root, find_status=1)
                 with sqlite3.connect(summary["db_path"]) as db:
                     self.assertEqual(db.execute(
                         "SELECT scan_status, error_count, find_exit_code FROM inventory_meta"
@@ -44,3 +33,46 @@ class PartialCensusTest(unittest.TestCase):
                     ).fetchall(), [("find", message)])
                     self.assertEqual(db.execute("SELECT path FROM files").fetchall(),
                                      [("/investigation/test/ok.txt",)] if readable else [])
+
+    def test_legacy_tsv_does_not_round_trip_all_linux_names(self):
+        names = ["unicode-é", "with\ttab", "with\nnewline", "invalid-\udcff"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in names:
+                (root / name).write_bytes(b"fixture")
+            output = subprocess.run(
+                ["find", str(root), "-type", "f",
+                 "-printf", "%p\\t%s\\t\\t\\t\\t\\t644\\t0\\t0\\n"],
+                capture_output=True, check=True, timeout=10,
+            ).stdout
+            (root / "raw").write_bytes(output)
+            (root / "mime").write_text("text/plain\n" * len(names))
+            (root / "encoding").write_text("us-ascii\n" * len(names))
+            (root / "find.log").touch()
+            (root / "mime-errors.log").touch()
+
+            summary = self.write_index(root, find_status=0)
+            with sqlite3.connect(summary["db_path"]) as db:
+                paths = {row[0] for row in db.execute("SELECT path FROM files")}
+                self.assertIn(str(root / names[0]), paths)
+                for name in names[1:]:
+                    self.assertNotIn(str(root / name), paths)
+                self.assertIn(str(root / "with"), paths)
+                self.assertIn(str(root / "invalid-\ufffd"), paths)
+
+    @staticmethod
+    def write_index(root, *, find_status):
+        writer = (SCRIPTS / "vigil_census.sh").read_text().split(
+            "<<'PYCENSUS'\n", 1
+        )[1].split("\nPYCENSUS\n", 1)[0]
+        result = root / "result"
+        mime_log = root / "mime-errors.log"
+        subprocess.run(
+            [sys.executable, "-", str(root / "raw"), str(root / "mime"),
+             str(root / "encoding"), str(result), "date", "Alice", "Test",
+             "Lab", str(root), "/investigation", "/stockage", "0", "0", "test",
+             "", "0", str(SCRIPTS), "fixture", str(root / "find.log"),
+             str(find_status), str(mime_log), "0", str(mime_log), "0"],
+            input=writer, text=True, check=True, capture_output=True, timeout=10,
+        )
+        return json.loads(result.read_text())
