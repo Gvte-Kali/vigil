@@ -360,7 +360,9 @@ if [ -n "${VIGIL_DEVICE_SELECTION:-}" ]; then
 else
     while true; do
         if [ "${VIGIL_STEP_WORKFLOW:-0}" = 1 ]; then
-            vigil_triage_render 5/7 "$(vigil_text 'Sélection du stockage' 'Storage selection')" vigil_single_selection_panel "$(vigil_text 'Supports disponibles' 'Available media')"
+            if [ -z "${VIGIL_RENDER_SOCKET:-}" ]; then
+                vigil_triage_render 5/7 "$(vigil_text 'Sélection du stockage' 'Storage selection')" vigil_single_selection_panel "$(vigil_text 'Supports disponibles' 'Available media')"
+            fi
             VIGIL_SELECTION_MENU_SHOWN=1 VIGIL_SELECTION_SILENT=1 select_usb_device "$(vigil_text 'à monter' 'to mount')" && break
             selection_status=$?
         elif vigil_triage_live; then
@@ -392,10 +394,16 @@ if [ "${VIGIL_DEVICE_NONINTERACTIVE:-}" != 1 ]; then
             vigil_menu_field Source "/dev/$SELECTED_DEVICE"
             vigil_menu_field Destination /stockage
             vigil_menu_emphasis "$(vigil_text 'Support de travail uniquement · Saisissez OUI ou YES.' 'Work drive only · Type YES or OUI.')"
+            printf '\036VIGIL_TRIAGE_ACTIONS\n'
+            if [ -n "${TRIAGE_INPUT_TEXT:-}" ]; then printf '%s\n' "$TRIAGE_INPUT_TEXT"; fi
         }
         vigil_workflow_step 5 waiting
-        vigil_triage_render storage-confirmation "$confirmation_title" storage_confirmation_panel
-        read -rs confirmation || { vigil_workflow_step 5 cancelled; exit 0; }
+        if [ -n "${VIGIL_RENDER_SOCKET:-}" ]; then
+            vigil_triage_read_rw_confirmation confirmation || { vigil_workflow_step 5 cancelled; exit 0; }
+        else
+            vigil_triage_render storage-confirmation "$confirmation_title" storage_confirmation_panel
+            read -rs confirmation || { vigil_workflow_step 5 cancelled; exit 0; }
+        fi
     else
         vigil_operation_result "$confirmation_title" Source "/dev/$SELECTED_DEVICE" Destination /stockage \
             "$(vigil_text Attention Warning)" "$(vigil_text 'Confirmez que ce périphérique est un support de travail.' 'Confirm that this device is a work drive.')"
