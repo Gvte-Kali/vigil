@@ -158,7 +158,7 @@ def legacy_mount_command(operation, state, case_id, name, operator, *, run_id=No
         run = directory / f"scan-{run_id}"
         run.mkdir(mode=0o700)
         context.extend((f"VIGIL_LEGACY_SCAN_DIR={run}", signature_environment(state)))
-        arguments = ["--integrity", integrity, "--user", label(operator), "--log", "--pdf", "--profile", profile]
+        arguments = ["--integrity", "full", "--user", label(operator), "--log", "--pdf", "--profile", profile]
 
     wrapper = '/usr/bin/sudo -v && exec /usr/bin/bash "$@"'
     if operation == "mount":
