@@ -1088,3 +1088,12 @@ Rendu commun modifié (75c10e6), recette et CI à confirmer.
 Essai envisagé avec sauvegarde temporaire des signatures locales, import USB
 puis restauration des signatures récentes. Aucun changement de la protection
 contre les rétrogradations. Aucun essai de suppression effectué par l’assistant.
+
+8 décembre 2026 — recette finale ClamAV USB, dbbae0c
+4/6 validés : confirmation, installation effective, annulation sans modification,
+démontage et libération. Motif après étapes et restauration non cochés.
+Anomalie graphique : durée globale actualisée seulement aux événements.
+Correctif commun ab3f91f : rafraîchissement du renderer socket chaque seconde,
+sans changer les états ni le bilan final. Test synthétique ajouté, non exécuté.
+Recette restante : import USB sur base vide, mise à jour en ligne, nouvel import
+USB et contrôle du refus de rétrogradation. CI non confirmée.
