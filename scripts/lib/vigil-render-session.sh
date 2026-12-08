@@ -139,3 +139,12 @@ vigil_workflow_log() {
     event=$(jq -cn --argjson index "$index" --arg message "$message" '{version:1,type:"workflow-log",index:$index,lines:[$message]}') || return 0
     vigil_render_service_send "$event" || true
 }
+
+# Summary values are literal text; no shell evaluation of log or evidence names.
+vigil_workflow_summary() {
+    [ "${VIGIL_STEP_WORKFLOW:-${VIGIL_USB_WORKFLOW:-0}}" = 1 ] || return 0
+    [ "$(( $# % 2 ))" -eq 0 ] || return 0
+    local event
+    event=$(jq -cn --args '$ARGS.positional as $a | {version:1,type:"workflow-summary",rows:[range(0; ($a|length); 2) as $i | [$a[$i],$a[$i+1]]]}' -- "$@") || return 0
+    vigil_render_service_send "$event" || true
+}
