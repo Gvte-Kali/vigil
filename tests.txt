@@ -1161,3 +1161,17 @@ Décision utilisateur : simplifier la GUI en une carte Import / Export avec
 seulement deux actions d’archive complète ; bouton d’export audit retiré.
 Livré 7613ed0, assertions Qt adaptées 9aa62ea. Audit interne et services
 existants conservés. Contrôle visuel et CI non confirmés sur ce correctif.
+
+8 décembre 2026 — recette UX GUI, Parrot OS, commit ae11145
+Gestion de l’affaire — Import / Export : 6/7 validés.
+[x] Carte unique, largeur maximale 360 px, intégration des deux boutons.
+[ ] Descriptions : celle du bouton Exporter est tronquée (trop longue).
+[x] Absence du bouton Exporter l’audit.
+[x] Import direct d’une archive Vigil 2.0 et export complet fonctionnels.
+Fenêtre initiale — Session : 7/7 contrôles visuels validés.
+[x] Titre, alignement Analyst/Lang, choix FR/EN, bouton +, retour −,
+    boutons OK/Cancel et disposition générale.
+Demande supplémentaire : appliquer automatiquement la langue dès son changement ;
+le comportement actuel ne le permet pas. Ce point était hors des 14 cases.
+Bilan : 13/14 validés, 1 anomalie d’affichage, 1 demande UX supplémentaire.
+Correctifs à réaliser et à recetter ; CI non confirmée. Aucun changement de code dans ce lot.
