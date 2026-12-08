@@ -11,6 +11,8 @@ class CatalogueWorker(QThread):
     finished_text = Signal(str)
     log_text = Signal(str)
     cache_text = Signal(str)
+    stage_changed = Signal(int, str)
+    summary_ready = Signal(object)
 
     def start_once(self, *, custom_path=None, profile="standard", purge=False, disabled=None, import_changes=None, removed=None):
         if not self.isRunning():
@@ -23,10 +25,24 @@ class CatalogueWorker(QThread):
             self.start()
 
     def log(self, message):
+        # The existing manager emits these messages only after the actual
+        # validation/compilation boundary. Do not infer completion from time.
+        for profile, index in (("standard", 2), ("deep", 3)):
+            if message.startswith(f"[INFO] {profile}: validating source integrity"):
+                self.stage_changed.emit(index - 1, "ok")
+                self.stage_changed.emit(index, "running")
+            elif message.startswith(f"[OK] {profile}: ") and "compiled rules in" in message:
+                self.stage_changed.emit(index, "ok")
+        if message.startswith("[INFO] standard: cache verification:"):
+            self.stage_changed.emit(4, "running")
+        elif message == "[OK] Both profile caches verified":
+            self.stage_changed.emit(4, "ok")
+            self.stage_changed.emit(5, "running")
         self.log_text.emit(f"{datetime.now():%H:%M:%S} {message}")
 
     def run(self):
         try:
+            self.stage_changed.emit(1, "running")
             self.log('[INFO] Starting YARA catalogue operation')
             if self.import_changes is not None or self.removed is not None:
                 profiles = change_imports(self.import_changes or [], self.log, disabled=self.disabled, removed=self.removed)
@@ -45,6 +61,8 @@ class CatalogueWorker(QThread):
                 profiles = prepare_profiles(self.log, force=True)
             self.cache_text.emit("\n".join(f"{key}: {value['rules']} rules / {value['seconds']} s"
                                            for key, value in profiles.items()))
+            self.summary_ready.emit(profiles)
+            self.stage_changed.emit(5, "ok")
             self.log('[OK] Catalogue operation completed')
             self.finished_text.emit(str(result))
         except Exception as error:
