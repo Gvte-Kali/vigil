@@ -1181,3 +1181,17 @@ Code fe8bc95 : description Exporter raccourcie FR/EN ; langue Session appliquée
 immédiatement, champs et infobulles retraduits sans reconstruire la liste analyste.
 Tests 54ffd355 : libellés FR/EN et changement avant acceptation, sélection préservée.
 Tests ajoutés, exécution locale non réalisée ; CI et recette Parrot à confirmer.
+
+8 décembre 2026 — recette finale UX, Parrot OS, commit e04651d
+Import / Export : 2/2 validés.
+[x] Description Exporter entièrement visible en français.
+[x] Description Exporter entièrement visible en anglais.
+Fenêtre Session : 4/4 validés.
+[x] Changement de langue appliqué immédiatement.
+[x] Textes et infobulles actualisés.
+[x] Analyste sélectionné conservé.
+[x] Langue correctement appliquée au lancement de Vigil.
+Bilan utilisateur : 6/6 validés, aucune anomalie ni correction supplémentaire.
+CI distincte non confirmée. Aucun changement de code nécessaire dans ce lot.
+Décision utilisateur : prochain chantier, revoir la logique des modules d’analyse ;
+inventaire et définition du périmètre avant migration ou modification d’architecture.
