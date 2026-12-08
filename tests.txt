@@ -1019,3 +1019,13 @@ Résultat utilisateur : 5/5 contrôles validés. Ajustements demandés : ECRASER
 suppression du caractère de saut de ligne échappé, barre de copie verte et épaisse.
 Correctifs f6504d8 et d7aa754 livrés ensuite ; tests automatiques ajoutés mais
 non exécutés par l’assistant. Nouvelle recette ciblée à effectuer.
+
+8 décembre 2026 — recette ciblée clonage, commit déclaré 6ed1ed2
+[x] Confirmation ECRASER seule fonctionnelle.
+[x] Caractère parasite au début du prompt supprimé.
+[x] Barre de copie verte et suffisamment épaisse.
+Résultat utilisateur : 3/3 contrôles validés. Standard graphique retenu pour
+les progressions mesurables des scripts. Généralisation via le moteur commun
+31be99a, 7acf889, 483075c, daa9625 ; tests ajoutés/adaptés 1915467, a227e86.
+Tests automatiques de ces changements non exécutés par l’assistant ; recette
+transversale, annulation du clonage et scripts historiques à confirmer.
