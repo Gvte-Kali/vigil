@@ -88,6 +88,33 @@ class AcquisitionTest(unittest.TestCase):
                     os.close(writer)
                 os.close(reader)
 
+    def test_clone_shared_renderer_requires_exact_target_confirmation(self):
+        import os
+        from unittest.mock import Mock
+        run = acquisition["run"]
+        source = {"name": "/dev/source", "size": 20}
+        target = {"name": "/dev/target", "size": 40}
+        for answer in ("Q", "COPIER", "ECRASER /dev/source", "ECRASER /dev/targetX"):
+            with self.subTest(answer=answer):
+                block = Mock()
+                prompt = Mock(return_value=answer)
+                event = Mock(return_value=True)
+                with patch.dict(os.environ, {"VIGIL_RAW_WORKFLOW": "1",
+                                             "VIGIL_ACQUISITION_WORKFLOW": "1"}), patch.dict(run.__globals__, {
+                    "triage_usb": Mock(return_value=set()),
+                    "choose": Mock(return_value=(source, None, "1")),
+                    "check_disk": Mock(),
+                    "choose_target": Mock(return_value=(target, None, "2")),
+                    "raw_input": prompt, "workflow_event": event,
+                    "block_device": block,
+                }):
+                    with self.assertRaises(InterruptedError):
+                        run("clone", "/tmp")
+                block.assert_not_called()
+                self.assertIn("ECRASER /dev/target", prompt.call_args.args[0])
+                self.assertTrue(any("écrasées" in str(call) or "overwritten" in str(call)
+                                    for call in event.call_args_list))
+
     def test_gui_uses_private_mount_namespace(self):
         for operation in ("clone", "image"):
             argv = acquisition_command(operation)
