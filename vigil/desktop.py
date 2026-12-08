@@ -390,8 +390,8 @@ class Workspace(QMainWindow):
                                "Restore a case exported in Vigil format.",
                                "import", self.import_case_archive, color="#9DBEF2")
         self.quick_action_card(transfer, "Exporter", "Export",
-                               "Créer l’archive complète : preuves copiées, résultats, rapports, journal et empreintes SHA-256.",
-                               "Create the full archive: saved evidence, results, reports, audit history and SHA-256 checksums.",
+                               "Exporter l’affaire en archive complète.",
+                               "Export the case as a complete archive.",
                                "upload", self.export_full_case, color=SUCCESS)
         transfer.parentWidget().setMaximumWidth(360)
         exchange.addStretch(1)
@@ -2180,16 +2180,31 @@ class Workspace(QMainWindow):
                     choices.setCurrentItem(first)
             update_confirm()
 
+        def translate_session():
+            search.setPlaceholderText(tr("Rechercher un analyste…", "Search analysts…"))
+            new_name.setPlaceholderText(tr("Nom du nouvel opérateur", "New operator name"))
+            description = (tr("Créer un opérateur", "Create an operator") if new_name.isHidden()
+                           else tr("Choisir un opérateur existant", "Choose an existing operator"))
+            create.setToolTip(description)
+            create.setAccessibleName(description)
+            confirm.setText("OK")
+            buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancel")
+
+        def apply_session_language(_index):
+            self.change_language(language_choice.currentData())
+            self.language_buttons[self.language].setChecked(True)
+            translate_session()
+
+        if startup:
+            language_choice.currentIndexChanged.connect(apply_session_language)
+
         def create_operator():
             creating = new_name.isHidden()
             new_name.setVisible(creating)
             choices.setEnabled(not creating)
             search.setEnabled(not creating)
             create.setText("−" if creating else "+")
-            description = (tr("Choisir un opérateur existant", "Choose an existing operator")
-                           if creating else tr("Créer un opérateur", "Create an operator"))
-            create.setToolTip(description)
-            create.setAccessibleName(description)
+            translate_session()
             update_confirm()
             (new_name if creating else search).setFocus()
 
@@ -2212,8 +2227,6 @@ class Workspace(QMainWindow):
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         current = choices.currentItem()
         name = (current.text() if current is not None and not current.isHidden() else "") if new_name.isHidden() else new_name.text()
-        if accepted and startup:
-            self.change_language(language_choice.currentData())
         return name, accepted
 
     def choose_session_operator(self):
