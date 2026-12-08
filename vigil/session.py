@@ -536,7 +536,7 @@ def show_shutdown_workflow(report, path):
         else "partial" if hotplug["status"] in {"pending", "unavailable"} else "failed"
     )
     for index, state, lines in (
-        (1, "ok" if status == 0 else "partial",
+        (1, "partial" if report.get("operations_at_exit") and status != 0 else "ok" if status == 0 else "partial",
          [tr("Opération active à la fermeture", "Operation active at exit") + f" · {clean(value)}"
           for value in report.get("operations_at_exit", [])]),
         (2, "ok" if status == 0 else "failed",
@@ -581,7 +581,7 @@ def show_shutdown_workflow(report, path):
     console.print(operation_frame(tr("VIGIL / BILAN FINAL", "VIGIL / FINAL SUMMARY"),
                   Group(key_values([(tr("Résultat", "Result"), outcome),
                                     (tr("Code de sortie de la session", "Session exit code"), str(status))]),
-                        display.frame(final=True), key_values(summary))))
+                        display.frame(final=True, show_elapsed=False), key_values(summary))))
     return mounts, hotplug, retry, status
 
 
