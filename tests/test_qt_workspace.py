@@ -178,8 +178,8 @@ class WorkspaceTest(unittest.TestCase):
             self.assertIsNone(window.case_picker)
             self.close_workspace(window)
 
-    def test_case_manager_action_bars_and_import_menu_at_minimum_size(self):
-        from PySide6.QtWidgets import QToolButton
+    def test_case_manager_action_bars_and_archive_import_at_minimum_size(self):
+        from PySide6.QtWidgets import QPushButton
         from vigil.case_manager import CaseManager
         from vigil.desktop import Workspace
 
@@ -190,7 +190,7 @@ class WorkspaceTest(unittest.TestCase):
             for language, label in (("fr", "Importer"), ("en", "Import")):
                 window.change_language(language)
                 calls = []
-                dialog = CaseManager(window, lambda: [], lambda: None, lambda: calls.append("legacy"),
+                dialog = CaseManager(window, lambda: [], lambda: None,
                                      lambda _: None, lambda _: None,
                                      import_archive=lambda: calls.append("archive"))
                 dialog.show()
@@ -206,13 +206,10 @@ class WorkspaceTest(unittest.TestCase):
                         self.assertTrue(dialog.rect().contains(action.geometry()))
                     self.assertFalse(dialog.open.isEnabled())
                 self.assertEqual(dialog.import_button.text(), label)
-                self.assertEqual(dialog.import_button.popupMode(), QToolButton.ToolButtonPopupMode.InstantPopup)
-                menu_actions = dialog.import_button.menu().actions()
-                self.assertEqual(len(menu_actions), 2)
-                for action in menu_actions:
-                    self.assertFalse(action.icon().isNull())
-                    action.trigger()
-                self.assertEqual(calls, ["archive", "legacy"])
+                self.assertIsInstance(dialog.import_button, QPushButton)
+                self.assertIsNone(dialog.import_button.menu())
+                dialog.import_button.click()
+                self.assertEqual(calls, ["archive"])
                 dialog.reject()
                 dialog.deleteLater()
             self.close_workspace(window)
@@ -893,10 +890,12 @@ class WorkspaceTest(unittest.TestCase):
                               for card in cards], expected)
             self.assertEqual(len(page.findChildren(QFrame, "caseSectionDivider")), 3)
             buttons = page.findChildren(QPushButton)
-            self.assertEqual(len(buttons), 8)
+            self.assertEqual(len(buttons), 7)
             from vigil.action_card import ActionCard
             actions = page.findChildren(ActionCard)
-            self.assertEqual(len(actions), 4)
+            self.assertEqual(len(actions), 3)
+            self.assertLessEqual(cards[1].maximumWidth(), 360)
+            self.assertLessEqual(cards[2].maximumWidth(), 360)
             self.assertTrue(all(card.description.text() for card in actions))
             for button in buttons:
                 self.assertFalse(button.icon().isNull(), button.text())
