@@ -383,24 +383,17 @@ class Workspace(QMainWindow):
         case_information.addStretch()
 
         exchange = QHBoxLayout()
-        exchange.setSpacing(12)
         sections.addLayout(exchange)
-        imports = self.case_section(exchange, "Importation", "Import", "import", "#9DBEF2")
-        self.quick_action_card(imports, "Importer une archive Vigil", "Import Vigil archive",
+        transfer = self.case_section(exchange, "Import / Export", "Import / Export", "archive", "#9DBEF2")
+        self.quick_action_card(transfer, "Importer", "Import",
                                "Restaurer une affaire exportée au format Vigil.",
-                               "Restore a case exported in Vigil format.", "archive", self.import_case_archive, color="#9DBEF2")
-        exports = self.case_section(exchange, "Exportation", "Export", "upload", SUCCESS)
-        self.quick_action_card(exports, "Créer l’archive complète", "Create full archive",
-                               "Exporter les preuves copiées, résultats, rapports, journal et empreintes SHA-256.",
-                               "Export saved evidence, results, reports, audit history and SHA-256 checksums.",
-                               "archive", self.export_full_case, color=SUCCESS)
-        self.quick_action_card(exports, "Exporter l’audit de l’affaire", "Export case audit",
-                               "Exporter les événements et éléments de traçabilité de l’affaire.",
-                               "Export the case audit events and traceability records.",
-                               "list", self.export_case_report, color="#9DBEF2")
-        imports.parentWidget().setMaximumWidth(360)
-        exports.parentWidget().setMaximumWidth(360)
-        imports.addStretch()
+                               "Restore a case exported in Vigil format.",
+                               "import", self.import_case_archive, color="#9DBEF2")
+        self.quick_action_card(transfer, "Exporter", "Export",
+                               "Créer l’archive complète : preuves copiées, résultats, rapports, journal et empreintes SHA-256.",
+                               "Create the full archive: saved evidence, results, reports, audit history and SHA-256 checksums.",
+                               "upload", self.export_full_case, color=SUCCESS)
+        transfer.parentWidget().setMaximumWidth(360)
         exchange.addStretch(1)
         sections.addStretch()
 
