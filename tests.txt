@@ -972,3 +972,22 @@ python -m unittest discover -s tests -v : 372 réussis, 0 échec, 0 ignoré.
 GitHub Actions : suites Antivirus (comprenant les tests stockage) et
 Shell interactif réussies. Le statut de la suite CLI n’entre pas dans
 ce bilan local.
+
+8 décembre 2026 — recette manuelle intermédiaire, Parrot OS natif
+Commit déclaré : 83613fe. 13 parcours : 5 validés, 1 fonctionnel avec
+amélioration souhaitée, 1 anomalie, 6 non testés.
+[x] Montage investigation SHA-256 complet : RO, progression, logs, référence, code 0.
+[x] Démontage investigation complet : progression, intégrité, aucun montage résiduel.
+[x] Montage investigation rapide : différé, recensement et bilan.
+[x] Démontage investigation rapide : intégrité non vérifiée, pas de réutilisation, code 0.
+[x] Recensement automatique : étapes, logs, index, PDF sans chemin dupliqué.
+[ ] Triage : fonctionnel, ordre et prompt validés ; capacité, volume et type
+    de partition à mettre en valeur. Sélection multiple/annulations non confirmées.
+[ ] ANOMALIE : montage stockage de travail, triage visible mais saisie de
+    sélection non visible/inutilisable. Confirmation RW et montage non validés.
+    Correctif : saisie silencieuse redessinée en direct et confirmation
+    OUI/YES exacte, sans changement du contrôle d’identité ou des permissions.
+    Test du lecteur ajouté sur 6174fc7 ; exécution non confirmée.
+[ ] NON TESTÉ : démontage stockage, recensement manuel, analyse bureautique,
+    analyse images, sélecteur Textual, inspection RAW.
+Aucune nouvelle validation matérielle ou automatique par l’assistant.
