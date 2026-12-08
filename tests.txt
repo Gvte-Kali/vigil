@@ -1126,3 +1126,12 @@ Non testés : import personnalisé, suppression, restauration et purge.
 Total 8/12 validés, 4 non testés, 0 anomalie, 0 amélioration demandée.
 Harmonisation graphique Qt validée ; recette fonctionnelle restante et CI
 non confirmées. Aucun changement de code dans ce lot.
+
+8 décembre 2026 — recette ouverture/fermeture Vigil, Parrot OS, 9b60eef
+Ouverture : sudo validé, 6 contrôles à améliorer car fenêtre fermée automatiquement
+(logo, logs, avancement, chronomètre, activation effective et bilan non observables).
+Fermeture : 7/7 validés (bilan, montages, restitution USB, états, détails après
+étapes, rapport enregistré, fermeture avec Entrée). Total 8/14 validés, 6 à améliorer.
+Correctifs ouverture : sélection FR/EN avec opérateur et langue explicite du
+terminal 83ddd80 ; attente Entrée après résultat et localisation 19f7020.
+Aucun changement du bilan de fermeture. Nouvelle recette et CI non confirmées.
