@@ -167,6 +167,64 @@ vigil_triage_read_selection() {
     done
 }
 
+# Single-choice and confirmation use the same rendered input pattern as
+# investigation. The caller still owns validation and authorization.
+vigil_triage_read_single() {
+    local target=$1 key typed=""
+    local TRIAGE_INPUT_TEXT=""
+    while true; do
+        TRIAGE_INPUT_TEXT="$(vigil_text 'Votre choix ›' 'Your choice ›') $typed"
+        vigil_triage_render 5/7 "$(vigil_text 'Sélection du stockage' 'Storage selection')" vigil_single_selection_panel "$(vigil_text 'Supports disponibles' 'Available media')" || return 1
+        IFS= read -rsn1 key || return 1
+        case "$key" in
+            '') printf -v "$target" '%s' "$typed"; return 0 ;;
+            
+vigil_single_selection_panel() {
+    TRIAGE_COMPACT_SELECTION=1 display_usb_devices_body "$1"
+    printf '\036VIGIL_TRIAGE_ACTIONS\n'
+    printf '%s\n' "$(vigil_text '[R] Actualiser · [Q] Annuler' '[R] Refresh · [Q] Cancel')"
+    if [ -n "${TRIAGE_INPUT_TEXT:-}" ]; then printf '%s\n' "$TRIAGE_INPUT_TEXT"; fi
+}
+\177'|
+vigil_single_selection_panel() {
+    TRIAGE_COMPACT_SELECTION=1 display_usb_devices_body "$1"
+    printf '\036VIGIL_TRIAGE_ACTIONS\n'
+    printf '%s\n' "$(vigil_text '[R] Actualiser · [Q] Annuler' '[R] Refresh · [Q] Cancel')"
+}
+\b') typed=${typed%?} ;;
+            [0-9rRqQ]) [ "${#typed}" -ge 8 ] || typed+="$key" ;;
+            *) ;;
+        esac
+    done
+}
+
+vigil_triage_read_rw_confirmation() {
+    local target=$1 key typed=""
+    local TRIAGE_INPUT_TEXT=""
+    while true; do
+        TRIAGE_INPUT_TEXT="$(vigil_text 'Votre choix ›' 'Your choice ›') $typed"
+        vigil_triage_render storage-confirmation "$(vigil_text 'Montage en lecture-écriture' 'Read-write mount')" storage_confirmation_panel || return 1
+        IFS= read -rsn1 key || return 1
+        case "$key" in
+            '') printf -v "$target" '%s' "$typed"; return 0 ;;
+            
+vigil_single_selection_panel() {
+    TRIAGE_COMPACT_SELECTION=1 display_usb_devices_body "$1"
+    printf '\036VIGIL_TRIAGE_ACTIONS\n'
+    printf '%s\n' "$(vigil_text '[R] Actualiser · [Q] Annuler' '[R] Refresh · [Q] Cancel')"
+}
+\177'|
+vigil_single_selection_panel() {
+    TRIAGE_COMPACT_SELECTION=1 display_usb_devices_body "$1"
+    printf '\036VIGIL_TRIAGE_ACTIONS\n'
+    printf '%s\n' "$(vigil_text '[R] Actualiser · [Q] Annuler' '[R] Refresh · [Q] Cancel')"
+}
+\b') typed=${typed%?} ;;
+            *) [ "${#typed}" -ge 64 ] || typed+="$key" ;;
+        esac
+    done
+}
+
 # Single-choice inventory, with the existing validation and plain fallback.
 vigil_single_selection_panel() {
     TRIAGE_COMPACT_SELECTION=1 display_usb_devices_body "$1"
