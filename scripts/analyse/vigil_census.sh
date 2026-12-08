@@ -295,95 +295,55 @@ if [ "$FIND_STATUS" -eq 0 ] && [ ! -s "$FIND_LOG" ]; then vigil_census_step 1 ok
 echo -e "${GREEN}✅ ${TOTAL_FILES} fichier(s) recensé(s).${NC}"
 echo ""
 
-if [ "$TOTAL_FILES" -eq 0 ] && [ "$FIND_STATUS" -eq 0 ] && [ ! -s "$FIND_LOG" ]; then
-    echo -e "${YELLOW}⚠️  Aucun fichier à recenser.${NC}"
-    log_action "success" "Aucun fichier recensé"
-    JSON_FILE="$WORK_DIR/resultat.json"
-    DATE_ANALYSIS=$(date +"%d/%m/%Y à %H:%M:%S")
-    cat > "$JSON_FILE" <<EOFJSON
-{"date":"$DATE_ANALYSIS","total_files":0,"duplicate_count":0,"duplicate_groups":0,"safe_filtered_count":0,"checksafe_base_name":false,"checksafe_base_hash":false,"checksafe_active":false,"mime_stats":{},"mime_ext_stats":[],"dir_stats":[],"db_path":"","db_sha256":"","tsv_path":"","dup_doc":{"duplicate_groups":0,"duplicate_files":0,"redundant_copies":0,"redundant_bytes":0}}
-EOFJSON
-    vigil_census_step 2 skipped
-    vigil_census_step 3 skipped
-    vigil_census_step 4 running
-    # --- Generation du rapport PDF (0 fichier) ---
-    if [ "$GEN_PDF" -eq 1 ]; then
-        PDF_SCRIPT="$(dirname "$0")/../pdf/vigil_pdf.py"
-        if [ -f "$PDF_SCRIPT" ] && command -v python3 >/dev/null 2>&1; then
-            mkdir -p "$RAPPORTS_DIR" 2>/dev/null || true
-            PDF_OUT=$(python3 "$PDF_SCRIPT" --kind census --json "$JSON_FILE" \
-                --user "$ACTIVE_USER" --project "$ACTIVE_PROJECT" \
-                --fname-prefix "rapport_census_${WORK_DIR##*.}" --dir "$RAPPORTS_DIR" 2>&1)
-            if [ $? -eq 0 ] && [ -n "$PDF_OUT" ] && [ -f "$PDF_OUT" ]; then
-                echo -e "${GREEN}✅ $(vigil_text "Rapport PDF généré :" "PDF report created:") $PDF_OUT${NC}"
-                vigil_census_step 4 ok "$PDF_OUT"
-                log_action "success" "Rapport PDF généré : $PDF_OUT"
-                if [ "$RAPPORTS_DIR" != "$PROJECT_LOG_DIR" ] && [ -d "$PROJECT_LOG_DIR" ] && [ -w "$PROJECT_LOG_DIR" ]; then
-                    cp -f "$PDF_OUT" "$PROJECT_LOG_DIR/" 2>/dev/null && \
-                        echo -e "${GREEN}   Rapport copié dans le dossier du projet${NC}"
-                fi
-            else
-                echo -e "${RED}❌ Échec de la génération du rapport PDF.${NC}"
-        vigil_census_step 4 failed
-                ERRORS=$((ERRORS + 1))
-            fi
-        else
-            echo -e "${YELLOW}⚠️  Génération PDF ignorée (python3 ou script PDF manquant).${NC}"
-        vigil_census_step 4 skipped
-        fi
-    fi
-    # --- Copie du JSON pour rapport consolidé (mode multi) ---
-    if [ -n "$JSON_OUT" ] && [ -f "$JSON_FILE" ]; then
-        mkdir -p "$JSON_OUT" 2>/dev/null || true
-        cp -f "$JSON_FILE" "$JSON_OUT/vigil_census.json" 2>/dev/null || true
-    fi
-    rm -rf "$WORK_DIR" 2>/dev/null || true
-    final_pause
-    exit 0
-fi
-
 # --- Etape 2 : detection MIME + normalisation ---
 
 
-vigil_census_step 2 running
-MIME_LIST="$WORK_DIR/mime_list.tsv"
 # Keep diagnostics separate from the machine-readable MIME results.
 MIME_TYPE_STATUS=0
 MIME_ENCODING_STATUS=0
 MIME_TYPE_LOG="$WORK_DIR/mime-type-errors.log"
 MIME_ENCODING_LOG="$WORK_DIR/mime-encoding-errors.log"
-cut -f 1 "$RAW_LIST" | LC_ALL=C "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" \
-    "$(vigil_text 'RECENSEMENT · 2/4 — Formats MIME' 'INVENTORY · 2/4 — MIME formats')" "$MIME_TYPE_LOG" \
-    file --mime-type -b -e compress -e tar -e elf -f - \
-    > "$WORK_DIR/mime_types.txt" || MIME_TYPE_STATUS=$?
-# Normalisation des types office (identique a scalpel/bin/census).
-sed -i \
-    -e 's;^application/vnd.ms-powerpoint;office/microsoft.powerpoint;' \
-    -e 's;^application/vnd.ms-excel;office/microsoft.excel;' \
-    -e 's;^application/msword;office/microsoft.word;' \
-    -e 's;^application/x-ole-storage;windows/cdfv2;' \
-    -e 's;^application/encrypted;office/microsoft.encrypted;' \
-    "$WORK_DIR/mime_types.txt"
+: > "$MIME_TYPE_LOG"
+: > "$MIME_ENCODING_LOG"
+if [ "$TOTAL_FILES" -eq 0 ]; then
+    : > "$WORK_DIR/mime_types.txt"
+    : > "$WORK_DIR/mime_encodings.txt"
+    vigil_census_step 2 skipped
+else
+    vigil_census_step 2 running
+    cut -f 1 "$RAW_LIST" | LC_ALL=C "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" \
+        "$(vigil_text 'RECENSEMENT · 2/4 — Formats MIME' 'INVENTORY · 2/4 — MIME formats')" "$MIME_TYPE_LOG" \
+        file --mime-type -b -e compress -e tar -e elf -f - \
+        > "$WORK_DIR/mime_types.txt" || MIME_TYPE_STATUS=$?
+    # Normalisation des types office (identique a scalpel/bin/census).
+    sed -i \
+        -e 's;^application/vnd.ms-powerpoint;office/microsoft.powerpoint;' \
+        -e 's;^application/vnd.ms-excel;office/microsoft.excel;' \
+        -e 's;^application/msword;office/microsoft.word;' \
+        -e 's;^application/x-ole-storage;windows/cdfv2;' \
+        -e 's;^application/encrypted;office/microsoft.encrypted;' \
+        "$WORK_DIR/mime_types.txt"
 
-# Encodage MIME (optionnel, informatif) via file --mime.
-cut -f 1 "$RAW_LIST" | LC_ALL=C "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" \
-    --quiet-success "$(vigil_text 'RECENSEMENT · 2/4 — Encodages' 'INVENTORY · 2/4 — Encodings')" "$MIME_ENCODING_LOG" \
-    file --mime -b -e compress -e tar -e elf -f - \
-    | sed 's/.*; charset=//' > "$WORK_DIR/mime_encodings.txt" || MIME_ENCODING_STATUS=$?
-for diagnostic in "$MIME_TYPE_LOG" "$MIME_ENCODING_LOG"; do
-    if [ -s "$diagnostic" ]; then
-        printf '%s\n' "$(vigil_text 'Diagnostics MIME conservés dans l’index' 'MIME diagnostics retained in the index')" >&2
+    # Encodage MIME (optionnel, informatif) via file --mime.
+    cut -f 1 "$RAW_LIST" | LC_ALL=C "$CENSUS_PROGRESS_PYTHON" "$VIGIL_BASE/vigil/progress.py" \
+        --quiet-success "$(vigil_text 'RECENSEMENT · 2/4 — Encodages' 'INVENTORY · 2/4 — Encodings')" "$MIME_ENCODING_LOG" \
+        file --mime -b -e compress -e tar -e elf -f - \
+        | sed 's/.*; charset=//' > "$WORK_DIR/mime_encodings.txt" || MIME_ENCODING_STATUS=$?
+    for diagnostic in "$MIME_TYPE_LOG" "$MIME_ENCODING_LOG"; do
+        if [ -s "$diagnostic" ]; then
+            printf '%s\n' "$(vigil_text 'Diagnostics MIME conservés dans l’index' 'MIME diagnostics retained in the index')" >&2
+        fi
+    done
+    if [ "$MIME_TYPE_STATUS" -ge 128 ] || [ "$MIME_ENCODING_STATUS" -ge 128 ]; then
+        fail "$(vigil_text 'Détection MIME interrompue.' 'MIME detection interrupted.')"
     fi
-done
-if [ "$MIME_TYPE_STATUS" -ge 128 ] || [ "$MIME_ENCODING_STATUS" -ge 128 ]; then
-    fail "$(vigil_text 'Détection MIME interrompue.' 'MIME detection interrupted.')"
+
+    MIME_COUNT=$(wc -l < "$WORK_DIR/mime_types.txt")
+    if [ "$MIME_TYPE_STATUS" -eq 0 ] && [ "$MIME_ENCODING_STATUS" -eq 0 ]; then vigil_census_step 2 ok "$MIME_COUNT"; else vigil_census_step 2 partial; fi
+    echo -e "${GREEN}✅ ${MIME_COUNT} type(s) MIME déterminé(s).${NC}"
+
+    echo ""
 fi
-
-MIME_COUNT=$(wc -l < "$WORK_DIR/mime_types.txt")
-if [ "$MIME_TYPE_STATUS" -eq 0 ] && [ "$MIME_ENCODING_STATUS" -eq 0 ]; then vigil_census_step 2 ok "$MIME_COUNT"; else vigil_census_step 2 partial; fi
-echo -e "${GREEN}✅ ${MIME_COUNT} type(s) MIME déterminé(s).${NC}"
-
-echo ""
 
 # --- Etape 3 : dedoublonnage + checksafe + stockage SQLite (Python) ---
 

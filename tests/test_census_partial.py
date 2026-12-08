@@ -1,4 +1,6 @@
+import hashlib
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -59,6 +61,46 @@ class PartialCensusTest(unittest.TestCase):
                     self.assertNotIn(str(root / name), paths)
                 self.assertIn(str(root / "with"), paths)
                 self.assertIn(str(root / "invalid-\ufffd"), paths)
+
+    def test_empty_inventory_publishes_zero_row_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            investigation = root / "investigation"
+            (investigation / "empty").mkdir(parents=True)
+            commands = root / "bin"
+            commands.mkdir()
+            mountpoint = commands / "mountpoint"
+            mountpoint.write_text("#!/bin/sh\nexit 0\n")
+            mountpoint.chmod(0o700)
+            env = dict(
+                os.environ,
+                PATH=f"{commands}:{Path(sys.executable).parent}:{os.environ['PATH']}",
+                VIGIL_DATA_DIR=str(root / "data"),
+                VIGIL_INVESTIGATION_DIR=str(investigation),
+                VIGIL_STOCKAGE_DIR=str(root / "stockage"),
+                VIGIL_CASE_CENSUS="0",
+                TMPDIR=tmp,
+            )
+            # Standalone output is under VIGIL_BASE/hunt. Point that base at a
+            # synthetic installation with only the required progress modules.
+            installation = root / "vigil"
+            installation.mkdir()
+            (installation / "vigil").symlink_to(SCRIPTS.parents[1] / "vigil")
+            env["VIGIL_BASE"] = str(installation)
+            result = subprocess.run(
+                ["bash", str(SCRIPTS / "vigil_census.sh"), "--no-project", "--no-pdf",
+                 "--no-dedup", "--no-checksafe", "--user", "Analyst", "--json-out", tmp],
+                env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            summary = json.loads((root / "vigil_census.json").read_text())
+            index = Path(summary["db_path"])
+            self.assertEqual(summary["db_sha256"], hashlib.sha256(index.read_bytes()).hexdigest())
+            with sqlite3.connect(index) as db:
+                self.assertEqual(db.execute(
+                    "SELECT scan_status, total_files, error_count FROM inventory_meta"
+                ).fetchone(), ("complete", 0, 0))
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM files").fetchone(), (0,))
 
     @staticmethod
     def write_index(root, *, find_status):

@@ -16,7 +16,7 @@ from . import evidence_layout
 from .inspection import investigation_mounts, list_evidence_directory, open_evidence_path
 
 ANTIVIRUS_CASE_NAME = "Scan antivirus"
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 APPLICATION_ID = 0x5649474C
 DELETED_CASES_DDL = """CREATE TABLE deleted_cases (
     case_id TEXT PRIMARY KEY REFERENCES cases(id), deleted_at TEXT NOT NULL
@@ -49,7 +49,73 @@ EVIDENCE_COPIES_DDL = """CREATE TABLE evidence_copies (
     source_key TEXT NOT NULL,
     UNIQUE(case_id, relative_path)
 )"""
-SCHEMA = (
+SOURCE_INDEX_DDL = (
+    """CREATE TABLE sources (
+        case_id TEXT NOT NULL REFERENCES cases(id),
+        id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('block', 'image', 'evidence_copy')),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (case_id, id)
+    )""",
+    """CREATE TABLE source_partitions (
+        case_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        partition_number INTEGER CHECK (partition_number >= 0),
+        byte_offset INTEGER CHECK (byte_offset >= 0),
+        byte_length INTEGER CHECK (byte_length >= 0),
+        partition_uuid TEXT,
+        filesystem_type TEXT,
+        PRIMARY KEY (case_id, source_id, id),
+        FOREIGN KEY (case_id, source_id) REFERENCES sources(case_id, id)
+    )""",
+    """CREATE TABLE index_snapshots (
+        case_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        format_version INTEGER NOT NULL CHECK (format_version > 0),
+        status TEXT NOT NULL CHECK (status IN ('complete', 'partial', 'failed')),
+        created_at TEXT NOT NULL,
+        inventory_sha256 TEXT CHECK (
+            length(inventory_sha256) = 64 AND inventory_sha256 NOT GLOB '*[^0-9a-f]*'
+        ),
+        PRIMARY KEY (case_id, source_id, id),
+        FOREIGN KEY (case_id, source_id) REFERENCES sources(case_id, id)
+    )""",
+    """CREATE TABLE index_snapshot_partitions (
+        case_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        snapshot_id TEXT NOT NULL,
+        partition_id TEXT NOT NULL,
+        PRIMARY KEY (case_id, source_id, snapshot_id, partition_id),
+        FOREIGN KEY (case_id, source_id, snapshot_id)
+            REFERENCES index_snapshots(case_id, source_id, id),
+        FOREIGN KEY (case_id, source_id, partition_id)
+            REFERENCES source_partitions(case_id, source_id, id)
+    )""",
+    """CREATE TABLE indexed_files (
+        case_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        snapshot_id TEXT NOT NULL,
+        partition_id TEXT NOT NULL,
+        relative_path BLOB NOT NULL CHECK (
+            typeof(relative_path) = 'blob'
+            AND length(relative_path) > 0
+            AND instr(relative_path, X'00') = 0
+            AND substr(relative_path, 1, 1) <> X'2F'
+            AND substr(relative_path, -1) <> X'2F'
+            AND instr(relative_path, X'2F2F') = 0
+            AND instr(X'2F' || relative_path || X'2F', '/./') = 0
+            AND instr(X'2F' || relative_path || X'2F', '/../') = 0
+        ),
+        size INTEGER CHECK (size >= 0),
+        mime_type TEXT,
+        PRIMARY KEY (case_id, source_id, snapshot_id, partition_id, relative_path),
+        FOREIGN KEY (case_id, source_id, snapshot_id, partition_id)
+            REFERENCES index_snapshot_partitions(case_id, source_id, snapshot_id, partition_id)
+    )""",
+)
+SCHEMA_V6 = (
     "CREATE TABLE operators (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE)",
     """CREATE TABLE cases (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, legacy_path TEXT UNIQUE,
@@ -71,6 +137,7 @@ SCHEMA = (
     *ARCHIVE_DDL,
     EVIDENCE_COPIES_DDL,
 )
+SCHEMA = (*SCHEMA_V6, *SOURCE_INDEX_DDL)
 
 
 def default_database():
@@ -108,7 +175,7 @@ def database(path):
                     connection.execute(statement)
                 connection.execute(f"PRAGMA application_id = {APPLICATION_ID}")
                 connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-            elif app_id == APPLICATION_ID and version in (1, 2, 3, 4, 5):
+            elif app_id == APPLICATION_ID and 1 <= version < SCHEMA_VERSION:
                 if version == 1:
                     connection.execute(DELETED_CASES_DDL)
                 if version < 3:
@@ -120,7 +187,11 @@ def database(path):
                 if version < 5:
                     for statement in ARCHIVE_DDL:
                         connection.execute(statement)
-                connection.execute(EVIDENCE_COPIES_DDL)
+                if version < 6:
+                    connection.execute(EVIDENCE_COPIES_DDL)
+                if version < 7:
+                    for statement in SOURCE_INDEX_DDL:
+                        connection.execute(statement)
                 connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             elif app_id != APPLICATION_ID or version != SCHEMA_VERSION:
                 raise ValueError("unsupported Vigil database or schema version")

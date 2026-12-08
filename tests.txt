@@ -1212,3 +1212,15 @@ Suites ciblées test_*characterization.py et test_census_partial.py :
 6 réussis, 0 échec, 0 ignoré, incluant la nouvelle fixture de noms,
 exécutée après le démarrage de la suite globale. CI et recette
 physique non confirmées.
+
+8 décembre 2026 — R2, première migration sources/index et inventaire vide
+Base R1 1630391, Debian 13 Cloud, Python 3.12.14, Qt offscreen.
+Première suite R2 : 394 tests exécutés, deux erreurs de fixtures v1/v2
+créées avec des tables v7, en plus des sept anomalies de la référence R1.
+Après correction des fixtures pour reproduire des états historiques,
+suite complète : 394 exécutés, 387 réussis, les mêmes 5 échecs et 2 erreurs
+qu’en R1, 0 ignoré. Suite lancée avant l’ajout de la fixture d’index vide.
+Suites ciblées finales : 3/3 migration source/index, 6/6 export et
+migrations historiques, 3/3 recensement (dont entrée CLI simulée avec
+support vide), 7/7 localisation et bash -n réussi. Aucun support physique
+utilisé. CI et recette physique non confirmées.

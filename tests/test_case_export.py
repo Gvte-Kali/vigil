@@ -5,6 +5,7 @@ import sqlite3
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from vigil import storage
@@ -78,8 +79,9 @@ class CaseExportTest(unittest.TestCase):
     def test_version_one_database_migrates_without_losing_cases(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp) / "cases.sqlite"
-            with storage.database(state) as connection:
-                case = storage.create_case(connection, "Version one case", "Alice")
+            with patch.object(storage, "SCHEMA", storage.SCHEMA_V6):
+                with storage.database(state) as connection:
+                    case = storage.create_case(connection, "Version one case", "Alice")
             with sqlite3.connect(state) as connection:
                 connection.execute("DROP TABLE evidence_copies")
                 connection.execute("DROP TABLE deleted_cases")
@@ -97,9 +99,10 @@ class CaseExportTest(unittest.TestCase):
     def test_existing_case_directory_is_renamed_without_losing_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp) / "cases.sqlite"
-            with storage.database(state) as connection:
-                first = storage.create_case(connection, "Équipe / 42", "Alice")
-                second = storage.create_case(connection, "Equipe 42", "Alice")
+            with patch.object(storage, "SCHEMA", storage.SCHEMA_V6):
+                with storage.database(state) as connection:
+                    first = storage.create_case(connection, "Équipe / 42", "Alice")
+                    second = storage.create_case(connection, "Equipe 42", "Alice")
             with sqlite3.connect(state) as connection:
                 connection.execute("DROP TABLE case_directories")
                 connection.execute("DROP TABLE case_details")
