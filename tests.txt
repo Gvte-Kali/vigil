@@ -1224,3 +1224,11 @@ Suites ciblées finales : 3/3 migration source/index, 6/6 export et
 migrations historiques, 3/3 recensement (dont entrée CLI simulée avec
 support vide), 7/7 localisation et bash -n réussi. Aucun support physique
 utilisé. CI et recette physique non confirmées.
+
+8 décembre 2026 — R2, couverture GitHub Actions et intégrité AV
+R1 1630391 : job antivirus 48107024845 en échec dans test_workspace_tools.
+Le journal GitHub confirme une assertion fast devenue obsolète pour le
+scan automatique full. Assertion alignée sur la protection en vigueur.
+Ajout des caractérisations de formats et de la migration v7 au job.
+Tests ciblés locaux : 17/17 workspace, 3/3 recensement, 3/3 migration,
+2/2 audit de formats. Aucun changement de la logique antivirus.

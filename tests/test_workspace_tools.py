@@ -142,7 +142,7 @@ class WorkspaceToolsTest(unittest.TestCase):
             argv = legacy_mount_command("scan", state, case, "Scan antivirus", "Bob", run_id=run)
             self.assertIn("VIGIL_LEGACY_PROJECT=Scan antivirus", argv)
             self.assertIn(f"VIGIL_LEGACY_SCAN_DIR={root / 'legacy-custody' / 'Scan_antivirus' / ('scan-' + run)}", argv)
-            self.assertEqual(argv[-8:], ["--integrity", "fast", "--user", "Bob", "--log", "--pdf", "--profile", "standard"])
+            self.assertEqual(argv[-8:], ["--integrity", "full", "--user", "Bob", "--log", "--pdf", "--profile", "standard"])
             self.assertFalse(any("VIGIL_CASE_CENSUS" in item for item in argv))
 
     def test_explorer_batch_deduplicates_and_preserves_baseline(self):
