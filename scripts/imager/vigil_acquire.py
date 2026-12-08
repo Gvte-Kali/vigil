@@ -28,6 +28,14 @@ from vigil.device_manager import device_lease
 from vigil.destination import writable_destination
 from vigil_progress import Progress, sync_notice, duration, human_size, indeterminate, tr, begin_acquisition, result, graphical_acquisition
 
+# Use the common renderer only inside the already privileged, isolated
+# acquisition. Do not accept a render socket supplied by an unprivileged caller.
+from vigil.render_client import workflow_event, send
+
+def stage(index, state, detail=""):
+    if os.environ.get("VIGIL_ACQUISITION_WORKFLOW") == "1":
+        workflow_event("step", index=index, state=state, detail=detail)
+
 BLOCK_RO_SET = 0x125D
 BLOCK_RO_GET = 0x125E
 CHUNK_SIZE = 4 * 1024 * 1024
@@ -167,16 +175,21 @@ def transfer(source, target, size, timings=None, *, clone_context=None):
             ]
         return rows
 
+    stage(4, "running")
     start = time.monotonic()
     reference = checksum(source, size, output=target, label=tr("Copie", "Copy"),
                          context=context(tr("1/3 · Copie bit à bit", "1/3 · Bit-for-bit copy")))
     timings["copy"] = time.monotonic() - start
+    stage(4, "ok")
+    stage(5, "running")
     start = time.monotonic()
     with indeterminate(tr("Synchronisation des écritures sur la destination", "Synchronizing writes to destination"), notice=sync_notice(),
                        context=context(tr("2/3 · Synchronisation", "2/3 · Sync"))):
         target.flush()
         os.fsync(target.fileno())
     timings["sync"] = time.monotonic() - start
+    stage(5, "ok")
+    stage(6, "running")
     if hasattr(os, "posix_fadvise"):
         with indeterminate(tr("Préparation de la relecture (cache de la destination)", "Preparing destination readback (cache)"),
                            context=context(tr("3/3 · Préparation de la vérification", "3/3 · Preparing verification"))):
@@ -194,6 +207,8 @@ def transfer(source, target, size, timings=None, *, clone_context=None):
     if actual != reference:
         raise ValueError(f"Écart SHA-256 : source {reference}, relecture {actual}")
     timings["destination_hash"] = actual
+    stage(6, "ok")
+    stage(7, "running")
     return reference
 
 
@@ -216,6 +231,10 @@ def acquisition_summary(kind, source, destination, size, digest, timings, starte
         rows.append((tr("Manifeste", "Manifest"), manifest))
     if unmounted:
         rows.append(("USB", tr("Destination démontée", "Destination unmounted")))
+    if os.environ.get("VIGIL_ACQUISITION_WORKFLOW") == "1":
+        stage(7, "ok")
+        if workflow_event("summary", rows=[[key, str(value)] for key, value in rows]):
+            return
     rows.append((tr("Code de sortie", "Exit code"), 0))
     result(tr("VIGIL / ACQUISITION TERMINÉE", "VIGIL / ACQUISITION COMPLETE"), rows)
 
@@ -411,9 +430,13 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
                                      "source", directory)
     check_disk(source, sequence)
     size = source["size"]
+    stage(1, "ok", menu_text(source["name"]))
+    stage(2, "running")
     if operation == "clone":
         with tempfile.TemporaryDirectory(prefix="vigil-destination-") as directory:
             target, _, target_sequence = choose_target(source, sequence, directory, data_directory)
+        stage(2, "ok", menu_text(target["name"]))
+        stage(3, "waiting")
         triage_command(
             "confirm", SCRIPT_DIR, tr("Confirmation du clonage", "Confirm cloning"),
             f"{menu_text(source['name'])} · {menu_size(size)}",
@@ -425,11 +448,13 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
         displayed_confirmation = menu_text(confirmation)
         if input(terminal_style(tr(f"\nSaisissez {displayed_confirmation} : ", f"\nType {displayed_confirmation}: "), "1;96")).strip() != confirmation:
             raise InterruptedError(tr("Clonage annulé.", "Cloning cancelled."))
+        stage(3, "running")
         begin_acquisition()
         timings, started = {}, time.monotonic()
         with block_device(source, sequence, source=True) as origin:
             with writable_target(target, target_sequence):
                 with block_device(target, target_sequence, source=False) as output:
+                    stage(3, "ok")
                     digest = transfer(origin, output, size, timings,
                                       clone_context=(source["name"], target["name"], started))
         acquisition_summary(tr("Clonage bloc", "Block clone"), source["name"], target["name"], size, digest, timings, started)
@@ -455,6 +480,8 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
         with tempfile.TemporaryDirectory(prefix="vigil-destination-") as directory:
             target, selected, target_sequence = choose_target(source, sequence, directory, data_directory, image=True)
     destination = local if mode == "1" else selected["name"]
+    stage(2, "ok", menu_text(destination))
+    stage(3, "waiting")
     triage_command(
         "confirm", SCRIPT_DIR, tr("Confirmation de l’imagerie", "Confirm imaging"),
         f"{menu_text(source['name'])} · {menu_size(size)}", menu_text(destination),
@@ -468,14 +495,17 @@ def run(operation, local_default, *, local_directory=None, external=False, data_
         raise ValueError(tr("Nom attendu : nom-image.raw (lettres, chiffres, points, tirets).", "Expected image-name.raw (letters, digits, dots and hyphens)."))
     if input(terminal_style(tr("Saisissez COPIER pour lancer l’acquisition : ", "Type COPIER to start acquisition : "), "1;96")).strip() != "COPIER":
         raise InterruptedError(tr("Imagerie annulée.", "Imaging cancelled."))
+    stage(3, "running")
     begin_acquisition()
     timings, started = {}, time.monotonic()
     with block_device(source, sequence, source=True) as origin:
         if mode == "1":
+            stage(3, "ok")
             digest = create_image(origin, size, local, filename, owner, timings)
         else:
             with writable_target(target, target_sequence, selected):
                 with external_directory(target, target_sequence, selected, owner) as directory:
+                    stage(3, "ok")
                     digest = create_image(origin, size, directory, filename,
                                           owner if selected["fstype"] == "ext4" else None, timings)
             if not graphical_acquisition():
