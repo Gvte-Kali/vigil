@@ -253,6 +253,16 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                         if acknowledge is not None:
                             acknowledge("OK")
                         continue
+                    elif kind == "workflow-prompt" and workflow is not None:
+                        from rich.panel import Panel
+                        workflow.flush_logs()
+                        workflow.states[workflow.active-1] = "waiting"
+                        prompt = Text(string(event.get("prompt", "")), style="bold bright_yellow")
+                        prompt.append(string(event.get("answer", "")), style="bold bright_yellow")
+                        prompt.append(" ▌", style="bold blink bright_yellow")
+                        workflow.extra = Panel(prompt, title=phrase("ACTION REQUISE", "ACTION REQUIRED"),
+                                               border_style="bright_yellow", padding=(0, 1))
+                        current = workflow.frame()
                     elif kind == "workflow-summary" and workflow is not None:
                         workflow.summary = rows(event.get("rows", []))
                         current = workflow.frame()
