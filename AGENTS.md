@@ -8,6 +8,8 @@
 - Livrer par lots cohérents avec tests de non-régression et validation humaine entre phases. Conserver `tests.txt` comme journal historique des tests exécutés, non comme feuille de route concurrente.
 - Priorité à l’installation Linux native et aux services Core. Stabiliser les commandes et les tester depuis la GUI avant la recette Textual. Le lanceur distingue le terminal classique et le rendu TUI par un argument. Migrer les parcours au fil de la disponibilité de leurs services. Garder la GUI Qt fonctionnelle et limiter ses évolutions aux corrections et à la compatibilité pendant la transition.
 
+- Priorité utilisateur du 8 décembre 2026 : stabiliser et améliorer les scripts existants avant d’ajouter de nouveaux modules. Migrer leurs affichages vers le moteur commun à étapes, par lots limités et testés, sans réécrire leur logique métier ni affaiblir les contrôles forensiques. Conserver les sorties machine, les diagnostics, les codes de sortie et les parcours déjà validés. La recette physique reste distincte des tests synthétiques.
+
 ## Core, interfaces et forensique
 
 - La TUI Textual, la CLI Typer et la GUI consomment les mêmes services Core. Préserver les fonctions existantes et valider leur remplaçant avant retrait.
