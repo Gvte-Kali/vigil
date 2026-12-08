@@ -1008,3 +1008,14 @@ Démontage /stockage, recensement manuel, sélecteur Textual et inspection RAW r
 [ ] Recensement manuel : non testé, reporté avec les modules.
 [ ] Inspection RAW : non testée, reportée après changements GUI.
 Changements GUI livrés ensuite : onglet Affaire, séparation visuelle de l’explorateur, radio USB/image avec RAW et refus explicite du montage image. Tests Qt adaptés et ajoutés, non exécutés par l’assistant ; recette ouverte.
+
+8 décembre 2026 — recette ciblée clonage, commit déclaré 1ae0e96
+[x] Rôle DISQUE SOURCE visible pendant le premier triage.
+[x] Rôle DISQUE CIBLE visible pendant le second triage.
+[x] Rôles distincts dans les menus de sélection.
+[x] Modèle, capacité et chemin visibles pendant la copie.
+[x] Identités conservées dans le bilan final.
+Résultat utilisateur : 5/5 contrôles validés. Ajustements demandés : ECRASER seul,
+suppression du caractère de saut de ligne échappé, barre de copie verte et épaisse.
+Correctifs f6504d8 et d7aa754 livrés ensuite ; tests automatiques ajoutés mais
+non exécutés par l’assistant. Nouvelle recette ciblée à effectuer.
