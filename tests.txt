@@ -1065,3 +1065,8 @@ code de sortie 2 (couverture limitée, intégrité conforme).
 Recette graphique et politique complète validées dans le périmètre observé.
 CI non confirmée. Aucun identifiant personnel, chemin de dossier de recette
 ou empreinte de support reproduit dans ce journal public.
+
+8 décembre 2026 — acquisition RAW : validation complète déclarée par l’utilisateur ;
+commit exact et détail des essais non communiqués. CI distincte non confirmée.
+Mises à jour ClamAV : migration des parcours GUI/TUI livrée ensuite
+(002f6ee, 6d0a9b2, c85b52c). Recette et tests automatiques à confirmer.
