@@ -915,6 +915,36 @@ class WorkspaceTest(unittest.TestCase):
                              "Mount / Unmount")
             self.close_workspace(window)
 
+    def test_case_details_follow_active_case_and_mount_state(self):
+        from vigil.desktop import Workspace
+        from vigil import storage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prefs = QSettings(str(root / "prefs"), QSettings.Format.IniFormat)
+            prefs.setValue("language", "fr")
+            window = Workspace(prefs, root / "cases.sqlite")
+            self.assertTrue(window.case_details.isHidden())
+            self.assertTrue(window.mount_controls.isAncestorOf(window.case_title))
+            self.assertTrue(window.mount_controls.isAncestorOf(window.investigation_mount))
+            window.add_operator("Alice")
+            window.create_case("Fixture", "REF-42", "Synthetic description")
+            with patch.object(window, "confirm_case_selection", return_value=True):
+                window.case_clicked(window.cases.currentItem())
+            self.assertFalse(window.case_details.isHidden())
+            for value in ("Alice", "REF-42", "Synthetic description",
+                          str(storage.case_storage_directory(window.database_path, window.active_case_id))):
+                self.assertIn(value, window.case_details.text())
+            window.change_language("en")
+            self.assertIn("Current operator", window.case_details.text())
+            self.assertEqual(window.case_mount_details.text(), window.investigation_mount.text())
+            window.active_case_id = ""
+            window.update_case_label()
+            self.assertTrue(window.case_details.isHidden())
+            self.assertEqual(window.case_details.text(), "")
+            self.assertEqual(window.case_mount_details.text(), "")
+            self.close_workspace(window)
+
     def test_case_mount_kind_is_exclusive_and_raw_never_launches_usb(self):
         from vigil.desktop import Workspace
 
