@@ -1175,3 +1175,9 @@ Demande supplémentaire : appliquer automatiquement la langue dès son changemen
 le comportement actuel ne le permet pas. Ce point était hors des 14 cases.
 Bilan : 13/14 validés, 1 anomalie d’affichage, 1 demande UX supplémentaire.
 Correctifs à réaliser et à recetter ; CI non confirmée. Aucun changement de code dans ce lot.
+
+8 décembre 2026 — livraison des correctifs UX après ae11145
+Code fe8bc95 : description Exporter raccourcie FR/EN ; langue Session appliquée
+immédiatement, champs et infobulles retraduits sans reconstruire la liste analyste.
+Tests 54ffd355 : libellés FR/EN et changement avant acceptation, sélection préservée.
+Tests ajoutés, exécution locale non réalisée ; CI et recette Parrot à confirmer.
