@@ -5,6 +5,28 @@ from vigil.terminal_panels import operation_dashboard
 
 
 class TerminalPanelsTest(unittest.TestCase):
+    def test_standard_progress_bar_measured_only(self):
+        from rich.text import Text
+        from vigil.terminal_panels import ThickProgressBar, transfer_dashboard
+        for width in (32, 80, 120):
+            for percent in (0, 50, 100):
+                output = io.StringIO()
+                Console(file=output, width=width, force_terminal=True, color_system="standard").print(ThickProgressBar(percent))
+                plain = Text.from_ansi(output.getvalue()).plain.strip()
+                self.assertEqual(len(plain), width)
+                self.assertEqual(plain.count("█"), int(width * percent / 100))
+                self.assertEqual(plain.count("░"), width - int(width * percent / 100))
+                self.assertIn("\x1b[92m", output.getvalue())
+        for percent in (None, 50):
+            output = io.StringIO()
+            Console(file=output, width=80).print(operation_dashboard(
+                "Fixture", [], [], (percent, "Working", [])))
+            self.assertEqual("█" in output.getvalue(), percent is not None)
+        output = io.StringIO()
+        Console(file=output, width=80).print(transfer_dashboard(
+            "RAW", "Copy", 100, str, lambda: 10)((50,), 5, ".", 50, ""))
+        self.assertIn("████", output.getvalue())
+
     def test_literal_values_and_narrow_width(self):
         for width in (40, 48, 80, 120):
             stream = io.StringIO()
