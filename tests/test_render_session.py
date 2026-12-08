@@ -292,6 +292,40 @@ class RenderSessionTest(unittest.TestCase):
         self.assertIn("130", output.getvalue())
         self.assertIn("USB partition", output.getvalue())
 
+    def test_antivirus_workflow_keeps_mount_states_and_report_verdict(self):
+        events = [{"type": "workflow-start", "steps": [
+            "Preparation", "Detection", "Security", "Selection", "Mount",
+            "Integrity", "Signatures", "ClamAV", "Additional checks",
+            "Unmount", "PDF"]}]
+        for index in range(1, 12):
+            events.append({"type": "workflow-step", "index": index, "state": "running"})
+            if index == 8:
+                events.append({"type": "activity", "title": "ClamAV", "percent": 50,
+                               "detail": "Scanning", "metrics": [["Results received", "5/10"]]})
+            events.append({"type": "workflow-step", "index": index,
+                           "state": "deferred" if index == 6 else "ok"})
+        events.extend([
+            {"type": "workflow-summary", "rows": [["Verdict", "Threat detected"], ["Threats", "1"]]},
+            {"type": "workflow-end", "code": 0},
+        ])
+        output = io.StringIO()
+        console = Console(file=output, width=100)
+        serve(io.StringIO("".join(json.dumps({"version": 1, **event}) + "\n" for event in events)),
+              console, live_factory=FakeLive)
+        self.assertEqual(len(FakeLive.instances), 1)
+        console.print(FakeLive.instances[0].frames[-1])
+        self.assertIn("Threat detected", output.getvalue())
+        self.assertIn("11/11", output.getvalue())
+        self.assertIn("Unmount", output.getvalue())
+        self.assertIn("PDF", output.getvalue())
+
+    def test_antivirus_workflow_shell_syntax(self):
+        import subprocess
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        for name in ("vigil_clamav_full_scan.sh", "vigil_clamav_scan.sh"):
+            subprocess.run(["/usr/bin/bash", "-n", str(root / "scripts/clamav" / name)], check=True)
+
     def test_literal_values(self):
         frame = event_frame({"version": 1, "type": "result", "title": "Result",
                              "rows": [["Target", "[bold]name[/bold]"]]})
