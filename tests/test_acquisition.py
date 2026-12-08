@@ -66,6 +66,28 @@ class AcquisitionTest(unittest.TestCase):
                         self.fail("mount verification must fail for a nonexistent device")
             self.assertTrue(protected.exists())
 
+    def test_raw_triage_inherits_event_pipe_without_corrupting_selection_stdout(self):
+        import os
+        triage = acquisition["triage_command"]
+        with tempfile.TemporaryDirectory() as tmp:
+            bridge = Path(tmp) / "bridge.sh"
+            bridge.write_text('printf "prompt event\\n" >&"$VIGIL_WORKFLOW_EVENT_FD"\nprintf "0\\n"\n')
+            reader, writer = os.pipe()
+            try:
+                with patch.dict(triage.__globals__, {"TRIAGE": bridge}), patch.dict(os.environ, {
+                    "VIGIL_RAW_WORKFLOW": "1", "VIGIL_WORKFLOW_EVENT_FD": str(writer),
+                }):
+                    result = triage("select", tmp)
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "0\n")
+                os.close(writer)
+                writer = None
+                self.assertEqual(os.read(reader, 13), b"prompt event\n")
+            finally:
+                if writer is not None:
+                    os.close(writer)
+                os.close(reader)
+
     def test_gui_uses_private_mount_namespace(self):
         for operation in ("clone", "image"):
             argv = acquisition_command(operation)
