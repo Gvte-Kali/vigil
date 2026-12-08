@@ -262,6 +262,9 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                         prompt.append(" ▌", style="bold blink bright_yellow")
                         workflow.extra = Panel(prompt, title=phrase("ACTION REQUISE", "ACTION REQUIRED"),
                                                border_style="bright_yellow", padding=(0, 1))
+                        workflow.compact_progress = False
+                        if console.is_terminal and len(console.render_lines(workflow.frame())) >= console.height:
+                            workflow.compact_progress = True
                         current = workflow.frame()
                     elif kind == "workflow-summary" and workflow is not None:
                         workflow.summary = rows(event.get("rows", []))
@@ -310,6 +313,8 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                         else:
                             workflow.extra = event_frame(event)
                             workflow.compact_progress = False
+                            if console.is_terminal and len(console.render_lines(workflow.frame())) >= console.height:
+                                workflow.compact_progress = True
                         current = workflow.frame()
                     else:
                         handled = False
