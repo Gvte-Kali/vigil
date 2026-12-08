@@ -675,7 +675,8 @@ def run_analysis(case_id: Annotated[str, typer.Argument(help="Case identifier.")
         raise typer.Exit(device_manager.run_job(argv, analysis=True))
 
 
-@analysis.command("entropy", cls=CompactCommand, help="Measure Shannon entropy over a saved inventory.")
+@analysis.command("entropy", cls=CompactCommand, help="Measure Shannon entropy over a saved inventory.",
+                  epilog="Example: vigil analysis entropy CASE_ID SOURCE_ID SNAPSHOT_ID --operator Analyst")
 def analyze_entropy(
     case_id: Annotated[str, typer.Argument(help="Case identifier.")],
     source_id: Annotated[str, typer.Argument(help="Source identifier.")],
@@ -708,20 +709,23 @@ def analyze_entropy(
             raise typer.Exit({"blocked": 1, "cancelled": 130, "partial": 3}[run["status"]])
 
 
-@analysis.command("runs", cls=CompactCommand, help="List persisted workflow runs in a case.")
+@analysis.command("runs", cls=CompactCommand, help="List persisted workflow runs in a case.",
+                  epilog="Example: vigil analysis runs CASE_ID")
 def workflow_runs(case_id: Annotated[str, typer.Argument(help="Case identifier.")], db: DatabaseOption = None):
     with command():
         emit(workflows.list_runs(db or storage.default_database(), case_id), "analysis.runs")
 
 
-@analysis.command("show-run", cls=CompactCommand, help="Read a persisted workflow and its findings.")
+@analysis.command("show-run", cls=CompactCommand, help="Read a persisted workflow and its findings.",
+                  epilog="Example: vigil analysis show-run CASE_ID RUN_ID")
 def workflow_result(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
                     run_id: Annotated[str, typer.Argument(help="Workflow run identifier.")], db: DatabaseOption = None):
     with command():
         emit(workflows.show_run(db or storage.default_database(), case_id, run_id), "analysis.workflow")
 
 
-@analysis.command("qualify-run", cls=CompactCommand, help="Record an operator assessment of a workflow.")
+@analysis.command("qualify-run", cls=CompactCommand, help="Record an operator assessment of a workflow.",
+                  epilog="Example: vigil analysis qualify-run CASE_ID RUN_ID 'Reviewed' --operator Analyst")
 def qualify_workflow(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
                      run_id: Annotated[str, typer.Argument(help="Workflow run identifier.")],
                      assessment: Annotated[str, typer.Argument(help="Assessment to add to the audit.")],
@@ -734,7 +738,8 @@ def qualify_workflow(case_id: Annotated[str, typer.Argument(help="Case identifie
         emit({"id": run_id, "status": "qualified"}, "analysis.qualified")
 
 
-@analysis.command("recover-run", cls=CompactCommand, help="Finalize a workflow abandoned by its worker.")
+@analysis.command("recover-run", cls=CompactCommand, help="Finalize a workflow abandoned by its worker.",
+                  epilog="Example: vigil analysis recover-run CASE_ID RUN_ID --operator Analyst")
 def recover_workflow(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
                      run_id: Annotated[str, typer.Argument(help="Workflow run identifier.")],
                      operator: Annotated[str, typer.Option(help="Operator name.")],
@@ -744,7 +749,8 @@ def recover_workflow(case_id: Annotated[str, typer.Argument(help="Case identifie
         emit({"id": run_id, "status": "failed"}, "analysis.recovered")
 
 
-@analysis.command("report-run", cls=CompactCommand, help="Generate a PDF from saved workflow results.")
+@analysis.command("report-run", cls=CompactCommand, help="Generate a PDF from saved workflow results.",
+                  epilog="Example: vigil analysis report-run CASE_ID RUN_ID /reports")
 def report_workflow(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
                     run_id: Annotated[str, typer.Argument(help="Workflow run identifier.")],
                     destination: Annotated[Path, typer.Argument(help="Existing output directory.")],
