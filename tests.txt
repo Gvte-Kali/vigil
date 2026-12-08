@@ -1268,3 +1268,9 @@ des sommes SHA-256 valides est rejeté avant publication de l’affaire.
 Archives v2/v3 et données projet historiques testées. La fixture de projet
 historique établit l’état ancien via le Core, sans appeler l’ancienne
 commande publique retirée. Aucune recette physique.
+Suite globale du lot (Qt offscreen) : 401 exécutés en 83,317 s, 396
+réussis, 3 échecs et 2 erreurs préexistants, 0 ignoré. Les cinq anomalies
+restantes concernent le préambule sudo, deux tests Qt, la largeur Rich
+et un second appel de test à l’ancienne commande CLI d’import.
+Les 10 tests d’import ont été rejoués après la dernière validation
+des horodatages du graphe, avec succès.
