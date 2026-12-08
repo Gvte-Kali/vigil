@@ -13,7 +13,7 @@ ICONS = {
     "Dashboard": "home", "Configuration": "settings", "Entity": "folder", "System": "settings", "Current case": "folder", "Module catalogue": "database",
     "Quick actions": "play",
     "Evidence explorer": "folder-tree", "Evidence": "shield", "Analyses": "flask-conical",
-    "Actions and history": "list", "PDF reports": "folder", "Export case": "upload",
+    "Actions and history": "list", "PDF reports": "folder", "Export case": "upload", "Case": "folder",
 }
 
 STYLE = """
