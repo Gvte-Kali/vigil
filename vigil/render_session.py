@@ -218,6 +218,13 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
 
     try:
         for line in source:
+            # Internal heartbeat from the socket listener, not a client event.
+            # Rebuild the clock without changing step state or acknowledging.
+            if line is None:
+                if workflow is not None and live is not None:
+                    current = workflow.frame()
+                    live.update(current, refresh=True)
+                continue
             try:
                 if len(line) > MAX_EVENT:
                     raise ValueError("event too large")
@@ -422,11 +429,23 @@ def serve_socket(path, console):
         os.chmod(path, 0o600)
         listener.listen(8)
         connection = None
+        listener.settimeout(1.0)
 
         def events():
             nonlocal connection
+            from time import monotonic
+            next_tick = monotonic() + 1.0
             while True:
-                connection, _ = listener.accept()
+                # A continuous stream of logs must not starve the clock either.
+                now = monotonic()
+                if now >= next_tick:
+                    yield None
+                    next_tick = now + 1.0
+                listener.settimeout(max(0.01, next_tick - monotonic()))
+                try:
+                    connection, _ = listener.accept()
+                except socket.timeout:
+                    continue
                 with connection:
                     connection.settimeout(3)
                     try:
