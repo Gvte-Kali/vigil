@@ -1097,3 +1097,23 @@ Correctif commun ab3f91f : rafraîchissement du renderer socket chaque seconde,
 sans changer les états ni le bilan final. Test synthétique ajouté, non exécuté.
 Recette restante : import USB sur base vide, mise à jour en ligne, nouvel import
 USB et contrôle du refus de rétrogradation. CI non confirmée.
+
+8 décembre 2026 — recette finale ClamAV, Parrot OS, commit ab1e342
+Importation USB sur base locale vide : 4/4 validés.
+[x] Chronomètre global actualisé chaque seconde.
+[x] Confirmation et installation des signatures.
+[x] Bilan final cohérent.
+[x] Démontage du support.
+Mise à jour Internet : 3/3 validés.
+[x] Chronomètre global actualisé chaque seconde.
+[x] Téléchargement des dernières signatures.
+[x] Versions locales effectivement actualisées.
+Nouvelle importation USB : 4/4 validés.
+[x] Refus de rétrogradation.
+[x] Motif du refus affiché après la liste des étapes.
+[x] Base locale récente conservée.
+[x] Démontage et libération du support.
+Résultat utilisateur : 11/11, aucun commentaire ni anomalie.
+Recette graphique des deux parcours gérés validée. Annulation volontaire
+validée précédemment sur dbbae0c. CI et point d'entrée historique autonome
+refresh distincts, non confirmés. Aucun changement de code dans ce lot.
