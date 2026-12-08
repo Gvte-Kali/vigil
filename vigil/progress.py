@@ -263,7 +263,8 @@ class TransferProgress:
             emit_progress(self.stream, self.label, percent=0)
 
     def __enter__(self):
-        if self.tty or self.embedded:
+        remote = bool(os.environ.get("VIGIL_RAW_WORKFLOW") == "1" and os.environ.get("VIGIL_RENDER_SOCKET"))
+        if self.tty or self.embedded or remote:
             self.samples = RecentRate()
 
             def format_frame(state, elapsed, dots):
@@ -279,7 +280,7 @@ class TransferProgress:
                                  f" | elapsed {duration(elapsed)} | rate {speed} | ETA {eta}")
 
             dashboard = self.dashboard
-            if (not self.embedded and self.tty and os.environ.get("VIGIL_SCAN_VERBOSE") != "1"
+            if (not self.embedded and (self.tty or remote) and os.environ.get("VIGIL_SCAN_VERBOSE") != "1"
                     and (dashboard is not None or os.environ.get("VIGIL_VISUAL_PANELS") == "1")):
                 try:
                     from vigil.terminal_panels import transfer_dashboard
