@@ -165,9 +165,15 @@ class Workspace(QMainWindow):
         self.operator.setMinimumWidth(145)
         self.bind(self.operator.setAccessibleName, "Opérateur actif", "Active operator")
         self.operator.currentIndexChanged.connect(self.save_operator)
-        header.addWidget(self.operator)
-        self.button(header, "Opérateurs…", "Operators…", self.manage_operators)
-        self.manage_operator_button = self.buttons[-1]
+        # Retain the internal selection model for existing core/UI consumers.
+        self.operator.setParent(header_frame)
+        self.operator.hide()
+        self.manage_operator_button = QPushButton()
+        self.manage_operator_button.setObjectName("activeAnalystButton")
+        self.manage_operator_button.setMinimumWidth(145)
+        self.manage_operator_button.setIcon(self.action_icon("user", ACCENT))
+        self.manage_operator_button.clicked.connect(self.manage_operators)
+        header.addWidget(self.manage_operator_button)
         self.languages = QButtonGroup(self)
         self.language_buttons = {}
         for language, name in (("fr", "Français"), ("en", "English")):
@@ -342,55 +348,58 @@ class Workspace(QMainWindow):
         sections.setSpacing(12)
 
         management = self.case_section(sections, "Gestion de l’affaire", "Case management", "folder", ACCENT)
+        management_row = QHBoxLayout()
+        management_row.setSpacing(24)
+        management.addLayout(management_row)
+        management_actions = QVBoxLayout()
+        management_row.addLayout(management_actions, 0)
+        case_actions = QHBoxLayout()
+        management_actions.addLayout(case_actions)
+        self.case_action_button(case_actions, "Choisir l’affaire", "Choose case", self.choose_case, "folder-open", "cyan")
+        self.case_action_button(case_actions, "Créer une affaire", "Create case", self.new_case, "folder-plus", "violet")
+        case_actions.addStretch()
+        case_actions = QHBoxLayout()
+        management_actions.addLayout(case_actions)
+        self.case_action_button(case_actions, "Fermer l’affaire", "Close case", self.close_active_case, "x", "warning")
+        self.case_folder_button = self.case_action_button(case_actions, "Ouvrir le dossier", "Open folder", self.open_case_folder, "folder", "blue")
+        self.case_folder_button.hide()
+        case_actions.addStretch()
+        management_actions.addStretch()
+        case_information = QVBoxLayout()
+        management_row.addLayout(case_information, 1)
         self.case_overview = QLabel()
         self.case_overview.setTextFormat(Qt.TextFormat.PlainText)
         self.case_overview.setWordWrap(True)
         self.case_overview.setObjectName("caseActiveStatus")
-        management.addWidget(self.case_overview)
+        case_information.addWidget(self.case_overview)
         self.case_details = QLabel()
         self.case_details.setObjectName("caseDetails")
         self.case_details.setTextFormat(Qt.TextFormat.PlainText)
         self.case_details.setWordWrap(True)
         self.case_details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.case_details.hide()
-        management.addWidget(self.case_details)
-        # Two compact rows keep long translated labels usable at small widths.
-        case_actions = QHBoxLayout()
-        management.addLayout(case_actions)
-        self.case_action_button(case_actions, "Choisir l’affaire", "Choose case", self.choose_case, "folder-open", "cyan")
-        self.case_action_button(case_actions, "Créer une affaire", "Create case", self.new_case, "folder-plus", "violet")
-        case_actions.addStretch()
-        case_actions = QHBoxLayout()
-        management.addLayout(case_actions)
-        self.case_action_button(case_actions, "Fermer l’affaire", "Close case", self.close_active_case, "x", "warning")
-        self.case_folder_button = self.case_action_button(case_actions, "Ouvrir le dossier", "Open folder", self.open_case_folder, "folder", "blue")
-        self.case_folder_button.hide()
-        case_actions.addStretch()
+        case_information.addWidget(self.case_details)
+        case_information.addStretch()
 
-        imports = self.case_section(sections, "Importation", "Import", "import", "#9DBEF2")
-        import_actions = QHBoxLayout()
-        imports.addLayout(import_actions)
-        self.case_action_button(import_actions, "Importer une archive Vigil", "Import Vigil archive", self.import_case_archive, "archive", "blue")
-        self.case_action_button(import_actions, "Importer un projet historique", "Import legacy project", self.import_case, "folder-input", "blue")
-        import_actions.addStretch()
-        import_intro = QLabel()
-        import_intro.setWordWrap(True)
-        self.bind(import_intro.setText, "Restaurer une affaire exportée ou importer un ancien projet Vigil.",
-                  "Restore an exported case or import a legacy Vigil project.")
-        imports.addWidget(import_intro)
-
-        exports = self.case_section(sections, "Exportation", "Export", "upload", SUCCESS)
-        export_actions = QHBoxLayout()
-        exports.addLayout(export_actions)
-        self.case_action_button(export_actions, "Créer l’archive complète", "Create full archive", self.export_full_case, "archive", "green")
-        self.case_action_button(export_actions, "Exporter l’audit de l’affaire", "Export case audit", self.export_case_report, "list", "blue")
-        export_actions.addStretch()
-        export_intro = QLabel()
-        export_intro.setWordWrap(True)
-        self.bind(export_intro.setText,
-                  "L’archive complète contient les preuves copiées, les résultats, le journal et les empreintes SHA-256.",
-                  "The full archive contains saved evidence, results, audit history and SHA-256 checksums.")
-        exports.addWidget(export_intro)
+        exchange = QHBoxLayout()
+        exchange.setSpacing(12)
+        sections.addLayout(exchange)
+        imports = self.case_section(exchange, "Importation", "Import", "import", "#9DBEF2")
+        self.quick_action_card(imports, "Importer une archive Vigil", "Import Vigil archive",
+                               "Restaurer une affaire exportée au format Vigil.",
+                               "Restore a case exported in Vigil format.", "archive", self.import_case_archive, color="#9DBEF2")
+        self.quick_action_card(imports, "Importer un projet historique", "Import legacy project",
+                               "Intégrer un ancien projet Vigil dans une affaire.",
+                               "Import a legacy Vigil project into a case.", "folder-input", self.import_case, color="#9DBEF2")
+        exports = self.case_section(exchange, "Exportation", "Export", "upload", SUCCESS)
+        self.quick_action_card(exports, "Créer l’archive complète", "Create full archive",
+                               "Exporter les preuves copiées, résultats, rapports, journal et empreintes SHA-256.",
+                               "Export saved evidence, results, reports, audit history and SHA-256 checksums.",
+                               "archive", self.export_full_case, color=SUCCESS)
+        self.quick_action_card(exports, "Exporter l’audit de l’affaire", "Export case audit",
+                               "Exporter les événements et éléments de traçabilité de l’affaire.",
+                               "Export the case audit events and traceability records.",
+                               "list", self.export_case_report, color="#9DBEF2")
         sections.addStretch()
 
         explorer = self.case_view("Explorateur", "Evidence explorer")
@@ -1154,7 +1163,7 @@ class Workspace(QMainWindow):
     def case_section(self, parent, french, english, icon_name, color):
         card = QFrame()
         card.setObjectName("caseSectionCard")
-        parent.addWidget(card)
+        parent.addWidget(card, 1 if isinstance(parent, QHBoxLayout) else 0)
         layout = QVBoxLayout(card)
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(9)
@@ -1212,6 +1221,7 @@ class Workspace(QMainWindow):
         )
         if self.operator.count():
             self.operator.setItemText(0, self.tr_pair("Choisir un opérateur", "Choose an operator"))
+            self.manage_operator_button.setText(self.operator.currentText())
         self.case_toolbar.setFixedHeight(self.case_header.sizeHint().height() + 16)
         self.refresh_diagnostics()
         self.refresh_pdf_reports()
@@ -2099,77 +2109,131 @@ class Workspace(QMainWindow):
     def save_operator(self, *_):
         self.save_session_context()
         self.settings.setValue("operator_id", self.operator.currentData() or "")
+        self.manage_operator_button.setText(self.operator.currentText())
         self.refresh_case_details()
 
-    def session_operator_input(self):
+    def session_operator_input(self, *, startup=True):
         tr = self.tr_pair
         dialog = QDialog(self)
-        dialog.setWindowTitle("Vigil — Session")
+        dialog.setWindowTitle("Vigil — Session" if startup else "Vigil — Analyst")
+        dialog.resize(480, 420)
         layout = QVBoxLayout(dialog)
         operator_row = QHBoxLayout()
-        analyst_label = QLabel("Analyst")
-        analyst_label.setFixedWidth(70)
-        operator_row.addWidget(analyst_label)
-        choices = QComboBox()
-        choices.addItems([self.operator.itemText(index) for index in range(1, self.operator.count())])
-        choices.setCurrentIndex(max(0, self.operator.currentIndex() - 1))
-        operator_row.addWidget(choices, 1)
+        operator_row.addWidget(QLabel("Analyst"))
+        search = QLineEdit()
+        search.setObjectName("analystSearch")
+        search.setPlaceholderText(tr("Rechercher un analyste…", "Search analysts…"))
+        search.setClearButtonEnabled(True)
+        operator_row.addWidget(search, 1)
         create = QPushButton("+")
         create.setObjectName("session-add-operator")
         create.setFixedWidth(36)
         create.setToolTip(tr("Créer un opérateur", "Create an operator"))
-        create.setAccessibleName(tr("Créer un opérateur", "Create an operator"))
+        create.setAccessibleName(create.toolTip())
         operator_row.addWidget(create)
         layout.addLayout(operator_row)
+        choices = QListWidget()
+        choices.setObjectName("analystList")
+        choices.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        for index in range(1, self.operator.count()):
+            item = QListWidgetItem(self.operator.itemText(index))
+            item.setData(Qt.ItemDataRole.UserRole, self.operator.itemData(index))
+            choices.addItem(item)
+        choices.setSortingEnabled(True)
+        layout.addWidget(choices, 1)
         new_name = QLineEdit()
         new_name.setPlaceholderText(tr("Nom du nouvel opérateur", "New operator name"))
         layout.addWidget(new_name)
         new_name.hide()
-        language_row = QHBoxLayout()
-        language_label = QLabel("Lang")
-        language_label.setFixedWidth(70)
-        language_row.addWidget(language_label)
         language_choice = QComboBox()
-        language_choice.setObjectName("session-language")
-        language_choice.addItem("FR — Français", "fr")
-        language_choice.addItem("EN — English", "en")
-        language_choice.setCurrentIndex(max(0, language_choice.findData(self.language)))
-        language_row.addWidget(language_choice, 1)
-        layout.addLayout(language_row)
+        if startup:
+            language_row = QHBoxLayout()
+            language_row.addWidget(QLabel("Lang"))
+            language_choice.setObjectName("session-language")
+            language_choice.addItem("FR — Français", "fr")
+            language_choice.addItem("EN — English", "en")
+            language_choice.setCurrentIndex(max(0, language_choice.findData(self.language)))
+            language_row.addWidget(language_choice, 1)
+            layout.addLayout(language_row)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         confirm = buttons.button(QDialogButtonBox.StandardButton.Ok)
         confirm.setText("OK")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancel")
-        confirm.setEnabled(choices.count() > 0)
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
+
+        def update_confirm(*_):
+            current = choices.currentItem()
+            confirm.setEnabled(bool(new_name.text().strip()) if not new_name.isHidden()
+                               else current is not None and not current.isHidden())
+
+        def filter_analysts(value):
+            words = value.casefold().split()
+            first = None
+            for index in range(choices.count()):
+                item = choices.item(index)
+                visible = all(word in item.text().casefold() for word in words)
+                item.setHidden(not visible)
+                if visible and first is None:
+                    first = item
+            current = choices.currentItem()
+            if current is None or current.isHidden():
+                choices.setCurrentItem(first)
+            update_confirm()
 
         def create_operator():
             creating = new_name.isHidden()
             new_name.setVisible(creating)
             choices.setEnabled(not creating)
+            search.setEnabled(not creating)
             create.setText("−" if creating else "+")
             description = (tr("Choisir un opérateur existant", "Choose an existing operator")
                            if creating else tr("Créer un opérateur", "Create an operator"))
             create.setToolTip(description)
             create.setAccessibleName(description)
-            confirm.setEnabled(bool(new_name.text().strip()) if creating else choices.count() > 0)
-            if creating:
-                new_name.setFocus()
+            update_confirm()
+            (new_name if creating else search).setFocus()
 
+        search.textChanged.connect(filter_analysts)
+        choices.currentItemChanged.connect(update_confirm)
+        choices.itemDoubleClicked.connect(lambda item: dialog.accept() if confirm.isEnabled() else None)
         create.clicked.connect(create_operator)
-        new_name.textChanged.connect(lambda value: confirm.setEnabled(bool(value.strip()) if not new_name.isHidden() else choices.count() > 0))
+        new_name.textChanged.connect(update_confirm)
+        for index in range(choices.count()):
+            if choices.item(index).data(Qt.ItemDataRole.UserRole) == self.operator.currentData():
+                choices.setCurrentRow(index)
+                break
+        if choices.currentItem() is None and choices.count():
+            choices.setCurrentRow(0)
         if not choices.count():
             create_operator()
+        else:
+            search.setFocus()
+        update_confirm()
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
-        if accepted:
+        current = choices.currentItem()
+        name = (current.text() if current is not None and not current.isHidden() else "") if new_name.isHidden() else new_name.text()
+        if accepted and startup:
             self.change_language(language_choice.currentData())
-        return (choices.currentText() if new_name.isHidden() else new_name.text()), accepted
+        return name, accepted
 
     def choose_session_operator(self):
+        return self.select_analyst(startup=True)
+
+    def select_analyst(self, *, startup=False):
+        if self.active_case_id:
+            self.notify("Une affaire est ouverte.", "A case is open.",
+                        self.tr_pair("Fermez l’affaire avant de changer d’analyste.",
+                                     "Close the case before changing analyst."))
+            return False
+        if not startup and (self.busy or any(run.status() is None for run in self.external_runs)):
+            self.notify("Une opération est en cours.", "An operation is running.",
+                        self.tr_pair("Attendez la fin de l’opération avant de changer d’analyste.",
+                                     "Wait for the operation to finish before changing analyst."))
+            return False
         while True:
-            name, accepted = self.session_operator_input()
+            name, accepted = self.session_operator_input() if startup else self.session_operator_input(startup=False)
             if not accepted:
                 return False
             name = name.strip()
@@ -2177,23 +2241,19 @@ class Workspace(QMainWindow):
                 break
             self.notify("Saisissez un nom lisible de 1 à 120 caractères.",
                         "Enter a printable name of 1 to 120 characters.")
-        self.add_operator(name)
-        if self.operator.currentText() != name or self.operator.currentData() is None:
+        if self.active_case_id or (not startup and (self.busy or any(run.status() is None for run in self.external_runs))):
+            self.notify("Changement d’analyste bloqué.", "Analyst change blocked.")
             return False
-        self.operator.setEnabled(False)
-        self.manage_operator_button.hide()
-        return True
+        self.add_operator(name)
+        return self.operator.currentText() == name and self.operator.currentData() is not None
 
     def manage_operators(self):
-        dialog = QInputDialog(self)
-        dialog.setWindowTitle(self.tr_pair("Opérateurs", "Operators"))
-        dialog.setLabelText(self.tr_pair("Nom du nouvel opérateur", "New operator name"))
-        dialog.setOkButtonText(self.tr_pair("Enregistrer", "Save"))
-        dialog.setCancelButtonText(self.tr_pair("Annuler", "Cancel"))
-        if dialog.exec():
-            self.add_operator(dialog.textValue())
+        self.select_analyst()
 
     def add_operator(self, name):
+        if self.active_case_id:
+            self.notify("Une affaire est ouverte.", "A case is open.")
+            return
         name = name.strip()
         if not name or len(name) > 120 or not name.isprintable():
             self.notify("Saisissez un nom lisible de 1 à 120 caractères.",
@@ -2209,8 +2269,8 @@ class Workspace(QMainWindow):
 
     def require_operator(self):
         if self.operator.currentData() is None:
-            self.notify("Créez un opérateur avec Opérateurs… ou sélectionnez-en un.",
-                        "Create an operator with Operators… or select one.")
+            self.notify("Choisissez un analyste dans le bandeau supérieur.",
+                        "Choose an analyst from the top bar.")
             return None
         return self.operator.currentText()
 
