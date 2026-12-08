@@ -94,9 +94,15 @@ def indeterminate(label, *, clock=time.monotonic, notice=None, context=None):
         if notice:
             print("\n" + notice, flush=True)
         print("\n" + (accent(heading) if interactive(sys.stdout) else heading), flush=True)
+    def format_activity(state, elapsed, dots):
+        # The graphical dashboard already displays elapsed time on its own row.
+        detail = label + dots
+        if not (graphical or os.environ.get("VIGIL_ACQUISITION_WORKFLOW") == "1"):
+            detail += " | " + duration(elapsed)
+        return None, detail
+
     with LiveActivity(label, stream=sys.stdout, clock=clock, dashboard=dashboard,
                       quiet_success=graphical or os.environ.get("VIGIL_ACQUISITION_WORKFLOW") == "1",
-                      formatter=lambda state, elapsed, dots:
-                      (None, label + dots + " | " + duration(elapsed))) as activity:
+                      formatter=format_activity) as activity:
         yield
         activity.outcome("Completed", label)
