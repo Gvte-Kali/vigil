@@ -8,8 +8,8 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QFontDatabase, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QHBoxLayout, QLabel,
-    QLineEdit, QListView, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
-    QStackedWidget, QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget,
+    QLineEdit, QListView, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
+    QStackedWidget, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
 from .desktop_theme import ACCENT, SUCCESS, VIOLET
@@ -128,7 +128,7 @@ class CaseLoad(QRunnable):
 
 
 class CaseManager(QDialog):
-    def __init__(self, parent, load_rows, create, import_case, delete, open_case, *, import_archive):
+    def __init__(self, parent, load_rows, create, delete, open_case, *, import_archive):
         super().__init__(parent)
         self.tr_pair = tr = parent.tr_pair
         self.icon = parent.action_icon
@@ -171,23 +171,10 @@ class CaseManager(QDialog):
         management.setSpacing(8)
         self.new = self.make_button(management, tr("Nouvelle affaire", "New case"),
                                     "folder-plus", create, color=SUCCESS)
-        self.import_button = QToolButton()
+        self.import_button = self.make_button(management, tr("Importer", "Import"),
+                                              "archive", import_archive, color=VIOLET)
         self.import_button.setObjectName("caseImportButton")
-        self.import_button.setText(tr("Importer", "Import"))
-        self.import_button.setIcon(self.icon("import", VIOLET))
-        self.import_button.setIconSize(QSize(16, 16))
-        self.import_button.setMinimumHeight(36)
-        self.import_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.import_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.import_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu = QMenu(self.import_button)
-        menu.setObjectName("caseImportMenu")
-        menu.addAction(self.icon("archive", ACCENT),
-                       tr("Importer une archive Vigil 2.0", "Import a Vigil 2.0 archive"), import_archive)
-        menu.addAction(self.icon("folder-input", VIOLET),
-                       tr("Importer un ancien projet Vigil 1.0", "Import a legacy Vigil 1.0 project"), import_case)
-        self.import_button.setMenu(menu)
-        management.addWidget(self.import_button)
+        self.import_button.setToolTip(tr("Importer une archive Vigil 2.0", "Import a Vigil 2.0 archive"))
         management.addStretch()
         root.addLayout(management)
 
@@ -367,8 +354,8 @@ class CaseManager(QDialog):
             title, body = tr("Aucune affaire ne correspond à votre recherche.", "No cases match your search."), ""
         else:
             title = tr("Aucune affaire disponible", "No cases available")
-            body = tr("Créez une nouvelle affaire ou importez un ancien projet pour commencer une investigation.",
-                      "Create a case or import a legacy project to start an investigation.")
+            body = tr("Créez une nouvelle affaire ou importez une archive Vigil pour commencer une investigation.",
+                      "Create a case or import a Vigil archive to start an investigation.")
         self.empty_title.setText(title)
         self.empty_text.setText(body)
         self.selection_changed()
