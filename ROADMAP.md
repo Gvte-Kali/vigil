@@ -29,6 +29,8 @@ Dernière validation des lots stockage, commit `ff15cdc` : 366 tests locaux réu
 
 ## P0. Clôturer les chantiers en cours
 
+- [ ] Priorité immédiate : harmoniser les scripts existants un par un, en commençant par l’acquisition RAW. Intégration de bout en bout livrée : session avant triage, sélections et confirmations, logs, copie/sync/SHA-256/finalisation, avertissement en cas de repli (`4771b9c`, `90ed231`, `b73e62c`, `331f3bb`, `e53d30b`, `37d1e21`). Recette physique et tests automatiques à confirmer. Le clonage conserve sa migration partielle précédente ; autres Actions rapides à traiter ensuite. Icône USB de mise à jour des signatures livrée (`1985033`).
+
 ### Priorité et recette Parrot native — 8 décembre 2026
 
 Priorité utilisateur : stabiliser les scripts existants et uniformiser leur rendu via le moteur commun avant les nouveaux modules. Voir AGENTS.md. Recette sur `83613fe` : 5 validés, 1 fonctionnel avec amélioration souhaitée, 1 anomalie fonctionnelle, 6 non testés.
