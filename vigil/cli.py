@@ -7,7 +7,7 @@ import sqlite3
 import shutil
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict
 from importlib.metadata import PackageNotFoundError, version
@@ -24,7 +24,7 @@ from typer.core import TyperGroup, TyperCommand, TyperArgument
 from typer.main import get_command
 
 from .report_settings import DocumentLanguage, ReportLanguage, get_report_language, set_report_language
-from . import clamav, device_manager, source_index, storage
+from . import clamav, device_manager, source_index, storage, workflows
 from .quick_actions import scan_command
 from .case_export import export_case
 from .case_import import import_archive, verify_archive
@@ -673,6 +673,88 @@ def run_analysis(case_id: Annotated[str, typer.Argument(help="Case identifier.")
             report_language=report_language, interface_language=os.environ.get("VIGIL_LANG") or "en",
         )
         raise typer.Exit(device_manager.run_job(argv, analysis=True))
+
+
+@analysis.command("entropy", cls=CompactCommand, help="Measure Shannon entropy over a saved inventory.")
+def analyze_entropy(
+    case_id: Annotated[str, typer.Argument(help="Case identifier.")],
+    source_id: Annotated[str, typer.Argument(help="Source identifier.")],
+    snapshot_id: Annotated[str, typer.Argument(help="Saved inventory identifier.")],
+    operator: Annotated[str, typer.Option(help="Operator name.")],
+    partition: Annotated[Optional[str], typer.Option(help="Limit to a partition identifier.")] = None,
+    directory: Annotated[Optional[str], typer.Option(help="Relative directory scope.")] = None,
+    path_base64: Annotated[Optional[list[str]], typer.Option(help="Select a Base64 relative path; repeat for more.")] = None,
+    sample_bytes: Annotated[int, typer.Option(help="Prefix bytes per file, or 0 for a full read.")] = workflows.CHUNK,
+    db: DatabaseOption = None,
+):
+    from . import dev_mode
+    from .progress import LiveActivity
+
+    with command():
+        if dev_mode.active():
+            raise ValueError(dev_mode.BLOCKED)
+        interactive = sys.stderr.isatty() and OUTPUT_MODE.get() != "json"
+        with LiveActivity("Entropy", quiet_success=True) if interactive else nullcontext() as activity:
+            run = workflows.run_entropy(
+                db or storage.default_database(), case_id, source_id, snapshot_id, operator,
+                sample_bytes=sample_bytes, partition=partition,
+                prefix=os.fsencode(directory) if directory is not None else None,
+                paths=tuple(base64.b64decode(path, validate=True) for path in path_base64 or []),
+                progress=(lambda done, total: activity.update(f"{done}/{total} files", done))
+                if activity is not None else None,
+            )
+        emit(run, "analysis.workflow")
+        if run["status"] in ("blocked", "cancelled", "partial"):
+            raise typer.Exit({"blocked": 1, "cancelled": 130, "partial": 3}[run["status"]])
+
+
+@analysis.command("runs", cls=CompactCommand, help="List persisted workflow runs in a case.")
+def workflow_runs(case_id: Annotated[str, typer.Argument(help="Case identifier.")], db: DatabaseOption = None):
+    with command():
+        emit(workflows.list_runs(db or storage.default_database(), case_id), "analysis.runs")
+
+
+@analysis.command("show-run", cls=CompactCommand, help="Read a persisted workflow and its findings.")
+def workflow_result(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
+                    run_id: Annotated[str, typer.Argument(help="Workflow run identifier.")], db: DatabaseOption = None):
+    with command():
+        emit(workflows.show_run(db or storage.default_database(), case_id, run_id), "analysis.workflow")
+
+
+@analysis.command("qualify-run", cls=CompactCommand, help="Record an operator assessment of a workflow.")
+def qualify_workflow(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
+                     run_id: Annotated[str, typer.Argument(help="Workflow run identifier.")],
+                     assessment: Annotated[str, typer.Argument(help="Assessment to add to the audit.")],
+                     operator: Annotated[str, typer.Option(help="Operator name.")],
+                     evidence_id: Annotated[Optional[str], typer.Option(help="Existing case evidence identifier.")] = None,
+                     db: DatabaseOption = None):
+    with command():
+        workflows.qualify_run(db or storage.default_database(), case_id, run_id, operator, assessment,
+                              evidence_id=evidence_id)
+        emit({"id": run_id, "status": "qualified"}, "analysis.qualified")
+
+
+@analysis.command("recover-run", cls=CompactCommand, help="Finalize a workflow abandoned by its worker.")
+def recover_workflow(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
+                     run_id: Annotated[str, typer.Argument(help="Workflow run identifier.")],
+                     operator: Annotated[str, typer.Option(help="Operator name.")],
+                     db: DatabaseOption = None):
+    with command():
+        workflows.recover_run(db or storage.default_database(), case_id, run_id, operator)
+        emit({"id": run_id, "status": "failed"}, "analysis.recovered")
+
+
+@analysis.command("report-run", cls=CompactCommand, help="Generate a PDF from saved workflow results.")
+def report_workflow(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
+                    run_id: Annotated[str, typer.Argument(help="Workflow run identifier.")],
+                    destination: Annotated[Path, typer.Argument(help="Existing output directory.")],
+                    db: DatabaseOption = None,
+                    report_language: Optional[DocumentLanguage] = typer.Option(None, help="Override the report language.")):
+    from .workflow_report import create_report
+
+    with command():
+        path = create_report(db or storage.default_database(), case_id, run_id, destination, language=report_language)
+        emit({"id": run_id, "pdf": str(path)}, "analysis.report")
 
 
 @antivirus.command("case-scan", cls=CompactCommand, help="Run the consolidated antivirus scan on mounted case sources.",

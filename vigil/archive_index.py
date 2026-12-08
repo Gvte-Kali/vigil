@@ -20,16 +20,28 @@ TABLES = {
     "indexed_files": ("source_id", "snapshot_id", "partition_id", "relative_path", "size", "mime_type"),
 }
 
-ID_FIELDS = {"id", "source_id", "snapshot_id", "partition_id"}
-INTEGER_FIELDS = {"partition_number", "byte_offset", "byte_length", "format_version", "size"}
+WORKFLOW_TABLES = {
+    "workflow_runs": ("id", "source_id", "snapshot_id", "engine", "engine_version", "operator",
+                      "started_at", "ended_at", "status", "planned", "parameters", "diagnostic"),
+    "workflow_findings": ("run_id", "source_id", "snapshot_id", "partition_id", "relative_path",
+                          "state", "bytes_read", "value", "diagnostic"),
+}
+
+
+def archive_tables(with_workflows):
+    return {**TABLES, **WORKFLOW_TABLES} if with_workflows else TABLES
+
+
+ID_FIELDS = {"id", "source_id", "snapshot_id", "partition_id", "run_id"}
+INTEGER_FIELDS = {"partition_number", "byte_offset", "byte_length", "format_version", "size", "engine_version", "planned", "bytes_read"}
 OPTIONAL_FIELDS = {"partition_number", "byte_offset", "byte_length", "partition_uuid",
-                   "filesystem_type", "inventory_sha256", "size", "mime_type"}
+                   "filesystem_type", "inventory_sha256", "size", "mime_type", "ended_at", "diagnostic", "value"}
 
 
 def export_index(connection, case_id, *, limit):
     graph = {}
     size = 0
-    for table, columns in TABLES.items():
+    for table, columns in archive_tables(True).items():
         fields = ", ".join(columns)
         rows = connection.execute(
             f"SELECT {fields} FROM {table} WHERE case_id = ? ORDER BY {fields}", (case_id,),
@@ -44,12 +56,17 @@ def export_index(connection, case_id, *, limit):
             if size > limit:
                 raise ValueError("source index exceeds archive manifest size limit")
             graph[table].append(encoded)
+    if any(row[8] == "running" for row in graph["workflow_runs"]):
+        raise ValueError("case has an unfinished workflow")
+    if not graph["workflow_runs"]:
+        for table in WORKFLOW_TABLES:
+            del graph[table]
     return graph
 
 
 def restore_index(connection, case_id, graph):
     """The enclosing archive transaction owns the full graph and its case."""
-    for table, columns in TABLES.items():
+    for table, columns in archive_tables("workflow_runs" in graph).items():
         fields = ", ".join(("case_id", *columns))
         placeholders = ", ".join("?" for _ in range(len(columns) + 1))
         connection.executemany(f"INSERT INTO {table} ({fields}) VALUES ({placeholders})", (
@@ -61,7 +78,10 @@ def restore_index(connection, case_id, graph):
 def decode_field(column, value):
     if value is None and column in OPTIONAL_FIELDS:
         return None
-    if column in INTEGER_FIELDS:
+    if column == "value":
+        if type(value) in (float, int) and 0 <= value <= 8:
+            return value
+    elif column in INTEGER_FIELDS:
         if type(value) is int and 0 <= value < 2**63:
             return value
     elif isinstance(value, str) and len(value) <= 8192 and "\0" not in value:
@@ -73,8 +93,14 @@ def decode_field(column, value):
         elif column == "inventory_sha256":
             if re.fullmatch(r"[0-9a-f]{64}", value):
                 return value
-        elif column == "created_at":
+        elif column in ("created_at", "started_at", "ended_at"):
             if len(value) <= 100 and datetime.fromisoformat(value).tzinfo is not None:
+                return value
+        elif column == "parameters":
+            decoded = json.loads(value)
+            if (isinstance(decoded, dict) and type(decoded.get("sample_bytes")) is int
+                    and 0 <= decoded["sample_bytes"] <= 64 * 1024**2
+                    and decoded.get("inventory_status") in ("complete", "partial")):
                 return value
         elif column == "relative_path":
             raw = base64.b64decode(value, validate=True)
@@ -85,11 +111,12 @@ def decode_field(column, value):
     raise ValueError(f"invalid source index field: {column}")
 
 
-def verify_index(graph):
+def verify_index(graph, *, with_workflows=False):
     """Use the production constraints to reject duplicates and dangling links."""
-    if not isinstance(graph, dict) or graph.keys() != TABLES.keys():
+    tables = archive_tables(with_workflows)
+    if not isinstance(graph, dict) or graph.keys() != tables.keys():
         raise ValueError("invalid source index tables")
-    for table, columns in TABLES.items():
+    for table, columns in tables.items():
         rows = graph[table]
         if not isinstance(rows, list) or any(
             not isinstance(row, list) or len(row) != len(columns) for row in rows
@@ -100,9 +127,16 @@ def verify_index(graph):
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("CREATE TABLE cases (id TEXT PRIMARY KEY)")
         connection.execute("INSERT INTO cases VALUES ('archive')")
-        for statement in storage.SOURCE_INDEX_DDL:
+        ddl = storage.SOURCE_INDEX_DDL
+        if with_workflows:
+            ddl = (*ddl, *storage.WORKFLOW_DDL)
+        for statement in ddl:
             connection.execute(statement)
         restore_index(connection, "archive", graph)
+        if with_workflows and connection.execute(
+            "SELECT 1 FROM workflow_runs WHERE status = 'running' OR ended_at IS NULL"
+        ).fetchone():
+            raise ValueError("archive contains an unfinished workflow")
     except (sqlite3.IntegrityError, binascii.Error, UnicodeError) as error:
         raise ValueError("invalid source index graph") from error
     finally:

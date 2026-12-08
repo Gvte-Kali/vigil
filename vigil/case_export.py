@@ -210,7 +210,7 @@ def export_case(state, case_id, operator, destination, name="affaire"):
             except PackageNotFoundError:
                 release = "2.0.0a1"
             document = {
-                "schema_version": 4 if has_index else 3, "vigil_version": release,
+                "schema_version": 5 if "workflow_runs" in index_graph else (4 if has_index else 3), "vigil_version": release,
                 "coverage": "partial" if missing else "complete",
                 "missing_evidence_count": len(missing), "exported_at": utc_now(), "operator": operator,
                 "case": case, "evidence": evidence, "audit": events, "members": members,

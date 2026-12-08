@@ -118,7 +118,7 @@ def read_metadata(raw, files):
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise ArchiveError("corrupt", "invalid affaire.json") from error
     require(isinstance(data, dict), "manifest must be an object")
-    require(type(data.get("schema_version")) is int and data["schema_version"] in (2, 3, 4),
+    require(type(data.get("schema_version")) is int and data["schema_version"] in (2, 3, 4, 5),
             "unsupported case archive schema", "incompatible")
     case = data.get("case")
     require(isinstance(case, dict) and valid_id(case.get("id"))
@@ -184,11 +184,11 @@ def read_metadata(raw, files):
         require(data.get("members") == expected and all(type(size) is int for size in data["members"].values())
                 and data.get("audit_cutoff") == (sequence or None)
                 and valid_text(data.get("vigil_version"), 80), "invalid archive snapshot metadata")
-    require(data["schema_version"] == 4 or "source_index" not in data,
-            "source index requires archive schema 4")
-    if data["schema_version"] == 4:
+    require(data["schema_version"] >= 4 or "source_index" not in data,
+            "source index requires archive schema 4 or newer")
+    if data["schema_version"] >= 4:
         try:
-            archive_index.verify_index(data.get("source_index"))
+            archive_index.verify_index(data.get("source_index"), with_workflows=data["schema_version"] == 5)
         except ValueError as error:
             raise ArchiveError("corrupt", str(error)) from error
     return data, missing
@@ -418,10 +418,10 @@ def import_archive(state, source, operator, *, expected_sha256=None, limits=Arch
                     case_id, original.get("reference") or "", original.get("description") or "",
                 ))
 
-            if preview.schema_version == 4:
+            if preview.schema_version >= 4:
                 archive_index.restore_index(connection, case_id, data["source_index"])
             evidence_map = restore_evidence(connection, stage, case_id, data["evidence"])
-            operator_map = restore_history(connection, case_id, preview, data["audit"])
+            operator_map = restore_history(connection, case_id, preview, data["audit"], evidence_map=evidence_map)
             receipt = {
                 "format": preview.schema_version, "source_case_id": preview.source_id,
                 "source_name": original["name"],
@@ -509,7 +509,7 @@ def restore_evidence(connection, stage, case_id, rows):
     return mapping
 
 
-def restore_history(connection, case_id, preview, events):
+def restore_history(connection, case_id, preview, events, *, evidence_map):
     operators = {}
     for row in events:
         provenance = row.get("provenance") or {
@@ -517,6 +517,15 @@ def restore_history(connection, case_id, preview, events):
             "sequence": row["sequence"], "operator": row["operator"],
             "operator_id": row.get("operator_id"),
         }
+        if preview.schema_version >= 5 and row["action"] == "workflow.qualify":
+            try:
+                observation = json.loads(row["details"])
+            except (ValueError, RecursionError):
+                observation = None
+            if isinstance(observation, dict):
+                old_id = provenance.get("workflow_evidence_id", observation.get("evidence_id"))
+                provenance = {**provenance, "workflow_evidence_id":
+                              evidence_map.get(old_id) if valid_id(old_id) else None}
         identity = json.dumps([provenance["case_id"], provenance["archive_sha256"],
                                provenance.get("operator_id") or provenance["operator"]], ensure_ascii=True)
         if identity not in operators:

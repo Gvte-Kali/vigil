@@ -1,4 +1,6 @@
 """Bounded, inert inspection of registered regular files."""
+import ctypes
+import errno
 import mimetypes
 import os
 import re
@@ -49,6 +51,26 @@ def open_evidence_path(path, root, mount_id, *, directory=False):
         yield descriptor
     finally:
         os.close(descriptor)
+
+
+def unique_mount_id(descriptor):
+    """Return the kernel's non-reusable mount ID, when supported."""
+    statx = getattr(ctypes.CDLL(None, use_errno=True), "statx", None)
+    if statx is None:
+        return None
+    statx.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                      ctypes.c_uint, ctypes.c_void_p]
+    statx.restype = ctypes.c_int
+    # Linux struct statx is a 256 byte ABI, with stx_mnt_id at byte 144.
+    buffer = (ctypes.c_uint64 * 32)()
+    unique = 0x4000  # STATX_MNT_ID_UNIQUE, Linux 6.8+
+    if statx(descriptor, b"", 0x1000, unique, ctypes.byref(buffer)):
+        error = ctypes.get_errno()
+        if error in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+            return None
+        raise OSError(error, os.strerror(error))
+    mask = ctypes.c_uint32.from_buffer(buffer).value
+    return buffer[18] if mask & unique else None
 
 
 def list_evidence_directory(path, root, mount_id):

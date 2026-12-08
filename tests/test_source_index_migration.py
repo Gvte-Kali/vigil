@@ -39,7 +39,7 @@ class SourceIndexMigrationTest(unittest.TestCase):
     def test_v6_keeps_every_legacy_table_and_row(self):
         original = self.create_v6()
         with storage.database(self.path) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 7)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 8)
             self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
             for table, rows in original.items():
                 with self.subTest(table=table):
@@ -47,6 +47,19 @@ class SourceIndexMigrationTest(unittest.TestCase):
                         [tuple(row) for row in connection.execute(f"SELECT * FROM {table}")],
                         rows,
                     )
+
+    def test_upgrade_v7_preserves_saved_index_and_does_not_infer_a_live_binding(self):
+        self.create_v6()
+        with sqlite3.connect(self.path) as connection:
+            for statement in storage.SOURCE_INDEX_DDL:
+                connection.execute(statement)
+            connection.execute("PRAGMA user_version = 7")
+            connection.execute("INSERT INTO sources VALUES ('c', 's', 'block', 'date')")
+            connection.execute("INSERT INTO index_snapshots VALUES ('c', 's', 'i', 2, 'complete', 'date', NULL)")
+        with storage.database(self.path) as connection:
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 8)
+            self.assertEqual(connection.execute("SELECT id FROM index_snapshots").fetchone()[0], "i")
+            self.assertEqual(connection.execute("SELECT count(*) FROM local_index_mounts").fetchone()[0], 0)
 
     def test_failed_migration_rolls_back_ddl_and_version(self):
         self.create_v6()

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from typer.testing import CliRunner
 
+from vigil import storage
 from vigil.cli import app
 from vigil.core import BUILTIN_MODULES, discover
 
@@ -40,11 +41,12 @@ class CoreTest(unittest.TestCase):
             (legacy / "chain_of_custody.log").write_text("original\n")
             database = str(directory / "cases.sqlite")
             options = ["--operator", "Fixture", "--db", database]
-            args = ["cases", "import", str(legacy), *options]
-            first = runner.invoke(app, args)
-            self.assertEqual(first.exit_code, 0, first.output)
-            case_id = json.loads(first.output)["id"]
-            self.assertEqual(json.loads(runner.invoke(app, args).output)["id"], case_id)
+            name, metadata = storage.read_legacy_project(legacy)
+            with storage.database(Path(database)) as connection:
+                case_id = storage.create_case(connection, name, "Fixture", str(legacy), metadata)
+                self.assertEqual(
+                    storage.create_case(connection, name, "Fixture", str(legacy), metadata), case_id,
+                )
             source = directory / "fixture.raw"
             source.write_bytes(b"synthetic")
             result = runner.invoke(app, ["evidence", "add", case_id, str(source), *options])

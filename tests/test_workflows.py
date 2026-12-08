@@ -1,0 +1,156 @@
+import base64
+import json
+import os
+import tempfile
+import unittest
+from contextlib import contextmanager, nullcontext
+from pathlib import Path
+from unittest.mock import patch
+
+from typer.testing import CliRunner
+
+from vigil import source_index, storage, workflows
+from vigil.case_export import export_case
+from vigil.case_import import import_archive
+from vigil.cli import app
+
+
+class EntropyWorkflowTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.state = self.root / "cases.sqlite"
+        with storage.database(self.state) as connection:
+            self.case = storage.create_case(connection, "Fixture", "Analyst")
+            self.other = storage.create_case(connection, "Other", "Analyst")
+        self.base = Path("/investigation/workflow-fixture")
+        self.mount = {
+            "mountpoint": str(self.base), "mount_id": 321, "unique_mount_id": 987654, "major_minor": "8:1",
+            "disk_sequence": "123", "path": "/dev/sda1", "disk": "/dev/sda",
+            "capacity": 4096, "filesystem": "ext4", "mount_mode": "ro",
+            "block_mode": "ro", "disk_mode": "ro", "verified": True,
+        }
+        folder = self.root / "folder"
+        folder.mkdir()
+        (folder / "uniform").write_bytes(bytes(range(256)) * 2)
+        (folder / "constant").write_bytes(b"X" * 512)
+        (folder / "empty").touch()
+        files = [(os.fsencode(self.base / "folder" / path.name), path.stat().st_size, "")
+                 for path in folder.iterdir()]
+        source_index.publish_census(self.state, self.case, "Analyst", [self.mount], files,
+                                    "a" * 64, "complete", artifact="fixture.sqlite", recheck=lambda mounts: None)
+        snapshot, = source_index.list_snapshots(self.state, self.case)
+        self.key = self.case, snapshot["source_id"], snapshot["snapshot_id"]
+        self.cli = CliRunner()
+        unique = patch.object(workflows.inspection, "unique_mount_id", return_value=self.mount["unique_mount_id"])
+        unique.start()
+        self.addCleanup(unique.stop)
+
+    @contextmanager
+    def open_fixture(self, path, root, mount_id):
+        self.assertEqual(root, self.base)
+        self.assertEqual(mount_id, self.mount["mount_id"])
+        with (self.root / path.relative_to(root)).open("rb") as stream:
+            yield stream.fileno()
+
+    def run_cli(self, *args, status=0, state=None):
+        result = self.cli.invoke(app, ["--json", "analysis", *args, "--db", str(state or self.state)])
+        self.assertEqual(result.exit_code, status, result.output)
+        return json.loads(result.stdout)
+
+    def test_entropy_qualification_pdf_and_archive_roundtrip(self):
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()),              patch.object(workflows.device_manager, "status", return_value=[self.mount]),              patch.object(workflows.inspection, "open_evidence_path", side_effect=self.open_fixture):
+            run = self.run_cli("entropy", *self.key, "--operator", "Analyst",
+                               "--directory", "folder", "--sample-bytes", "256")
+        self.assertEqual(run["status"], "completed")
+        results = {row["path"]: row for row in run["findings"]}
+        self.assertEqual((results["folder/uniform"]["value"], results["folder/uniform"]["bytes_read"]), (8, 256))
+        self.assertEqual(results["folder/constant"]["value"], 0)
+        self.assertEqual(results["folder/empty"]["state"], "empty")
+        identifier = run["id"]
+        evidence = storage.register_file(self.state, self.case, self.root / "folder" / "constant", "Analyst")
+        self.run_cli("qualify-run", self.case, identifier, "Synthetic fixture",
+                     "--operator", "Reviewer", "--evidence-id", evidence["id"])
+        report = self.run_cli("report-run", self.case, identifier, str(self.root))
+        self.assertTrue(Path(report["pdf"]).read_bytes().startswith(b"%PDF-"))
+        with self.assertRaisesRegex(ValueError, "unknown workflow run"):
+            workflows.show_run(self.state, self.other, identifier)
+        archive = export_case(self.state, self.case, "Analyst", self.root)
+        restored_state = self.state
+        restored = import_archive(restored_state, archive.archive, "Reviewer")
+        self.assertEqual(restored["schema_version"], 5)
+        restored_case = restored["case_id"]
+        result = self.run_cli("show-run", restored_case, identifier, state=restored_state)
+        self.assertEqual(result["findings"], run["findings"])
+        qualification, = result["qualifications"]
+        self.assertEqual(qualification["assessment"], "Synthetic fixture")
+        self.assertNotEqual(qualification["evidence_id"], evidence["id"])
+        with storage.database(restored_state) as connection:
+            owner = connection.execute("SELECT case_id FROM evidence WHERE id = ?",
+                                       (qualification["evidence_id"],)).fetchone()
+            self.assertEqual(owner[0], restored_case)
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()),              patch.object(workflows.inspection, "open_evidence_path") as inaccessible:
+            blocked = self.run_cli("entropy", restored_case, *self.key[1:],
+                                   "--operator", "Reviewer", state=restored_state, status=1)
+        inaccessible.assert_not_called()
+        self.assertEqual(blocked["status"], "blocked")
+
+    def test_cancelled_run_retains_completed_findings(self):
+        def cancel(done, total):
+            self.assertEqual((done, total), (1, 3))
+            raise KeyboardInterrupt
+
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()),              patch.object(workflows.device_manager, "status", return_value=[self.mount]),              patch.object(workflows.inspection, "open_evidence_path", side_effect=self.open_fixture):
+            run = workflows.run_entropy(self.state, *self.key, "Analyst", progress=cancel)
+        self.assertEqual(run["status"], "cancelled")
+        self.assertEqual(len(run["findings"]), 1)
+
+    def test_replaced_read_only_mount_is_never_opened(self):
+        changed = dict(self.mount, disk_sequence="124")
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()),              patch.object(workflows.device_manager, "status", return_value=[changed]),              patch.object(workflows.inspection, "open_evidence_path") as opener:
+            run = workflows.run_entropy(self.state, *self.key, "Analyst")
+        self.assertEqual(run["status"], "partial")
+        self.assertTrue(all(row["state"] == "inaccessible" for row in run["findings"]))
+        opener.assert_not_called()
+
+    def test_reused_legacy_mount_identifier_is_rejected(self):
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()), \
+             patch.object(workflows.device_manager, "status", return_value=[self.mount]), \
+             patch.object(workflows.inspection, "open_evidence_path", side_effect=self.open_fixture), \
+             patch.object(workflows.inspection, "unique_mount_id", return_value=444):
+            run = workflows.run_entropy(self.state, *self.key, "Analyst")
+        self.assertEqual(run["status"], "partial")
+        self.assertTrue(all(row["bytes_read"] == 0 for row in run["findings"]))
+
+    def test_recover_dead_worker_before_deletion(self):
+        with storage.database(self.state) as connection:
+            connection.execute(
+                """INSERT INTO workflow_runs VALUES (?, 'abandoned', ?, ?, 'entropy.shannon',
+                   1, 'Analyst', ?, NULL, 'running', 3, '{}', NULL)""", (*self.key, storage.utc_now()),
+            )
+            with self.assertRaisesRegex(ValueError, "unfinished"):
+                storage.delete_case(connection, self.case, "Analyst")
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()) as lease:
+            self.run_cli("recover-run", self.case, "abandoned", "--operator", "Analyst")
+        lease.assert_called_once_with()
+        self.assertEqual(workflows.show_run(self.state, self.case, "abandoned")["status"], "failed")
+
+    def test_exact_full_file_scope_and_changed_size(self):
+        path = base64.b64encode(b"folder/uniform").decode("ascii")
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()), \
+             patch.object(workflows.device_manager, "status", return_value=[self.mount]), \
+             patch.object(workflows.inspection, "open_evidence_path", side_effect=self.open_fixture):
+            run = self.run_cli("entropy", *self.key, "--operator", "Analyst",
+                               "--path-base64", path, "--sample-bytes", "0")
+            finding, = run["findings"]
+            self.assertEqual(finding["bytes_read"], 512)
+            empty = base64.b64encode(b"folder/empty").decode("ascii")
+            multiple = self.run_cli("entropy", *self.key, "--operator", "Analyst",
+                                    "--path-base64", path, "--path-base64", empty)
+            self.assertEqual(multiple["planned"], 2)
+            (self.root / "folder" / "uniform").write_bytes(b"changed")
+            changed = self.run_cli("entropy", *self.key, "--operator", "Analyst",
+                                   "--path-base64", path, status=3)
+        finding, = changed["findings"]
+        self.assertEqual((finding["state"], finding["value"], finding["bytes_read"]), ("changed", None, 0))

@@ -1274,3 +1274,17 @@ restantes concernent le préambule sudo, deux tests Qt, la largeur Rich
 et un second appel de test à l’ancienne commande CLI d’import.
 Les 10 tests d’import ont été rejoués après la dernière validation
 des horodatages du graphe, avec succès.
+
+8 décembre 2026 — R2 v8 et R3, pilote d’entropie
+Base 3cb6574, Debian 13 Cloud, Python 3.12. Tests du pilote 6/6 :
+mesures et périmètre, tailles modifiées, identifiant de montage réutilisé,
+source remplacée, interruption, récupération, qualification, PDF et
+aller-retour d’archive v5 avec remappage de preuve. Import 10/10, export
+6/6, publication 4/4, migration 4/4, recensement 3/3, garde 2/2,
+Core 4/4 et ouverture du dialogue Qt vide offscreen réussis.
+Le test Core d’une affaire historique établit désormais son état par
+le service de stockage, suite au retrait antérieur de la commande
+publique d’import historique. Vérification statx réussie sur un
+descripteur du système Cloud. Montage de test en espace utilisateur
+indisponible : /proc/self/uid_map est en lecture seule. La recette
+physique sur support et la recette utilisateur restent ouvertes.

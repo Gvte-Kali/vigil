@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vigil.device_manager import verify_resource
+from vigil.inspection import open_evidence_path, unique_mount_id
 from vigil.system_info import decode_mount as decode  # used by vigil_mount_integrity
 from vigil.system_info import mount_records as core_mount_records
 
@@ -48,8 +49,20 @@ def read_mounts():
         return list(mount_records(stream))
 
 
+def unique_identity(mount):
+    target = mount["mountpoint"]
+    with open_evidence_path(target, target, mount["mount_id"], directory=True) as descriptor:
+        return unique_mount_id(descriptor)
+
+
 def recheck_mounts(expected):
-    return verified_mounts(read_mounts(), expected=expected)
+    mounts = verified_mounts(read_mounts(), expected=expected)
+    original = {item["mountpoint"]: item for item in expected}
+    for mount in mounts:
+        previous = original[mount["mountpoint"]].get("unique_mount_id")
+        if previous is not None and unique_identity(mount) != previous:
+            raise ValueError(f'{mount["mountpoint"]}: mount instance changed')
+    return mounts
 
 
 def main():
@@ -64,6 +77,8 @@ def main():
         context = os.environ.get("VIGIL_DEVICE_CONTEXT")
         mounts = verified_mounts(read_mounts(), expected=json.loads(context) if context else None)
         if arguments:
+            for mount in mounts:
+                mount["unique_mount_id"] = unique_identity(mount)
             Path(arguments[1]).write_text(json.dumps(mounts), encoding="utf-8")
         for mount in mounts:
             sys.stdout.buffer.write(os.fsencode(mount["mountpoint"]) + b"\0")

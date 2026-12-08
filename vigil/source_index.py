@@ -1,10 +1,22 @@
 """Publish a verified mount census to the investigation's source index."""
 
+import json
 import os
 from collections import defaultdict
 from uuid import uuid4
+from pathlib import Path
 
 from . import storage
+
+
+MOUNT_FIELDS = ("mountpoint", "mount_id", "major_minor", "disk_sequence", "path", "disk",
+                "capacity", "filesystem", "mount_mode", "block_mode", "disk_mode")
+
+
+def mount_session():
+    info = Path("/proc/self/ns/mnt").stat()
+    boot_id = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+    return f"{boot_id}:{info.st_dev}:{info.st_ino}"
 
 
 def publish_census(state, case_id, operator, mounts, files, digest, status, *, artifact, recheck):
@@ -32,6 +44,7 @@ def publish_census(state, case_id, operator, mounts, files, digest, status, *, a
         partitions[parent][1].append((path[len(parent) + 1:], size, mime))
 
     captured_at = storage.utc_now()
+    session = mount_session()
     published = []
     with storage.database(state) as connection:
         storage.require_active_case(connection, case_id)
@@ -54,6 +67,11 @@ def publish_census(state, case_id, operator, mounts, files, digest, status, *, a
                 )
                 connection.execute("INSERT INTO index_snapshot_partitions VALUES (?, ?, ?, ?)",
                                    (*snapshot_key, partition_id))
+                if mount.get("unique_mount_id") is not None and all(field in mount for field in MOUNT_FIELDS):
+                    context = {field: mount[field] for field in (*MOUNT_FIELDS, "unique_mount_id")}
+                    connection.execute("INSERT INTO local_index_mounts VALUES (?, ?, ?, ?, ?, ?)",
+                                       (*snapshot_key, partition_id, session, json.dumps(context)))
+
                 connection.executemany("INSERT INTO indexed_files VALUES (?, ?, ?, ?, ?, ?, ?)", (
                     (*snapshot_key, partition_id, path, size, mime) for path, size, mime in entries
                 ))

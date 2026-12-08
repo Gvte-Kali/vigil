@@ -130,6 +130,17 @@ def render_result(kind, data, console=None):
     elif kind == "reports.list":
         table(console, "Case reports", ("Type", "PDF"),
               ((row["kind"] or None, row["path"]) for row in data), empty="No case PDFs.")
+    elif kind == "analysis.runs":
+        table(console, "Workflow runs", ("Run", "Engine", "Status", "Planned"),
+              ((r["id"], r["engine"], r["status"], r["planned"]) for r in data))
+    elif kind == "analysis.workflow":
+        fields(console, "Workflow run", data, (("id", "Run"), ("engine", "Engine"),
+               ("status", "Status"), ("planned", "Planned"), ("diagnostic", "Diagnostic")))
+        table(console, "Findings", ("Path", "Status", "Bytes read", "Bits/byte"),
+              ((r["path"], r["state"], r["bytes_read"], r["value"]) for r in data["findings"]))
+        if data["qualifications"]:
+            table(console, "Qualifications", ("Operator", "Assessment", "Evidence"),
+                  ((r["operator"], r["assessment"], r["evidence_id"]) for r in data["qualifications"]))
     elif kind == "cases.snapshots":
         table(console, "Saved inventories", ("Snapshot", "Source", "Status", "Created"),
               ((r["snapshot_id"], r["source_id"], r["status"], r["created_at"]) for r in data))

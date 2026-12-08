@@ -140,17 +140,23 @@ Les manifestes (schéma/API 1) décrivent le lancement historique, avec des dép
 - CI de la publication sur 94e2b7e : jobs antivirus, localisation, CLI et shell réussis.
 - [x] Export et réimport des inventaires en archive v4. L’archive valide les références et les chemins en octets, restaure le graphe sous l’affaire cible dans la transaction d’import et conserve les identifiants locaux au graphe. Les collisions d’identifiant d’affaire sont remappées ; l’audit d’origine conserve sa provenance. Les exports sans inventaire restent en v3 et les archives v2/v3 restent lisibles. Le graphe est couvert par le SHA-256 du manifeste et partage sa limite de 32 Mio.
 - Validation du transfert sur 93b6bd7 : 26 tests ciblés réussis et 396 réussis sur 401 dans la suite locale complète. Les cinq anomalies restantes étaient déjà présentes. Test reproductible sans support avec la suite test_case_import.py.
-- [ ] Prochain lot : persister les exécutions et construire le premier workflow d’entropie sur un périmètre d’instantané, avec réouverture sous vérification d’identité et protection RO. Recetter les clones physiques et la réouverture après débranchement ; garder les anciens index en historique.
-
-- [ ] Implémenter stockage des exécutions et résultats immuables/historiques, liaison affaire/source/fichier/preuve, requêtes et migrations testées ; réutiliser l’index sans double recensement.
-- [ ] Exposer résultats, filtres et qualification dans l’explorateur et l’affaire ; préserver export/import et audit.
-- [ ] Tester sur fixtures et affaires existantes : intégrité, provenance, isolation, migration, erreurs et absence d’écriture sur source.
+- [x] Migration additive v8 et persistance transactionnelle du pilote. Les constats référencent l’affaire, la source, l’instantané, la partition et le fichier. Les qualifications sont historisées dans l’audit et peuvent référencer une preuve de l’affaire. La v5 d’archive transporte exécutions et constats, remappe les références de preuves à l’import et préserve le lecteur v2 à v4.
+- [x] Lecture des résultats, filtre par chemin ou état et qualification depuis les analyses et l’explorateur Qt. Les commandes CLI consultation, qualification et PDF fonctionnent après démontage ou réimport.
+- [x] Sur fixtures, vérifier les migrations, l’isolation, l’annulation sans perte des constats déjà validés, l’intégrité des références d’archive, l’absence d’ouverture du fichier sur montage remplacé et la conservation des octets sources.
+- [ ] Recette sur affaires et matériels réels. Vérifier remplacement, débranchement, support cloné et réouverture. Les inventaires v7 et les archives restent consultables ; un nouveau recensement est requis pour obtenir une liaison locale utilisable par le pilote. La lecture active exige l’identifiant de montage non réutilisable fourni par Linux 6.8+.
 
 ### R3 — Orchestration et première tranche verticale
 
-- [ ] Orchestrateur commun : sélection du périmètre, capacités/dépendances, plan d’exécution, progression réelle, annulation, états partiels, journalisation.
-- [ ] Première tranche de bout en bout proposée : entropie, de l’index au résultat dans l’affaire et au PDF de workflow ; valider avec l’utilisateur avant généralisation.
+- [x] Workflow d’entropie Shannon v1 depuis l’inventaire. Périmètres instantané, partition, dossier ou chemins explicites, mesure par préfixe ou fichier entier. Validation du montage, bail partagé, progression en nombre de fichiers, annulation, résultats partiels, reprise d’une exécution abandonnée via `recover-run` et journalisation. Le pilote ne nécessite aucun moteur externe ; le PDF utilise ReportLab.
+- [x] Parcours automatisé complet de l’inventaire au PDF, de la qualification à l’archive et au réimport. Une archive n’établit aucune nouvelle liaison de lecture avec le support. Tests sous fixture et vérification de disponibilité de l’identifiant de montage du noyau Cloud.
+- [ ] Recetter le pilote avec l’utilisateur sur support réel avant généralisation. Compléter le plan multi-étapes et la sélection directe de copies probatoires. Le pilote a un plafond de 10 000 fichiers par exécution, 256 chemins explicites et 64 Mio par préfixe ; le fichier entier se demande explicitement.
 - [ ] Intégrer ensuite l’antivirus existant sans régression de ses profils, verdicts, montages et rapports ; conserver les parcours historiques jusqu’à parité.
+
+Rejouer les tests du pilote avec `python -m unittest discover -s tests -p test_workflows.py -v`.
+Sur un support réel monté via Vigil, utiliser `vigil cases snapshots CASE_ID` puis
+`vigil analysis entropy CASE_ID SOURCE_ID SNAPSHOT_ID --operator NOM`.
+Consulter avec `vigil analysis show-run CASE_ID RUN_ID` et générer un PDF
+avec `vigil analysis report-run CASE_ID RUN_ID DOSSIER`.
 
 ### R4 — Migration des moteurs historiques
 

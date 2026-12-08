@@ -16,7 +16,7 @@ from . import evidence_layout
 from .inspection import investigation_mounts, list_evidence_directory, open_evidence_path
 
 ANTIVIRUS_CASE_NAME = "Scan antivirus"
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 APPLICATION_ID = 0x5649474C
 DELETED_CASES_DDL = """CREATE TABLE deleted_cases (
     case_id TEXT PRIMARY KEY REFERENCES cases(id), deleted_at TEXT NOT NULL
@@ -137,7 +137,43 @@ SCHEMA_V6 = (
     *ARCHIVE_DDL,
     EVIDENCE_COPIES_DDL,
 )
-SCHEMA = (*SCHEMA_V6, *SOURCE_INDEX_DDL)
+WORKFLOW_DDL = (
+    """CREATE TABLE local_index_mounts (
+        case_id TEXT NOT NULL, source_id TEXT NOT NULL, snapshot_id TEXT NOT NULL,
+        partition_id TEXT NOT NULL, session TEXT NOT NULL, context TEXT NOT NULL,
+        PRIMARY KEY (case_id, source_id, snapshot_id, partition_id),
+        FOREIGN KEY (case_id, source_id, snapshot_id, partition_id)
+            REFERENCES index_snapshot_partitions(case_id, source_id, snapshot_id, partition_id)
+            ON DELETE CASCADE
+    )""",
+    """CREATE TABLE workflow_runs (
+        case_id TEXT NOT NULL, id TEXT NOT NULL, source_id TEXT NOT NULL, snapshot_id TEXT NOT NULL,
+        engine TEXT NOT NULL, engine_version INTEGER NOT NULL, operator TEXT NOT NULL,
+        started_at TEXT NOT NULL, ended_at TEXT,
+        status TEXT NOT NULL CHECK (status IN ('running','completed','partial','blocked','cancelled','failed')),
+        planned INTEGER NOT NULL CHECK (planned >= 0),
+        parameters TEXT NOT NULL, diagnostic TEXT,
+        PRIMARY KEY (case_id, id),
+        UNIQUE (case_id, id, source_id, snapshot_id),
+        FOREIGN KEY (case_id, source_id, snapshot_id) REFERENCES index_snapshots(case_id, source_id, id)
+            ON DELETE CASCADE
+    )""",
+    """CREATE TABLE workflow_findings (
+        case_id TEXT NOT NULL, run_id TEXT NOT NULL, source_id TEXT NOT NULL, snapshot_id TEXT NOT NULL,
+        partition_id TEXT NOT NULL, relative_path BLOB NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('measured','empty','inaccessible','changed')),
+        bytes_read INTEGER NOT NULL CHECK (bytes_read >= 0),
+        value REAL, diagnostic TEXT,
+        CHECK ((state = 'measured' AND bytes_read > 0 AND value IS NOT NULL AND value BETWEEN 0 AND 8)
+               OR (state <> 'measured' AND value IS NULL)),
+        PRIMARY KEY (case_id, run_id, partition_id, relative_path),
+        FOREIGN KEY (case_id, run_id, source_id, snapshot_id)
+            REFERENCES workflow_runs(case_id, id, source_id, snapshot_id) ON DELETE CASCADE,
+        FOREIGN KEY (case_id, source_id, snapshot_id, partition_id, relative_path)
+            REFERENCES indexed_files(case_id, source_id, snapshot_id, partition_id, relative_path)
+    )""",
+)
+SCHEMA = (*SCHEMA_V6, *SOURCE_INDEX_DDL, *WORKFLOW_DDL)
 
 
 def default_database():
@@ -192,6 +228,9 @@ def database(path):
                 if version < 7:
                     for statement in SOURCE_INDEX_DDL:
                         connection.execute(statement)
+                if version < 8:
+                    for statement in WORKFLOW_DDL:
+                        connection.execute(statement)
                 connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             elif app_id != APPLICATION_ID or version != SCHEMA_VERSION:
                 raise ValueError("unsupported Vigil database or schema version")
@@ -232,10 +271,18 @@ def require_active_case(connection, case_id):
     return row
 
 
+def require_no_running_workflow(connection, case_id):
+    if connection.execute(
+        "SELECT 1 FROM workflow_runs WHERE case_id = ? AND status = 'running'", (case_id,),
+    ).fetchone():
+        raise ValueError("case has an unfinished workflow")
+
+
 def delete_case(connection, case_id, operator):
     case = require_active_case(connection, case_id)
     if case["name"] == ANTIVIRUS_CASE_NAME:
         raise ValueError("the antivirus case cannot be deleted")
+    require_no_running_workflow(connection, case_id)
     audit(connection, operator, case_id, "case.delete", {"name": case["name"]})
     connection.execute("INSERT INTO deleted_cases VALUES (?, ?)", (case_id, utc_now()))
 

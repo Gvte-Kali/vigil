@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 from uuid import uuid4
 
-from .storage import ANTIVIRUS_CASE_NAME, case_storage_directory, database, require_active_case
+from .storage import ANTIVIRUS_CASE_NAME, case_storage_directory, database, require_active_case, require_no_running_workflow
 from .system_info import decode_mount
 
 
@@ -40,6 +40,7 @@ def purge_case(state, case_id):
             case = require_active_case(connection, case_id)
             if case["name"] == ANTIVIRUS_CASE_NAME:
                 raise ValueError("the antivirus case cannot be deleted")
+            require_no_running_workflow(connection, case_id)
             with Path("/proc/self/mountinfo").open(encoding="utf-8", errors="surrogateescape") as stream:
                 mounts = [Path(decode_mount(line.split(" - ", 1)[0].split()[4])) for line in stream]
             legacy = Path(case["legacy_path"]).resolve() if case["legacy_path"] else None
@@ -54,7 +55,7 @@ def purge_case(state, case_id):
                 moved.append((path, staged))
             connection.execute("DELETE FROM evidence WHERE case_id = ?", (case_id,))
             connection.execute("DELETE FROM audit WHERE case_id = ?", (case_id,))
-            for table in ("indexed_files", "index_snapshot_partitions", "index_snapshots",
+            for table in ("workflow_runs", "indexed_files", "index_snapshot_partitions", "index_snapshots",
                           "source_partitions", "sources"):
                 connection.execute(f"DELETE FROM {table} WHERE case_id = ?", (case_id,))
             connection.execute("DELETE FROM cases WHERE id = ?", (case_id,))

@@ -411,6 +411,10 @@ class Workspace(QMainWindow):
                                       passive_preview=self.queue_explorer_preview,
                                       external_action=self.external_explorer_action)
         explorer.addWidget(self.explorer)
+        workflow_actions = QHBoxLayout()
+        explorer.addLayout(workflow_actions)
+        self.button(workflow_actions, "Résultats de workflows", "Workflow results", self.open_workflow_results)
+        workflow_actions.addStretch()
         self.explorer_page = explorer.parentWidget()
 
         evidence = self.case_view("Preuves", "Evidence")
@@ -456,6 +460,11 @@ class Workspace(QMainWindow):
         self.button(module_actions, "Consulter un index de recensement",
                     "Query a census index", self.query_index, primary=True)
         module_actions.addStretch()
+        workflow_actions = QHBoxLayout()
+        modules.addLayout(workflow_actions)
+        self.button(workflow_actions, "Entropie de l’inventaire", "Inventory entropy", self.run_inventory_entropy)
+        self.button(workflow_actions, "Résultats de workflows", "Workflow results", self.open_workflow_results)
+        workflow_actions.addStretch()
         history = self.case_view("Actions et journal", "Actions and history")
         self.history_filter = QLineEdit()
         self.bind(self.history_filter.setPlaceholderText, "Filtrer par action ou opérateur",
@@ -2572,6 +2581,47 @@ class Workspace(QMainWindow):
             self.launch_external(analysis_command(self.database_path, self.active_case_id,
                                                   operator, module_id, profile=profile),
                                  module_id, case_id=self.active_case_id, device_mode="analysis")
+        except (OSError, sqlite3.Error, ValueError) as error:
+            self.fail(error)
+
+    def run_inventory_entropy(self):
+        from .source_index import list_snapshots
+
+        case_id = self.active_case_id
+        if not case_id:
+            self.notify("Choisissez d’abord une affaire.", "Choose a case first.")
+            return
+        operator = self.require_operator()
+        if not operator:
+            return
+        try:
+            snapshots = list_snapshots(self.database_path, case_id)
+            if not snapshots:
+                self.notify("Aucun inventaire enregistré.", "No saved inventory.")
+                return
+            labels = [f'{row["created_at"]} · {row["status"]} · {row["snapshot_id"]}' for row in snapshots]
+            label, accepted = QInputDialog.getItem(
+                self, "Vigil", self.tr_pair("Inventaire", "Inventory"), labels, 0, False,
+            )
+            if accepted:
+                row = snapshots[labels.index(label)]
+                self.launch_external([
+                    sys.executable, "-m", "vigil.cli", "analysis", "entropy", case_id, row["source_id"],
+                    row["snapshot_id"], "--operator", operator, "--db", str(self.database_path),
+                ], "entropy.shannon", case_id=case_id)
+        except (OSError, sqlite3.Error, ValueError) as error:
+            self.fail(error)
+
+    def open_workflow_results(self):
+        from .qt_workflows import WorkflowDialog
+        from .workflows import list_runs
+
+        case_id = self.active_case_id
+        if not case_id:
+            self.notify("Choisissez d’abord une affaire.", "Choose a case first.")
+            return
+        try:
+            WorkflowDialog(self, case_id, list_runs(self.database_path, case_id)).exec()
         except (OSError, sqlite3.Error, ValueError) as error:
             self.fail(error)
 
