@@ -47,6 +47,9 @@ Dernière validation des lots stockage, commit `ff15cdc` : 366 tests locaux réu
 - [x] Maintenance YARA : harmonisation de la console Qt existante uniquement, logs numérotés et gris, avancement commun en cinq étapes (préparation/validation, compilation Standard, compilation Approfondi, vérification caches, finalisation), chronomètre à 1 s, bilan après étapes avec compteurs et motif d’échec. Références `3954127`, `e2241c4`, `f44e1d5`. Catalogue, transactions, compilation et contrôles inchangés. Recette GUI Parrot OS `1ee0de1` : affichage 5/5 validé (logs, panneau, chronomètre, bilan, copie), opérations 3/7 validées (recompilation, désactivation, réactivation). 8/12 au total, 0 anomalie, 0 amélioration ; CI distincte non confirmée. TUI/CLI hors de ce lot.
 - [ ] Recette fonctionnelle YARA restante : import personnalisé, suppression, restauration et purge des anciennes collections (4 non testés sur `1ee0de1`).
 
+- [ ] Ouverture et fermeture de Vigil : activation USB raccordée au lanceur commun après autorisation sudo, trois étapes et bilan ; fermeture : restitution structurée des contrôles enregistrés en cinq étapes avec détails après la liste, durée réelle de session conservée. Références `3200e4b`, `fb52625`, `0be9081`, `2708667`. Recette Parrot et CI à confirmer. Les protections, le superviseur, la restauration et les rapports JSON restent inchangés ; attente de fermeture et récupération exceptionnelle à qualifier séparément.
+- [ ] **Repenser le fonctionnement global des modules d’analyse avant toute nouvelle migration ou création.** Décision utilisateur du 8 décembre : suspendre l’harmonisation isolée des modules jusqu’à validation de la nouvelle organisation. Inventorier les modules existants et leurs contrats (entrées, périmètre, résultats, dépendances, rapports, index, droits), étudier les doublons et la mutualisation, définir avec l’utilisateur le parcours en affaire et autonome, l’interface et le contrat Core, puis planifier une migration progressive et des tests de non-régression. Ne supprimer aucun module existant ni engager de nouvelle architecture sans validation du périmètre. Les acquis et tests historiques restent conservés.
+
 ### Priorité et recette Parrot native — 8 décembre 2026
 
 Priorité utilisateur : stabiliser les scripts existants et uniformiser leur rendu via le moteur commun avant les nouveaux modules. Voir AGENTS.md. Recette sur `83613fe` : 5 validés, 1 fonctionnel avec amélioration souhaitée, 1 anomalie fonctionnelle, 6 non testés.
@@ -137,7 +140,8 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 | Triage USB, montage d’affaire, recensement automatique et démontage d’affaire | Session commune à étapes, avec adaptateur shell |
 | Recensement manuel lancé depuis une analyse d’affaire | Session commune à quatre étapes, repli existant en sortie redirigée ou intégrée |
 | Stockage externe, montage/démontage d’images | Montage et démontage du stockage via les Actions rapides migrés ; parcours images à qualifier |
-| Ouverture/fermeture de Vigil et des affaires, copies locales | Superviseur, dialogues ou progression de transfert ; raccordement aux étapes restant |
+| Ouverture/fermeture de Vigil | Activation USB et bilan de fermeture raccordés au moteur commun ; recette restante |
+| Ouverture/fermeture des affaires, copies locales | Superviseur, dialogues ou progression de transfert ; raccordement aux étapes restant |
 | Maintenance ClamAV en ligne et USB | Moteur commun ; recette Parrot `ab1e342` validée 11/11 ; CI et entrée historique autonome refresh à confirmer |
 | Maintenance YARA | Console Qt harmonisée, affichage 5/5 validé sur `1ee0de1` ; quatre opérations fonctionnelles et CI à confirmer |
 | Scan ClamAV, contrôles complémentaires, recherche de menaces | Rendu partagé partiel, progression ClamAV dédiée, orchestrateur historique pour la chasse |
@@ -168,7 +172,7 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 - [ ] Recherche globale/indexation, filtres/tableaux avancés, tags/annotations/favoris/collections, comparaison de preuves, inventaires et acquisitions. Prolonger la corrélation AV déjà disponible vers une fiche de preuve explicable (type apparent/réel, chemins, provenance, moteurs, limites), sans double comptage ni score opaque.
 
 ## P3. Modules DFIR supplémentaires
-- [ ] Par lots : registre Windows et USB, EVTX, Prefetch/Amcache/Shimcache, LNK/Jump Lists, MFT/USN, miniatures, PE et BOOTSTAT ; puis navigateurs/SQLite, EXIF et journaux Linux selon périmètre validé. Préserver contexte, provenance, tests synthétiques et lecture seule. Pas de collecte de secrets hors périmètre probatoire autorisé.
+- [ ] Après validation de la refonte globale des modules (P0), par lots : registre Windows et USB, EVTX, Prefetch/Amcache/Shimcache, LNK/Jump Lists, MFT/USN, miniatures, PE et BOOTSTAT ; puis navigateurs/SQLite, EXIF et journaux Linux selon périmètre validé. Préserver contexte, provenance, tests synthétiques et lecture seule. Pas de collecte de secrets hors périmètre probatoire autorisé.
 - [ ] Timeline multi-sources : provenance et nature des horodatages, UTC/fuseaux, filtres, export CSV/JSON et corrélation expliquée. Comparaison différentielle. Recherche de supprimés et récupération/carving guidé séparés des scans RO, sortie contrôlée vers /stockage, hash et traçabilité. IOC et rapports différentiels dans le backlog retenu ; STIX, Plaso/Timesketch et formats historiques supplémentaires à confirmer avant de les engager.
 
 ### Recette des nouveaux modules
