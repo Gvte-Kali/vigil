@@ -17,20 +17,23 @@ export VIGIL_MOUNT_TRIAGE_JSON_OUT="$run/usb-triage.json"
 
 "$python_bin" "$core" mounts-clear || exit 1
 cleanup() {
-    local status=$?
+    local status=$? release_ok=1
     trap - EXIT INT TERM
     vigil_workflow_step 10 running
-    if ! "$python_bin" "$core" mounts-clear; then
-        VIGIL_STEP_WORKFLOW=0 VIGIL_USB_WORKFLOW=0 bash "$script_root/analyse/vigil_usb_umount.sh" || status=1
+    if ! "$python_bin" "$core" mounts-clear 2>/dev/null; then
+        VIGIL_FULL_SCAN=1 VIGIL_STEP_WORKFLOW=0 VIGIL_USB_WORKFLOW=0 bash "$script_root/analyse/vigil_usb_umount.sh" || { status=1; release_ok=0; }
     fi
     if ! "$python_bin" "$core" mounts-clear; then
+        release_ok=0
         echo "$(vigil_text "Démontage non confirmé." "Unmount was not verified.")" >&2
         status=1
         vigil_workflow_step 10 failed
+    elif [ "$release_ok" -eq 0 ]; then
+        vigil_workflow_step 10 partial
     else
         vigil_workflow_step 10 ok
     fi
-    if [ "$status" -eq 0 ] || [ "$status" -eq 2 ]; then
+    if [ "$release_ok" -eq 1 ]; then
         echo "$(vigil_text "Libération du support confirmée." "USB release verified.")" | tee -a "$run/update.log"
     fi
     exit "$status"
