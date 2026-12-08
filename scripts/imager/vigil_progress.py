@@ -65,7 +65,7 @@ def human_size(value):
 
 class Progress(TransferProgress):
     def __init__(self, label, total, *, context=None):
-        super().__init__(label, total, human_size, quiet_success=graphical_acquisition(), context=context)
+        super().__init__(label, total, human_size, quiet_success=graphical_acquisition() or os.environ.get("VIGIL_ACQUISITION_WORKFLOW") == "1", context=context)
 
 
 @contextmanager
@@ -85,12 +85,17 @@ def indeterminate(label, *, clock=time.monotonic, notice=None, context=None):
             if notice:
                 rows = Group(rows, information_panel(tr("Informations complémentaires", "Additional information"), Text(notice)))
             return operation_frame("VIGIL / " + label.upper(), rows)
+    elif os.environ.get("VIGIL_ACQUISITION_WORKFLOW") == "1":
+        if notice:
+            from vigil.render_client import send
+            if not send({"type": "notice", "text": notice}):
+                print(notice, flush=True)
     else:
         if notice:
             print("\n" + notice, flush=True)
         print("\n" + (accent(heading) if interactive(sys.stdout) else heading), flush=True)
     with LiveActivity(label, stream=sys.stdout, clock=clock, dashboard=dashboard,
-                      quiet_success=graphical,
+                      quiet_success=graphical or os.environ.get("VIGIL_ACQUISITION_WORKFLOW") == "1",
                       formatter=lambda state, elapsed, dots:
                       (None, label + dots + " | " + duration(elapsed))) as activity:
         yield
