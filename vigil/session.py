@@ -506,11 +506,94 @@ def session_frame(title):
         session_panel(title, output.getvalue().splitlines())
 
 
+def show_shutdown_workflow(report, path):
+    """Render the already recorded shutdown checks, never repeat them."""
+    from rich.console import Console, Group
+    from rich.text import Text
+    from .render_session import WorkflowDisplay
+    from .terminal_panels import operation_frame, key_values
+
+    tr = lambda fr, en: en if report["language"] == "en" else fr
+    console = Console(color_system=None if "NO_COLOR" in os.environ else "auto",
+                      markup=False, highlight=False)
+    display = WorkflowDisplay([
+        tr("Fin des opérations suivies", "Tracked operations ended"),
+        tr("Fermeture de la session", "Session closure"),
+        tr("Vérification des montages", "Mount verification"),
+        tr("Restitution des protections USB", "USB protection recovery"),
+        tr("Bilan et journal de fermeture", "Summary and shutdown journal"),
+    ], console)
+    status = report["exit_status"]
+    mounts = report["mounts"]
+    hotplug = report.get("recovery_retry", report["hotplug"])
+    if hotplug["status"] == "pending" and report.get("receipt"):
+        hotplug = read_receipt(Path(report["receipt"]), wait=0)
+    # This view is retrospective: a recorded wait is not a failed operation.
+    states = [row.get("state") for row in hotplug.get("devices", [])]
+    recovery_state = (
+        "ok" if hotplug["status"] == "complete" and all(state in {"restored", "absent"} for state in states)
+        else "skipped" if hotplug["status"] in {"other_session", "not_activated", "not_installed"}
+        else "partial" if hotplug["status"] in {"pending", "unavailable"} else "failed"
+    )
+    for index, state, lines in (
+        (1, "ok" if status == 0 else "partial",
+         [tr("Opération active à la fermeture", "Operation active at exit") + f" · {clean(value)}"
+          for value in report.get("operations_at_exit", [])]),
+        (2, "ok" if status == 0 else "failed",
+         [tr("Code de sortie", "Exit code") + f" · {status}"] +
+         ([clean(report["error"])] if report["error"] else [])),
+        (3, "ok" if mounts["status"] == "clear" else "failed",
+         [tr("/investigation et /stockage sont démontés.", "/investigation and /stockage are unmounted.")]
+         if mounts["status"] == "clear" else
+         [tr("Montages Vigil à vérifier.", "Check the Vigil mounts."), clean(mounts.get("detail", ""))]),
+    ):
+        display.step({"index": index, "state": state, "lines": lines})
+    display.step({"index": 4, "state": recovery_state})
+    output = StringIO()
+    with redirect_stdout(output):
+        retry = show_hotplug(hotplug, tr)
+    display.output(output.getvalue().splitlines())
+    display.step({"index": 5, "state": "ok" if path is not None else "partial"})
+    summary = []
+    for key, label in (
+        ("session", tr("Session", "Session")), ("version", tr("Version", "Version")),
+        ("closed_at", tr("Fermeture", "Closed")), ("operator", tr("Opérateur", "Operator")),
+        ("case", tr("Affaire", "Case")), ("snapshot", tr("Instantané initial", "Initial snapshot")),
+        ("journal", tr("Journal de session", "Session journal")),
+    ):
+        if report.get(key):
+            summary.append((label, clean(report[key])))
+    summary.extend([
+        (tr("Supports rétablis", "Devices restored"), str(states.count("restored"))),
+        (tr("Supports absents", "Devices absent"), str(states.count("absent"))),
+        (tr("Non confirmés", "Unconfirmed"), str(states.count("error") + states.count("unverified"))),
+        (tr("Rapport", "Report"), str(path) if path is not None else tr("Non enregistré", "Not saved")),
+    ])
+    if "duration" in report:
+        summary.append((tr("Durée de session", "Session duration"), f"{report['duration']} s"))
+    for previous in report.get("previous_unresolved", []):
+        summary.append((tr("Session antérieure à vérifier", "Previous session needs review"), clean(previous)))
+    summary.append((tr("Périmètre", "Scope"),
+                    tr("Modes et exclusions enregistrés par Vigil ; règles OS conservées.",
+                       "Modes and exclusions recorded by Vigil; OS rules retained.")))
+    display.flush_logs()
+    outcome = tr("Terminé", "Completed") if all(state in {"ok", "skipped"} for state in display.states) else tr("Incomplet ou à vérifier", "Incomplete or needs review")
+    console.print(operation_frame(tr("VIGIL / BILAN FINAL", "VIGIL / FINAL SUMMARY"),
+                  Group(key_values([(tr("Résultat", "Result"), outcome),
+                                    (tr("Code de sortie de la session", "Session exit code"), str(status))]),
+                        display.frame(final=True), key_values(summary))))
+    return mounts, hotplug, retry, status
+
+
 def show_report(report, path, *, interactive):
     def tr(fr, en):
         return en if report["language"] == "en" else fr
 
     show_logo()
+    if sys.stdout.isatty() and os.environ.get("TERM", "dumb") != "dumb" and os.environ.get("VIGIL_EMBEDDED_TERMINAL") != "1":
+        mounts, hotplug, retry, status = show_shutdown_workflow(report, path)
+        shutdown_prompt(report, path, tr, mounts, hotplug, retry, status, interactive)
+        return
     title = tr("VIGIL / NETTOYAGE ET RESTAURATION SYSTÈME", "VIGIL / SESSION CLEANUP & SYSTEM RECOVERY")
     if not sys.stdout.isatty() or os.environ.get("TERM", "dumb") == "dumb" or os.environ.get("VIGIL_EMBEDDED_TERMINAL") == "1":
         print(title)
@@ -567,6 +650,10 @@ def show_report(report, path, *, interactive):
             print(f"\n{tr('Rapport', 'Report')} · {path}")
         else:
             print(tr("Rapport non enregistré sur disque.", "Report was not saved to disk."))
+    shutdown_prompt(report, path, tr, mounts, hotplug, retry, status, interactive)
+
+
+def shutdown_prompt(report, path, tr, mounts, hotplug, retry, status, interactive):
     if not interactive:
         return
     try:
