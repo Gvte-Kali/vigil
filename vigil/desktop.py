@@ -282,14 +282,13 @@ class Workspace(QMainWindow):
         mount_layout.addLayout(mount_heading)
         mount_icon = QLabel()
         mount_icon.setPixmap(self.action_icon("hard-drive", ACCENT).pixmap(18, 18))
-        mount_heading.addWidget(mount_icon)
+        self.case_title.setStyleSheet("font-size: 20px; font-weight: 700;")
+        mount_heading.addWidget(self.case_title, 1)
         mount_title = QLabel()
         mount_title.setObjectName("mountControlTitle")
         self.bind(mount_title.setText, "Montage / Démontage", "Mount / Unmount")
+        mount_heading.addWidget(mount_icon)
         mount_heading.addWidget(mount_title)
-        mount_heading.addSpacing(12)
-        self.case_title.setStyleSheet("font-size: 15px; font-weight: 700;")
-        mount_heading.addWidget(self.case_title, 1)
         policy = QLabel("[RO]")
         policy.setObjectName("mountPolicy")
         self.bind(policy.setToolTip, "Politique d’investigation : lecture seule",
@@ -312,10 +311,10 @@ class Workspace(QMainWindow):
         self.image_format.setEnabled(False)
         self.bind(self.image_format.setAccessibleName, "Format de l’image", "Image format")
         self.mount_image.toggled.connect(self.image_format.setEnabled)
+        mount_options.addStretch(1)
         mount_options.addWidget(self.mount_usb)
         mount_options.addWidget(self.mount_image)
         mount_options.addWidget(self.image_format)
-        mount_options.addStretch()
         mount_actions = mount_options
         self.case_action_button(mount_actions, "Monter", "Mount", self.request_mount, "plug", "cyan")
         self.case_action_button(mount_actions, "Démonter", "Unmount", self.request_unmount, "log-out", "warning")
@@ -325,7 +324,7 @@ class Workspace(QMainWindow):
         self.investigation_mount = QLabel()
         self.investigation_mount.setTextFormat(Qt.TextFormat.PlainText)
         self.investigation_mount.setWordWrap(True)
-        mount_heading.insertWidget(mount_heading.count() - 1, self.investigation_mount, 1)
+        mount_options.insertWidget(0, self.investigation_mount)
         self.case_workspace_page = case_workspace.parentWidget()
         self.case_navigation, self.case_pages = self.workspace_tabs(case_workspace, "Vues de l’affaire", "Case views")
 
@@ -355,11 +354,6 @@ class Workspace(QMainWindow):
         self.case_details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.case_details.hide()
         management.addWidget(self.case_details)
-        self.case_mount_details = QLabel()
-        self.case_mount_details.setTextFormat(Qt.TextFormat.PlainText)
-        self.case_mount_details.setWordWrap(True)
-        self.case_mount_details.hide()
-        management.addWidget(self.case_mount_details)
         # Two compact rows keep long translated labels usable at small widths.
         case_actions = QHBoxLayout()
         management.addLayout(case_actions)
@@ -1522,9 +1516,7 @@ class Workspace(QMainWindow):
             return
         self.case_details.clear()
         self.case_details.setVisible(bool(self.active_case_id))
-        self.case_mount_details.setVisible(bool(self.active_case_id))
         if not self.active_case_id:
-            self.case_mount_details.clear()
             return
         tr = self.tr_pair
         try:
@@ -1548,7 +1540,6 @@ class Workspace(QMainWindow):
         if row.get('description'):
             lines.append(f"{tr('Description', 'Description')} : {row['description']}")
         self.case_details.setText('\n'.join(lines))
-        self.case_mount_details.setText(self.investigation_mount.text())
 
     def refresh_evidence(self, *_):
         self.update_case_label()
@@ -2701,9 +2692,6 @@ class Workspace(QMainWindow):
         self.investigation_mount.setText("\n".join([f"/investigation  ·  {state}", *sources]))
         color = "#80D7A4" if entries and all(row[3] == "ro" for row in entries) else "#EBC47A"
         self.investigation_mount.setStyleSheet(f"color: {color}; padding: 4px;")
-        if self.active_case_id:
-            self.case_mount_details.setText(self.investigation_mount.text())
-            self.case_mount_details.setStyleSheet(f"color: {color};")
         self.case_toolbar.setFixedHeight(self.case_header.sizeHint().height() + 16)
 
     def request_footer_unmount(self, zone):
