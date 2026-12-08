@@ -1029,3 +1029,13 @@ les progressions mesurables des scripts. Généralisation via le moteur commun
 31be99a, 7acf889, 483075c, daa9625 ; tests ajoutés/adaptés 1915467, a227e86.
 Tests automatiques de ces changements non exécutés par l’assistant ; recette
 transversale, annulation du clonage et scripts historiques à confirmer.
+
+8 décembre 2026 — recette transversale, référence 25b9bee
+État de la checklist renseignée avant la demande de migration antivirus :
+OK : détection USB, SHA-256 montage et démontage, recensement, copie RAW,
+SHA-256 RAW et cible clonage, progression ClamAV et contrôles mesurables.
+Remarque utilisateur : absence de barre pendant le SHA-256 du montage appréciée.
+La ligne de synchronisation était commune aux deux groupes de la checklist ;
+pas de validation indépendante supplémentaire déduite pour les deux parcours.
+Migration graphique AV livrée ensuite : onze étapes et verdict du rapport existant.
+Tests synthétiques ajoutés, exécution CI et nouvelle recette AV non confirmées.
