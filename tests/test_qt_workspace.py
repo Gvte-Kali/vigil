@@ -894,12 +894,18 @@ class WorkspaceTest(unittest.TestCase):
             self.assertEqual(len(page.findChildren(QFrame, "caseSectionDivider")), 3)
             buttons = page.findChildren(QPushButton)
             self.assertEqual(len(buttons), 8)
+            from vigil.action_card import ActionCard
+            actions = page.findChildren(ActionCard)
+            self.assertEqual(len(actions), 4)
+            self.assertTrue(all(card.description.text() for card in actions))
             for button in buttons:
                 self.assertFalse(button.icon().isNull(), button.text())
-                self.assertLessEqual(button.maximumWidth(), 320)
-                self.assertGreaterEqual(button.minimumHeight(), 36)
-                self.assertIn(button.property("caseActionRole"),
-                              {"cyan", "violet", "warning", "blue", "green"})
+                if not isinstance(button, ActionCard):
+                    self.assertLessEqual(button.maximumWidth(), 320)
+                    self.assertGreaterEqual(button.minimumHeight(), 36)
+                    self.assertIn(button.property("caseActionRole"),
+                                  {"cyan", "violet", "warning", "blue", "green"})
+            self.assertTrue(all(cards[1].isAncestorOf(card) or cards[2].isAncestorOf(card) for card in actions))
             controls = window.findChild(QFrame, "mountControlBox")
             self.assertIsNotNone(controls)
             for radio in (window.mount_usb, window.mount_image):
@@ -990,7 +996,7 @@ class WorkspaceTest(unittest.TestCase):
                 self.assertNotIn("/dev/loop7p1", window.investigation_mount.text())
             self.close_workspace(window)
 
-    def test_startup_requires_an_operator_and_locks_the_choice(self):
+    def test_startup_requires_an_operator_and_guards_changes(self):
         from vigil.desktop import Workspace
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1005,7 +1011,20 @@ class WorkspaceTest(unittest.TestCase):
                 self.assertTrue(window.choose_session_operator())
             self.assertEqual(window.require_operator(), "Alice")
             self.assertFalse(window.operator.isEnabled())
+            self.assertTrue(window.manage_operator_button.isEnabled())
+            self.assertEqual(window.manage_operator_button.text(), "Alice")
             self.assertEqual(window.active_case_id, "")
+            with patch.object(window, "session_operator_input", return_value=("Bob", True)):
+                self.assertTrue(window.select_analyst())
+            self.assertEqual(window.require_operator(), "Bob")
+            self.assertEqual(window.manage_operator_button.text(), "Bob")
+            window.active_case_id = "fixture"
+            with patch.object(window, "notify") as notice, patch.object(window, "session_operator_input") as picker:
+                self.assertFalse(window.select_analyst())
+                notice.assert_called_once()
+                picker.assert_not_called()
+            self.assertEqual(window.require_operator(), "Bob")
+            window.active_case_id = ""
             self.close_workspace(window)
 
     def test_entity_form_preserves_legacy_metadata_and_validates_logo(self):
