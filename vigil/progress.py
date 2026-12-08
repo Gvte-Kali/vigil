@@ -241,7 +241,7 @@ class LiveActivity:
 
 def progress_bar(processed, total):
     filled = max(0, min(10, processed * 10 // total)) if total else 10
-    return "━" * filled + "─" * (10 - filled)
+    return "█" * filled + "░" * (10 - filled)
 
 
 class TransferProgress:
@@ -325,7 +325,10 @@ class TransferProgress:
             return
         bar = ""
         if self.tty and shutil.get_terminal_size((80, 24)).columns >= 58:
-            bar = " [" + progress_bar(processed, self.total) + "]"
+            cells = progress_bar(processed, self.total)
+            if "NO_COLOR" not in os.environ:
+                cells = "\033[92m" + cells + "\033[96m"
+            bar = " [" + cells + "]"
         text = f"{self.label}{bar} {percent:.1f} % · {volume}"
         elapsed = now - self.start
         if elapsed >= 3 and processed > 0:
