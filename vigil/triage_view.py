@@ -144,11 +144,25 @@ def triage_frame(step, title, lines, *, french, compact_prompt=False, prompt_onl
         frame_title = "VIGIL / " + title
     if compact_prompt and step in instructions:
         prompt = Text(instructions[step][0 if french else 1], style="bold bright_yellow")
-        prompt.append(" ▌", style="bold blink bright_yellow")
-        body = Group(prompt, *(Text(action.plain, style="bold bright_yellow" if "›" in action.plain else "grey70") for action in actions))
+        action_lines = []
+        cursor_added = False
+        for action in actions:
+            is_input = "›" in action.plain
+            line = Text(action.plain, style="bold bright_yellow" if is_input else "grey70")
+            if is_input:
+                line.append(" ▌", style="bold blink bright_yellow")
+                cursor_added = True
+            action_lines.append(line)
+        if not cursor_added:
+            prompt.append(" ▌", style="bold blink bright_yellow")
+        body = Group(prompt, *action_lines)
         action_panel = Panel(body, title="ACTION REQUISE" if french else "ACTION REQUIRED", border_style="bright_yellow", box=ROUNDED, padding=(0, 1))
         if prompt_only:
             return action_panel
+        if step == "5/7" and info:
+            summary = Panel(Group(*info), title=heading, title_align="left",
+                            border_style="grey50", box=ROUNDED, padding=(0, 1))
+            return Group(summary, operation_frame(frame_title, Group(*parts)), action_panel)
         return Group(operation_frame(frame_title, Group(*parts), information=[(heading, Group(*info))] if info else []), action_panel)
     return operation_frame(
         frame_title,
