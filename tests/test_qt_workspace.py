@@ -876,6 +876,45 @@ class WorkspaceTest(unittest.TestCase):
                                 for i in range(window.case_navigation.count())))
             self.close_workspace(window)
 
+    def test_case_management_cards_and_mount_controls(self):
+        from PySide6.QtWidgets import QFrame, QLabel, QPushButton
+        from vigil.desktop import Workspace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prefs = QSettings(str(root / "prefs"), QSettings.Format.IniFormat)
+            prefs.setValue("language", "fr")
+            window = Workspace(prefs, root / "cases.sqlite")
+            page = window.case_management_page
+            cards = page.findChildren(QFrame, "caseSectionCard")
+            self.assertEqual(len(cards), 3)
+            expected = ["Gestion de l’affaire", "Importation", "Exportation"]
+            self.assertEqual([card.findChild(QLabel, "caseSectionTitle").text()
+                              for card in cards], expected)
+            self.assertEqual(len(page.findChildren(QFrame, "caseSectionDivider")), 3)
+            buttons = page.findChildren(QPushButton)
+            self.assertEqual(len(buttons), 8)
+            for button in buttons:
+                self.assertFalse(button.icon().isNull(), button.text())
+                self.assertLessEqual(button.maximumWidth(), 320)
+                self.assertGreaterEqual(button.minimumHeight(), 36)
+                self.assertIn(button.property("caseActionRole"),
+                              {"cyan", "violet", "warning", "blue", "green"})
+            controls = window.findChild(QFrame, "mountControlBox")
+            self.assertIsNotNone(controls)
+            for radio in (window.mount_usb, window.mount_image):
+                self.assertTrue(controls.isAncestorOf(radio))
+                self.assertFalse(radio.icon().isNull())
+            self.assertTrue(controls.isAncestorOf(window.image_format))
+            self.assertEqual(controls.findChild(QLabel, "mountPolicy").text(), "[RO]")
+            self.assertEqual(len(controls.findChildren(QPushButton)), 2)
+            window.change_language("en")
+            self.assertEqual([card.findChild(QLabel, "caseSectionTitle").text()
+                              for card in cards], ["Case management", "Import", "Export"])
+            self.assertEqual(controls.findChild(QLabel, "mountControlTitle").text(),
+                             "Mount / Unmount")
+            self.close_workspace(window)
+
     def test_case_mount_kind_is_exclusive_and_raw_never_launches_usb(self):
         from vigil.desktop import Workspace
 
