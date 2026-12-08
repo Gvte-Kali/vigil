@@ -1001,3 +1001,10 @@ Retour utilisateur : tout est bon ; quatre essais marqués validés.
 [x] Montage RW et bilan final.
 Bilan : 4 réussis, 0 anomalie, 0 non testé sur la recette ciblée.
 Démontage /stockage, recensement manuel, sélecteur Textual et inspection RAW restent à recetter. Recette des modules d’analyse reportée à la demande de l’utilisateur. Aucun résultat CI nouveau déclaré.
+
+8 décembre 2026 — recette Parrot natif, commit déclaré 8c1c173
+[x] Démontage stockage RW : quatre contrôles validés.
+[x] Sélecteur Textual : cinq contrôles validés ; rendu des scripts lancés depuis TUI à améliorer, aucune modification demandée avant proposition.
+[ ] Recensement manuel : non testé, reporté avec les modules.
+[ ] Inspection RAW : non testée, reportée après changements GUI.
+Changements GUI livrés ensuite : onglet Affaire, séparation visuelle de l’explorateur, radio USB/image avec RAW et refus explicite du montage image. Tests Qt adaptés et ajoutés, non exécutés par l’assistant ; recette ouverte.
