@@ -37,7 +37,10 @@ Priorité utilisateur : stabiliser les scripts existants et uniformiser leur ren
 - [x] Triage : ordre des informations, prompt jaune et curseur au niveau de la saisie validés.
 - [ ] Triage : mettre davantage en valeur capacité, nom de volume et type de partition ; sélection multiple et annulation non confirmées dans cette recette.
 - [x] Montage /stockage : correctif de saisie validé sur Parrot natif le 8 décembre 2026, version de référence `8c1c173` (commit local non relevé). Les quatre essais ciblés sont réussis : saisie visible, R/Q et Retour arrière, confirmation OUI/YES et refus, montage RW et bilan. Correctifs `0e9d7ae`, `f43aa44`, `bede072`, `ca16ecd` ; test synthétique ajouté `6174fc7`, résultat CI distinct à confirmer.
-- [ ] Suite de la recette prioritaire : démontage /stockage, recensement manuel, sélecteur Textual et inspection RAW. Les modules d’analyse, dont bureautique et images, sont retirés de la checklist immédiate à la demande de l’utilisateur ; leur fonctionnement et leur recette seront repris séparément, sans validation anticipée.
+- [x] Démontage /stockage : recette utilisateur sur Parrot natif `8c1c173`, avancement, logs, bilan, sortie 0 et absence de montage résiduel validés.
+- [x] Sélecteur Textual : premier clic, double-clic, clavier, stabilité et petit terminal validés sur `8c1c173` ; rendu des scripts dans la TUI à améliorer, proposition à soumettre avant modification.
+- [ ] Inspection RAW : recette reportée après réorganisation GUI. Recensement manuel reporté avec les modules d’analyse.
+- [ ] GUI Qt : onglet Affaire centralisant choix/création/fermeture/import/export, séparation des contenus de l’affaire et supports RO, choix exclusif USB/image et format RAW (`aa9783d`, `4fcf8d4`, `fa24aa7`), tests adaptés (`45c2ab7`) ; recette et CI à confirmer. Montage RAW toujours bloqué, inspection sans montage préservée. Les modules d’analyse, dont bureautique et images, sont retirés de la checklist immédiate à la demande de l’utilisateur ; leur fonctionnement et leur recette seront repris séparément, sans validation anticipée.
 - [ ] Analyses bureautique/images : migration graphique livrée (`0469764`, `3c5f24a`, `eabb8ef`) ; tests et recette à confirmer, conserver le parcours historique. 
 
 
