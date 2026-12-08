@@ -284,7 +284,9 @@ def serve(source, console, *, live_factory=Live, acknowledge=None):
                             status = phrase("Annulé", "Cancelled")
                         workflow.extra = None
                         current = operation_frame(phrase("VIGIL / BILAN FINAL", "VIGIL / FINAL SUMMARY"),
-                            Group(key_values([(phrase("Résultat", "Result"), status), (phrase("Code de sortie", "Exit code"), code), *workflow.summary]), workflow.frame(final=True)))
+                            Group(key_values([(phrase("Résultat", "Result"), status), (phrase("Code de sortie", "Exit code"), code)]),
+                                  workflow.frame(final=True),
+                                  key_values(workflow.summary) if workflow.summary else Text("")))
                         workflow = None
                     elif kind == "workflow-finish" and workflow is not None:
                         workflow.flush_logs()
