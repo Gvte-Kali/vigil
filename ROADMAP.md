@@ -34,6 +34,7 @@ Dernière validation des lots stockage, commit `ff15cdc` : 366 tests locaux réu
 - [x] Clonage : identification des supports validée sur `1ae0e96` (5/5 : rôles source/cible dans les deux triages et sélections, modèle/capacité/chemin pendant la copie et au bilan).
 - [x] Clonage : recette ciblée `6ed1ed2` : confirmation ECRASER seule, absence du caractère parasite et barre verte épaisse validées (3/3).
 - [ ] Clonage : recette d’annulation avant écriture et CI encore à confirmer.
+- [ ] Acquisition RAW et clonage : suppression de la durée redondante sur la ligne Activité pendant la synchronisation, durée dédiée conservée ; recette ciblée à confirmer.
 - [ ] Standard graphique transversal : barre verte épaisse partagée pour toutes les progressions mesurables du moteur terminal, transferts et triage (`31be99a`, `7acf889`, `483075c`, `daa9625`), tests adaptés (`1915467`, `a227e86`). Vérifier les scripts historiques au fil de leur migration, et la TUI séparément. Aucune progression fictive pour les activités indéterminées.
 
 ### Priorité et recette Parrot native — 8 décembre 2026
