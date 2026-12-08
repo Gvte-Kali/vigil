@@ -1039,3 +1039,13 @@ La ligne de synchronisation était commune aux deux groupes de la checklist ;
 pas de validation indépendante supplémentaire déduite pour les deux parcours.
 Migration graphique AV livrée ensuite : onze étapes et verdict du rapport existant.
 Tests synthétiques ajoutés, exécution CI et nouvelle recette AV non confirmées.
+
+8 décembre 2026 — recette antivirus Parrot OS, commit b02b3cf
+20 validés, 1 fonctionnel à améliorer, 0 anomalie, 0 non testé.
+Validés : logo, nom du rapport, opérateur/profil, triage, sélection,
+avancement après montage, barre verte, compteurs, absence de doublons,
+transition ClamAV, YARA, journaux, démontage, étape PDF, bilan, PDF disponible,
+Standard, Approfondi, affaire sans démontage, verdict suspects/malveillants.
+À améliorer : cadre moteur/signatures au-dessus de la progression.
+Demande supplémentaire : SHA-256 complet pour le parcours automatique.
+Correctifs 5cdff52, 8779ff0, e24040d livrés ; nouvelle recette et CI non confirmées.
