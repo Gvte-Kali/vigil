@@ -20,7 +20,9 @@ action="$1"
 TRIAGE_DIR="$2"
 shift 2
 # Each bridge invocation owns its renderer. Finish it before returning to Python.
-trap 'vigil_render_release; vigil_render_service_close' EXIT
+if [ "${VIGIL_RAW_WORKFLOW:-0}" != 1 ]; then
+    trap 'vigil_render_release; vigil_render_service_close' EXIT
+fi
 
 acquisition_selection_panel() {
     TRIAGE_COMPACT_SELECTION=1 display_usb_devices_body "$1"
@@ -31,6 +33,10 @@ acquisition_selection_panel() {
 acquisition_menu() {
     local title=$1
     shift
+    if [ "${VIGIL_RAW_WORKFLOW:-0}" = 1 ]; then
+        vigil_triage_render "${ACQUISITION_MENU_STEP:-5/7}" "$title" "$@"
+        return
+    fi
     if vigil_triage_live; then
         local dimensions rows cols root python frame
         dimensions=$(vigil_render_dimensions) || dimensions=''
@@ -95,7 +101,9 @@ case "$action" in
         if [ "$DEVICE_NUM" -eq 0 ]; then
             vigil_style 93 "$(vigil_text 'Aucun périphérique admissible.' 'No eligible device.')"
         fi
-        if acquisition_menu "$title" acquisition_selection_panel "$title"; then
+        if [ "${VIGIL_RAW_WORKFLOW:-0}" = 1 ]; then
+            VIGIL_SELECTION_MENU_SHOWN=1 VIGIL_SELECTION_SILENT=1 select_usb_device "$prompt" || exit "$?"
+        elif acquisition_menu "$title" acquisition_selection_panel "$title"; then
             # Reuse the same input validation, but avoid the redundant legacy menu.
             VIGIL_SELECTION_MENU_SHOWN=1 select_usb_device "$prompt" || exit "$?"
         else
