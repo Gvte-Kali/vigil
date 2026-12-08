@@ -269,6 +269,29 @@ class RenderSessionTest(unittest.TestCase):
                 self.assertIn(prompt + " ▌", rendered)
                 self.assertEqual(rendered.count("▌"), 1)
 
+    def test_raw_workflow_prompt_and_cancel_use_one_live(self):
+        events = [
+            {"type": "workflow-start", "steps": ["Source", "Destination", "Confirmation", "Copy"]},
+            {"type": "triage", "step": "1/7", "title": "Source", "language": "en", "lines": []},
+            {"type": "workflow-step", "index": 1, "state": "ok"},
+            {"type": "workflow-step", "index": 2, "state": "running"},
+            {"type": "workflow-log", "index": 2, "lines": ["Local folder", "USB partition"]},
+            {"type": "workflow-prompt", "prompt": "Choice: ", "answer": "Q"},
+            {"type": "workflow-end", "code": 130},
+        ]
+        output = io.StringIO()
+        console = Console(file=output, width=100)
+        serve(io.StringIO("".join(json.dumps({"version": 1, **event}) + "\n" for event in events)),
+              console, live_factory=FakeLive)
+        self.assertEqual(len(FakeLive.instances), 1)
+        console.print(FakeLive.instances[0].frames[-2])
+        self.assertIn("Choice:", output.getvalue())
+        self.assertIn("[WAIT]", output.getvalue())
+        console.print(FakeLive.instances[0].frames[-1])
+        self.assertIn("[CANCEL]", output.getvalue())
+        self.assertIn("130", output.getvalue())
+        self.assertIn("USB partition", output.getvalue())
+
     def test_literal_values(self):
         frame = event_frame({"version": 1, "type": "result", "title": "Result",
                              "rows": [["Target", "[bold]name[/bold]"]]})
