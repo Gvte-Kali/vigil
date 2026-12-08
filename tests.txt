@@ -1049,3 +1049,19 @@ Standard, Approfondi, affaire sans démontage, verdict suspects/malveillants.
 À améliorer : cadre moteur/signatures au-dessus de la progression.
 Demande supplémentaire : SHA-256 complet pour le parcours automatique.
 Correctifs 5cdff52, 8779ff0, e24040d livrés ; nouvelle recette et CI non confirmées.
+
+8 décembre 2026 — recette finale antivirus, Parrot OS, commit f4da99d
+[x] Cadre informations au-dessus de la progression ClamAV.
+[x] SHA-256 complet au montage.
+[x] SHA-256 vérifié au démontage.
+[ ] Absence de statut différé : case utilisateur non cochée ; confirmée par
+le journal transmis (politique complète, étape 06 OK, empreintes identiques,
+214 fichiers, démontage 0 erreur).
+Profil Approfondi : 212 résultats ClamAV, 6 signatures malveillantes,
+1 archive chiffrée non inspectée, 0 erreur ClamAV ; bilan 6 menaces,
+19 suspects, 1 concordance inter-moteurs, couverture limitée, verdict infecté.
+PDF produit ; étapes 09 et 11 partielles ; 11/11 étapes traitées, 73 s,
+code de sortie 2 (couverture limitée, intégrité conforme).
+Recette graphique et politique complète validées dans le périmètre observé.
+CI non confirmée. Aucun identifiant personnel, chemin de dossier de recette
+ou empreinte de support reproduit dans ce journal public.
