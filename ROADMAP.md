@@ -1,6 +1,6 @@
 # Vigil 2.0 : roadmap consolidée et reste à faire
 
-Document de référence pour le développement et les tests de Vigil 2.0. État de référence : 6 décembre 2026 ; consolidation documentaire : 7 décembre 2026. Les éléments historiques non explicitement validés restent à arbitrer. Les phases P0 à P5 pilotent les priorités ; Docker et Podman restent en dernière phase.
+Document de référence pour le développement et les tests de Vigil 2.0. État de référence : 6 décembre 2026 ; consolidation documentaire : 7 décembre 2026. Les éléments historiques non explicitement validés restent à arbitrer. La refonte des workflows d’investigation est désormais prioritaire et bloquante ; les phases P0 à P5 historiques reprennent après sa validation. Docker et Podman restent en dernière phase.
 
 ## Statuts et règles de suivi
 
@@ -27,9 +27,63 @@ Conserver logo, Graphite/Cyan, FR/EN, accessibilité sans dépendance exclusive 
 
 Dernière validation des lots stockage, commit `ff15cdc` : 366 tests locaux réussis, 0 échec, 0 ignoré. Cinq workflows GitHub Actions au vert. La recette physique reste ouverte ; détail dans tests.txt.
 
-## P0. Clôturer les chantiers en cours
+## Priorité absolue — Refonte des workflows d’investigation (8 décembre 2026)
 
-- [ ] Priorité immédiate : harmoniser les scripts existants un par un, en commençant par l’acquisition RAW. Intégration de bout en bout livrée : session avant triage, sélections et confirmations, logs, copie/sync/SHA-256/finalisation, avertissement en cas de repli (`4771b9c`, `90ed231`, `b73e62c`, `331f3bb`, `e53d30b`, `37d1e21`). Recette utilisateur du 8 décembre : logo et panneau global visibles, blocage apparent au premier prompt ; descripteur d’événements non transmis au Bash identifié et corrigé (`a8fbdea`), test de transmission ajouté. Nouvelle recette et CI à confirmer. Le triage RAW initial a été retesté par l’utilisateur (quatre contrôles cochés) ; acquisition complète confirmée par l’utilisateur le 8 décembre (commit non précisé). Clonage : migration du parcours complet vers le même moteur livrée (`88fddc5`), confirmation d’écrasement explicite, test de refus avant ouverture bloc ajouté. Recette clonage rapportée : 5 validés, 1 fonctionnel à améliorer (identification des disques), 1 non testé ; identification enrichie modèle/capacité/chemin et titres source/cible sur triage et sélection livrés (`f0cb545`, `388d5cf`, `fad6fc3`). Recette ciblée utilisateur du 8 décembre sur `1ae0e96` : 5/5 contrôles d’identification source/cible validés. Derniers ajustements livrés : confirmation ECRASER seule, suppression du saut de ligne échappé (`f6504d8`), barre de copie verte épaisse (`d7aa754`). Recette utilisateur `6ed1ed2` : 3/3 ajustements validés (ECRASER seul, caractère parasite supprimé, barre verte épaisse). CI à confirmer ; autres Actions rapides à traiter ensuite. Icône USB de mise à jour des signatures livrée (`1985033`).
+Architecture cible approuvée par l’utilisateur : Vigil est un environnement forensique centré sur l’affaire, ses sources, ses preuves et ses résultats structurés. Construire les évolutions futures autour de ce socle, jamais en parallèle. Ce chantier est bloquant pour toutes les autres évolutions (P0–P5, migrations visuelles isolées, nouveaux modules, Kiosk, conteneurs). Les acquis, recettes ouvertes et tâches historiques restent conservés mais différés ; les corrections indispensables à la sécurité, à l’intégrité ou au déroulement de la refonte sont traitées dans ce cadre.
+
+### Décisions d’architecture validées
+
+- [x] Séparer moteurs spécialisés, workflows orchestrés, résultats structurés et rapports PDF consolidés.
+- [x] Conserver antivirus (deux profils et cinq verdicts existants) et entropie comme analyses utilisables ; réutiliser l’index du montage, retirer le recensement en tant qu’analyse indépendante après validation de son remplacement.
+- [x] Gros fichiers : filtre/indicateur d’exploration ; cryptographie, archives et formats : moteurs de recherche de données dissimulées/chiffrées ; bureautique : investigation documentaire ; images/audio/vidéo : investigation multimédia.
+- [x] Cible fonctionnelle : menaces, données dissimulées/chiffrées, documents, multimédia, chronologie, traces système, récupération, recherche d’indicateurs (IOC). Les nouveaux moteurs arrivent après le socle et la migration des moteurs historiques.
+- [x] Workflows prédéfinis et personnalisables, périmètres support/dossier/fichiers/preuves, résultats consultables dans l’affaire et l’explorateur, qualification humaine, rapports workflow/preuve/affaire régénérables sans réanalyse. Architecture générale approuvée ; détails à concevoir et recetter.
+
+### R1 — Audit et contrats (premier lot, avant toute modification métier)
+
+- [x] Inventaire initial des dix manifestes : archives, audio, bigfiles, census, clamav, crypto, entropy, images, office, videos ; scripts complémentaires de formats et visages identifiés.
+- [ ] Auditer implémentations, entrées/sorties, dépendances, privilèges, écritures, parcours GUI/TUI/CLI, rapports et tests ; cartographier réutilisation, adaptation et retrait.
+- [ ] Auditer Core/SQLite, index du montage, identité des sources, preuves, audit, exports et migration des affaires existantes.
+- [ ] Définir le contrat versionné moteur/workflow/résultat : identifiants stables, provenance, paramètres, versions/signatures, dates, état d’exécution, couverture, erreurs, observations, références de fichiers et empreintes ; séparer constat, gravité et qualification humaine.
+- [ ] Définir modèle de persistance et migrations réversibles, politique de lecture seule, confinement des analyseurs, limites de ressources et absence de transfert externe ; définir comportement support démonté/remplacé, annulation et reprise sûre.
+- [ ] Présenter le schéma et les critères de recette à l’utilisateur avant implémentation du socle.
+
+### R2 — Socle Core et résultats
+
+- [ ] Implémenter stockage des exécutions et résultats immuables/historiques, liaison affaire/source/fichier/preuve, requêtes et migrations testées ; réutiliser l’index sans double recensement.
+- [ ] Exposer résultats, filtres et qualification dans l’explorateur et l’affaire ; préserver export/import et audit.
+- [ ] Tester sur fixtures et affaires existantes : intégrité, provenance, isolation, migration, erreurs et absence d’écriture sur source.
+
+### R3 — Orchestration et première tranche verticale
+
+- [ ] Orchestrateur commun : sélection du périmètre, capacités/dépendances, plan d’exécution, progression réelle, annulation, états partiels, journalisation.
+- [ ] Première tranche de bout en bout proposée : entropie, de l’index au résultat dans l’affaire et au PDF de workflow ; valider avec l’utilisateur avant généralisation.
+- [ ] Intégrer ensuite l’antivirus existant sans régression de ses profils, verdicts, montages et rapports ; conserver les parcours historiques jusqu’à parité.
+
+### R4 — Migration des moteurs historiques
+
+- [ ] Mutualiser cryptographie/archives/formats, documents, multimédia ; exposer gros fichiers via filtres ; conserver entropie utilisable seule ou composée.
+- [ ] Retirer les seuls points d’entrée de recensement devenus redondants après validation de la couverture, sans supprimer l’indexation ni les données historiques.
+- [ ] Recette de chaque moteur, puis workflows prédéfinis ; aucun retrait avant remplacement testé.
+
+### R5 — Workflows personnalisables et UX
+
+- [ ] Éditeur : sélection, ordre, paramètres, périmètre, validation des dépendances, presets versionnés, sauvegarde/import/export.
+- [ ] Espaces Workflows/Résultats/Rapports liés à l’affaire ; GUI puis parité TUI/CLI sur le même Core ; FR/EN, accessibilité et moteur graphique existant.
+
+### R6 — Rapports consolidés
+
+- [ ] Générer PDF de workflow, fiche de preuve et rapport final d’affaire depuis les résultats persistés, sans relancer les analyses ; provenance, méthodologie, couverture, limites, intégrité, observations et audit.
+- [ ] Tester régénération, export complet, réimport, compatibilité historique et restitution hors ligne.
+
+### R7 — Extensions et clôture de la refonte
+
+- [ ] Ajouter progressivement chronologie, traces système, récupération et IOC selon pertinence et périmètre validés ; tests forensiques par lot.
+- [ ] Recette transversale Parrot, CI, parité, documentation FR/EN et validation utilisateur de la refonte avant reprise des autres chantiers.
+
+## P0. Clôturer les chantiers en cours (différé hors refonte)
+
+- [ ] Priorité historique (différée) : harmoniser les scripts existants un par un, en commençant par l’acquisition RAW. Intégration de bout en bout livrée : session avant triage, sélections et confirmations, logs, copie/sync/SHA-256/finalisation, avertissement en cas de repli (`4771b9c`, `90ed231`, `b73e62c`, `331f3bb`, `e53d30b`, `37d1e21`). Recette utilisateur du 8 décembre : logo et panneau global visibles, blocage apparent au premier prompt ; descripteur d’événements non transmis au Bash identifié et corrigé (`a8fbdea`), test de transmission ajouté. Nouvelle recette et CI à confirmer. Le triage RAW initial a été retesté par l’utilisateur (quatre contrôles cochés) ; acquisition complète confirmée par l’utilisateur le 8 décembre (commit non précisé). Clonage : migration du parcours complet vers le même moteur livrée (`88fddc5`), confirmation d’écrasement explicite, test de refus avant ouverture bloc ajouté. Recette clonage rapportée : 5 validés, 1 fonctionnel à améliorer (identification des disques), 1 non testé ; identification enrichie modèle/capacité/chemin et titres source/cible sur triage et sélection livrés (`f0cb545`, `388d5cf`, `fad6fc3`). Recette ciblée utilisateur du 8 décembre sur `1ae0e96` : 5/5 contrôles d’identification source/cible validés. Derniers ajustements livrés : confirmation ECRASER seule, suppression du saut de ligne échappé (`f6504d8`), barre de copie verte épaisse (`d7aa754`). Recette utilisateur `6ed1ed2` : 3/3 ajustements validés (ECRASER seul, caractère parasite supprimé, barre verte épaisse). CI à confirmer ; autres Actions rapides à traiter ensuite. Icône USB de mise à jour des signatures livrée (`1985033`).
 
 - [x] Clonage : identification des supports validée sur `1ae0e96` (5/5 : rôles source/cible dans les deux triages et sélections, modèle/capacité/chemin pendant la copie et au bilan).
 - [x] Clonage : recette ciblée `6ed1ed2` : confirmation ECRASER seule, absence du caractère parasite et barre verte épaisse validées (3/3).
@@ -56,11 +110,11 @@ Dernière validation des lots stockage, commit `ff15cdc` : 366 tests locaux réu
 - [x] Correctif UX Import / Export : rendre la description du bouton Exporter intégralement lisible dans la carte compacte, sans réintroduire l’export audit séparé ; recette FR/EN validée. Livré `fe8bc95` : description raccourcie FR/EN, périmètre de l’archive inchangé ; assertion `54ffd355`. Recette Parrot OS `e04651d` : 2/2 validés ; CI distincte à confirmer.
 - [x] Correctif UX Session : appliquer automatiquement la langue sélectionnée dès le changement FR/EN, sans attendre la validation de la session ; vérifier le dialogue et la propagation de la langue au lancement, en conservant la sélection analyste. Livré `fe8bc95` : changement immédiat de la langue, traduction des champs et infobulles, synchronisation des boutons de langue ; test `54ffd355`. Recette Parrot OS `e04651d` : 4/4 validés (application immédiate, textes et infobulles, analyste conservé, langue au lancement) ; CI distincte à confirmer.
 - [ ] Décision utilisateur : abandon de l’import des dossiers de projets Vigil 1.0, remplacé par le seul import public des archives Vigil 2.0. Les données existantes, schémas, chemins internes legacy-custody et lecture des archives contenant des fichiers historiques sont conservés pour ne pas casser les affaires actuelles. Retrait des points d’entrée livré ; import historique absent du gestionnaire Qt et export/import 2.0 validés sur `b3654e7`. Références résiduelles et CI à vérifier.
-- [ ] **Repenser le fonctionnement global des modules d’analyse avant toute nouvelle migration ou création.** Décision utilisateur du 8 décembre : suspendre l’harmonisation isolée des modules jusqu’à validation de la nouvelle organisation. Inventorier les modules existants et leurs contrats (entrées, périmètre, résultats, dépendances, rapports, index, droits), étudier les doublons et la mutualisation, définir avec l’utilisateur le parcours en affaire et autonome, l’interface et le contrat Core, puis planifier une migration progressive et des tests de non-régression. Ne supprimer aucun module existant ni engager de nouvelle architecture sans validation du périmètre. Les acquis et tests historiques restent conservés. Priorité immédiate confirmée après recette UX `e04651d` (6/6, aucune anomalie), le 8 décembre 2026. Première étape : inventaire et discussion de la logique actuelle, avant proposition et validation d’une organisation cible.
+- [ ] Refonte des modules d’analyse : voir exclusivement le chantier prioritaire R1–R7 ci-dessus ; architecture générale approuvée le 8 décembre 2026, détail des contrats à valider.
 
 ### Priorité et recette Parrot native — 8 décembre 2026
 
-Priorité utilisateur : stabiliser les scripts existants et uniformiser leur rendu via le moteur commun avant les nouveaux modules. Voir AGENTS.md. Recette sur `83613fe` : 5 validés, 1 fonctionnel avec amélioration souhaitée, 1 anomalie fonctionnelle, 6 non testés.
+Priorité historique (désormais différée hors refonte) : stabiliser les scripts existants et uniformiser leur rendu via le moteur commun avant les nouveaux modules. Voir AGENTS.md. Recette sur `83613fe` : 5 validés, 1 fonctionnel avec amélioration souhaitée, 1 anomalie fonctionnelle, 6 non testés.
 
 - [x] Montage investigation complet, démontage complet, montage rapide, démontage rapide, recensement automatique : cinq parcours validés (fonctionnement et rendu).
 - [x] Triage : ordre des informations, prompt jaune et curseur au niveau de la saisie validés.
@@ -176,11 +230,11 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 
 ## P2. Supervision, workflows personnalisés et recherche
 - [ ] Dashboard d’enquête avec état affaire, opérateur, protections, supports, étapes faites/restantes. Historique des exécutions, file durable, suivi CPU/RAM/E/S/espace, erreurs, annulation et nouvelle tentative ; reprise/checkpoint seulement où le contrat le garantit. Pas de daemon permanent côté Analyst par défaut.
-- [ ] **Éditeur de workflows dans une fenêtre** : l’utilisateur compose son scénario à partir de ses modules, au-delà de presets fixes. Sélection, ordre, paramètres, contrôle des dépendances/capacités, sauvegarde versionnée, import/export, réutilisation, annulation et reprise si sûre. Aucun privilège implicite, écriture sensible toujours confirmée, journal par étape. Ne pas commencer avant la stabilisation demandée.
+- [ ] Éditeur de workflows : intégré au chantier prioritaire R5 ci-dessus, à ne pas développer séparément.
 - [ ] Recherche globale/indexation, filtres/tableaux avancés, tags/annotations/favoris/collections, comparaison de preuves, inventaires et acquisitions. Prolonger la corrélation AV déjà disponible vers une fiche de preuve explicable (type apparent/réel, chemins, provenance, moteurs, limites), sans double comptage ni score opaque.
 
 ## P3. Modules DFIR supplémentaires
-- [ ] Après validation de la refonte globale des modules (P0), par lots : registre Windows et USB, EVTX, Prefetch/Amcache/Shimcache, LNK/Jump Lists, MFT/USN, miniatures, PE et BOOTSTAT ; puis navigateurs/SQLite, EXIF et journaux Linux selon périmètre validé. Préserver contexte, provenance, tests synthétiques et lecture seule. Pas de collecte de secrets hors périmètre probatoire autorisé.
+- [ ] Après validation de la refonte globale des modules (R1–R7), extensions complémentaires par lots, sans dupliquer les moteurs R7 : registre Windows et USB, EVTX, Prefetch/Amcache/Shimcache, LNK/Jump Lists, MFT/USN, miniatures, PE et BOOTSTAT ; puis navigateurs/SQLite, EXIF et journaux Linux selon périmètre validé. Préserver contexte, provenance, tests synthétiques et lecture seule. Pas de collecte de secrets hors périmètre probatoire autorisé.
 - [ ] Timeline multi-sources : provenance et nature des horodatages, UTC/fuseaux, filtres, export CSV/JSON et corrélation expliquée. Comparaison différentielle. Recherche de supprimés et récupération/carving guidé séparés des scans RO, sortie contrôlée vers /stockage, hash et traçabilité. IOC et rapports différentiels dans le backlog retenu ; STIX, Plaso/Timesketch et formats historiques supplémentaires à confirmer avant de les engager.
 
 ### Recette des nouveaux modules
@@ -203,7 +257,7 @@ Parrot OS, commit `b7a251b` : 5 validés, 1 anomalie sur 6 essais. Historique in
 
 ## Backlog historique à arbitrer (non engagé)
 
-- [ ] Décider du recensement automatique après montage, de la mutualisation de l'index avec les modules (conserver le mode autonome), des seuils d'entropie et de la qualification des extensions inconnues.
+- [ ] Recensement : décision remplacée par R1–R4 (index du montage réutilisé, analyse indépendante retirée après validation) ; seuils d’entropie et qualification des extensions inconnues à préciser dans ces lots.
 - [ ] Évaluer les modules complémentaires historiques : clés produit/BOOTSTAT, empreintes multi-algorithmes, SQLite/ESEDB, encodages, indexation avancée, Xbox/XTAF, MTP/Android, captures visuelles de custody. Toute collecte sensible reste strictement limitée au périmètre probatoire autorisé. Évaluer les dépendances avant engagement.
 - [ ] Vérifier les contrats historiques F01–F27 et la matrice de parité avant retrait de composants ; ne pas réintroduire les anciens parcours contradictoires.
 
