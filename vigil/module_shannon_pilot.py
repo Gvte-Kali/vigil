@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from itertools import islice
 
-from . import module_inputs, module_shannon, module_supervisor, storage
+from . import module_inputs, module_shannon, module_supervisor, storage, workflows, device_manager
 from .module_catalogue import Approval, Catalogue, manifest_digest
 
 MAX_READ = 1024**3
@@ -25,7 +25,7 @@ def _bounded(items):
     return items
 
 
-def _execute(state, case_id, operator, kind, targets, resolve, sample_bytes, budget):
+def _execute(state, case_id, operator, kind, targets, resolve, sample_bytes, budget, input_context, inventory_partial=False):
     manifest = module_shannon.MANIFEST
     catalogue = Catalogue([Approval(manifest.id, manifest.version, manifest_digest(manifest),
                                     "shannon_pilot", frozenset(manifest.capabilities))])
@@ -34,7 +34,8 @@ def _execute(state, case_id, operator, kind, targets, resolve, sample_bytes, bud
     return module_supervisor.execute(
         state, case_id, operator, manifest, {"kind": kind, "references": list(targets)},
         {"sample_bytes": sample_bytes}, provenance, catalogue=catalogue,
-        resolve=resolve, dispatch=module_shannon.ShannonPilot(budget))
+        resolve=resolve, dispatch=module_shannon.ShannonPilot(budget),
+        input_context=input_context, inventory_partial=inventory_partial)
 
 
 def _budget(max_read):
@@ -60,11 +61,12 @@ def run_copies(state, case_id, operator, evidence_ids, *, sample_bytes, max_read
                                            max_bytes=max_read, budget=budget) as item:
             yield replace(item, reference=reference)
 
-    return _execute(state, case_id, operator, "evidence", targets, resolve, sample_bytes, budget)
+    context = {ref: {"kind": "evidence", "evidence_id": eid} for ref, eid in targets.items()}
+    return _execute(state, case_id, operator, "evidence", targets, resolve, sample_bytes, budget, context)
 
 
 def run_indexed(state, case_id, operator, source_id, snapshot_id, files, *,
-                sample_bytes, max_read=MAX_READ):
+                sample_bytes, max_read=MAX_READ, inventory_partial=False):
     for identifier in (case_id, source_id, snapshot_id):
         module_inputs.check_id(identifier)
     budget = _budget(max_read)
@@ -85,4 +87,32 @@ def run_indexed(state, case_id, operator, source_id, snapshot_id, files, *,
                                               *targets[reference]) as item:
             yield replace(item, reference=reference)
 
-    return _execute(state, case_id, operator, "files", targets, resolve, sample_bytes, budget)
+    context = {ref: {"kind": "indexed", "source_id": source_id, "snapshot_id": snapshot_id,
+                     "partition_id": partition, "path_base64": base64.b64encode(path).decode()}
+               for ref, (partition, path) in targets.items()}
+    return _execute(state, case_id, operator, "files", targets, resolve, sample_bytes, budget,
+                    context, inventory_partial)
+
+
+def run_inventory(state, case_id, operator, source_id, snapshot_id, *, sample_bytes,
+                  partition=None, prefix=None, max_read=MAX_READ):
+    """Select all files in a bounded saved inventory, partition or directory.
+
+    Refuse oversized or empty scopes explicitly; never report a truncated
+    selection as complete. Larger inventories require a later paging design.
+    """
+    for identifier in (case_id, source_id, snapshot_id):
+        module_inputs.check_id(identifier)
+    if partition is not None:
+        module_inputs.check_id(partition)
+    if prefix is not None:
+        module_inputs.check_path(prefix)
+    with device_manager.device_lease(shared=True):
+        with storage.database(state) as connection:
+            storage.require_active_case(connection, case_id)
+            files, coverage = workflows.select_files(connection, (case_id, source_id, snapshot_id),
+                                                     partition=partition, prefix=prefix, paths=())
+            selected = _bounded((row["partition_id"], row["relative_path"]) for row in files)
+        return run_indexed(state, case_id, operator, source_id, snapshot_id, selected,
+                           sample_bytes=sample_bytes, max_read=max_read,
+                           inventory_partial=coverage == "partial")
