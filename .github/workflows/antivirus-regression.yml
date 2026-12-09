@@ -55,6 +55,8 @@ on:
       - "vigil/case_import.py"
       - "vigil/archive_index.py"
       - "vigil/workflows.py"
+      - "vigil/module_contract.py"
+      - "tests/test_module_contract.py"
       - "vigil/workflow_presets.py"
       - "vigil/workflow_report.py"
       - "vigil/case_review.py"
@@ -135,6 +137,7 @@ jobs:
           python -m unittest discover -s tests -p test_case_export.py -v
           python -m unittest discover -s tests -p test_case_import.py -v
           python -m unittest discover -s tests -p test_workflows.py -v
+          python -m unittest discover -s tests -p test_module_contract.py -v
           python -m unittest discover -s tests -p test_format_audit_characterization.py -v
           python -m unittest discover -s tests -p test_operation_presentation.py -v
           python -m unittest discover -s tests -p test_scan_progress.py -v

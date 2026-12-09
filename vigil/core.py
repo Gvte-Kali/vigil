@@ -6,8 +6,10 @@ from pathlib import Path, PurePosixPath
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from yaml.constructor import ConstructorError
+
+from .module_contract import ModuleContract
 
 
 class ManifestLoader(yaml.SafeLoader):
@@ -21,19 +23,31 @@ class ManifestLoader(yaml.SafeLoader):
 class Manifest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
-    schema_version: Literal[1]
-    api_version: Literal[1]
+    schema_version: Literal[1, 2]
+    api_version: Literal[1, 2]
     id: str = Field(pattern=r"^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$")
     version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
     name: str = Field(min_length=1)
     category: str = Field(min_length=1)
-    entrypoint: str
+    entrypoint: str | None = None
+    contract: ModuleContract | None = None
     dependencies: list[str] = Field(default_factory=list)
     capabilities: list[Literal["evidence.read", "results.write", "privileged.operation"]]
+
+    @model_validator(mode="after")
+    def version_contract(self):
+        if self.schema_version == 1 and self.api_version == 1 and self.entrypoint and self.contract is None:
+            return self
+        if (self.schema_version == 2 and self.api_version == 2 and self.contract is not None
+                and self.entrypoint is None and "privileged.operation" not in self.capabilities):
+            return self
+        raise ValueError("incompatible manifest, API, execution mode or capability")
 
     @field_validator("entrypoint")
     @classmethod
     def relative_script(cls, value):
+        if value is None:
+            return None
         path = PurePosixPath(value)
         if path.is_absolute() or ".." in path.parts or path.suffix not in {".sh", ".py"}:
             raise ValueError("expected a relative Bash or Python script")
@@ -71,7 +85,7 @@ def script_diagnostics():
 
     root = legacy_base()
     manifests, _ = discover(BUILTIN_MODULES)
-    entrypoints = {manifest.entrypoint for manifest in manifests.values()}
+    entrypoints = {manifest.entrypoint for manifest in manifests.values() if manifest.entrypoint}
     entrypoints.update({
         "scripts/analyse/vigil_census_mount_guard.py", "scripts/analyse/vigil_usb_mount.sh",
         "scripts/analyse/vigil_usb_umount.sh", "scripts/clamav/vigil_clamav_full_scan.sh",

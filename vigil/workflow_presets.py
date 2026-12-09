@@ -170,10 +170,6 @@ def run_preset(state, case_id, identifier, revision, source_id, snapshot_id, ope
 def list_global_presets(state):
     """Reusable definitions are local configuration, not case evidence."""
     with storage.database(state) as connection:
-        connection.execute("""CREATE TABLE IF NOT EXISTS global_workflow_presets (
-            id TEXT NOT NULL, revision INTEGER NOT NULL CHECK (revision > 0),
-            operator TEXT NOT NULL, created_at TEXT NOT NULL, document TEXT NOT NULL,
-            PRIMARY KEY (id, revision))""")
         return [{"id": row["id"], "revision": row["revision"],
                  "preset": parse_preset(row["document"])}
                 for row in connection.execute("""SELECT * FROM global_workflow_presets
@@ -182,7 +178,6 @@ def list_global_presets(state):
 
 def save_global_preset(state, operator, text, *, identifier=None, revision=None):
     document = parse_preset(text)
-    list_global_presets(state)
     with storage.database(state) as connection:
         storage.register_operator(connection, operator)
         if identifier is None:

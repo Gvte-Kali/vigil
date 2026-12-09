@@ -16,7 +16,7 @@ from . import evidence_layout
 from .inspection import investigation_mounts, list_evidence_directory, open_evidence_path
 
 ANTIVIRUS_CASE_NAME = "Scan antivirus"
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 APPLICATION_ID = 0x5649474C
 DELETED_CASES_DDL = """CREATE TABLE deleted_cases (
     case_id TEXT PRIMARY KEY REFERENCES cases(id), deleted_at TEXT NOT NULL
@@ -173,7 +173,12 @@ WORKFLOW_DDL = (
             REFERENCES indexed_files(case_id, source_id, snapshot_id, partition_id, relative_path)
     )""",
 )
-SCHEMA = (*SCHEMA_V6, *SOURCE_INDEX_DDL, *WORKFLOW_DDL)
+GLOBAL_WORKFLOW_PRESETS_DDL = """CREATE TABLE IF NOT EXISTS global_workflow_presets (
+    id TEXT NOT NULL, revision INTEGER NOT NULL CHECK (revision > 0),
+    operator TEXT NOT NULL, created_at TEXT NOT NULL, document TEXT NOT NULL,
+    PRIMARY KEY (id, revision)
+)"""
+SCHEMA = (*SCHEMA_V6, *SOURCE_INDEX_DDL, *WORKFLOW_DDL, GLOBAL_WORKFLOW_PRESETS_DDL)
 
 
 def default_database():
@@ -231,6 +236,8 @@ def database(path):
                 if version < 8:
                     for statement in WORKFLOW_DDL:
                         connection.execute(statement)
+                if version < 9:
+                    connection.execute(GLOBAL_WORKFLOW_PRESETS_DDL)
                 connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             elif app_id != APPLICATION_ID or version != SCHEMA_VERSION:
                 raise ValueError("unsupported Vigil database or schema version")

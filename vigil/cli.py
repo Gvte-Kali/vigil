@@ -478,7 +478,7 @@ def doctor_command():
 def list_modules(category: Optional[str] = typer.Option(None, help="Filter by module category.")):
     manifests, errors = discover(BUILTIN_MODULES)
     emit({"modules": [
-        manifest.model_dump() for manifest in manifests.values()
+        manifest.model_dump(exclude_none=True) for manifest in manifests.values()
         if category is None or manifest.category == category
     ], "errors": errors}, "modules.list")
     if errors:

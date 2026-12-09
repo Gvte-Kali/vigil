@@ -59,7 +59,7 @@ def analysis_command(state, case_id, operator, module_id, *, profile="standard",
         report_environment.append(f"VIGIL_LANG={interface_language}")
     manifests, _ = discover(BUILTIN_MODULES)
     module = manifests.get(module_id)
-    if module is None or module.category != "analysis" or set(module.capabilities) != {
+    if module is None or module.entrypoint is None or module.category != "analysis" or set(module.capabilities) != {
         "evidence.read", "results.write",
     }:
         raise ValueError("unsupported built-in analysis")

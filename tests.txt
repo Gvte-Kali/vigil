@@ -1386,3 +1386,11 @@ Livraison : catalogue global versionné, copie figée en affaire, interface Qt,
 commande run-preset --global-preset --consolidated, PDF de plan unique.
 Test de révision et PDF multi-étapes ajouté ; aucune exécution locale ni
 recette Qt physique effectuée pendant cette intervention. CI à confirmer.
+
+9 décembre 2026 — M1 et première migration M2
+Base distante 536ae39 récupérée par avance rapide. Contrat modulaire
+4/4 : découverte v2, refus d’un script v2, zéro distinct d’un booléen
+et d’une mesure inconnue, résultat partiel diagnostiqué, migration du
+catalogue global v8 créé à la demande vers v9 avec contrôles SQLite.
+Migration source 4/4, Core 4/4, workflows 13/13 et import 10/10.
+Aucune recette physique réalisée pour ce lot.
