@@ -395,3 +395,47 @@ class ModuleContractTest(unittest.TestCase):
                 self.assertEqual(storage.require_active_case(connection, "fixture")["name"], "Old")
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_artifacts").fetchone()[0], 0)
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+
+    def test_artifact_reconciliation_preserves_uncommitted_and_committed_bytes(self):
+        import io
+        import os
+        import fcntl
+        from vigil import module_artifacts, module_store
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            run = module_store.start_run(state, case, "Analyst", self.manifest(),
+                                         {"kind": "source", "references": ["source-1"]}, {},
+                                         {"method": "synthetic"})
+            artifact = module_artifacts.publish_artifact(state, case, run, "Analyst", "Fixture",
+                                                         io.BytesIO(b"abc"), max_bytes=3)
+            root = storage.case_storage_directory(state, case)
+            final = root / artifact["relative_path"]
+            self.assertTrue(module_artifacts.inspect_artifacts(state, case, run)["clean"])
+            pending = final.parent / (".pending-" + "a" * 32)
+            pending.write_bytes(b"partial")
+            orphan = final.parent / ("b" * 32)
+            orphan.write_bytes(b"uncommitted")
+            redundant = final.parent / (".pending-" + artifact["id"])
+            os.link(final, redundant)
+            with module_artifacts.artifact_directory(root, run) as fd:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                with self.assertRaises(BlockingIOError):
+                    module_artifacts.inspect_artifacts(state, case, run)
+            result = module_artifacts.inspect_artifacts(state, case, run)
+            self.assertEqual({row["name"]: row["state"] for row in result["issues"]},
+                             {pending.name: "uncommitted_pending", orphan.name: "orphan",
+                              redundant.name: "redundant_pending"})
+            self.assertFalse(result["clean"])
+            self.assertEqual(pending.read_bytes(), b"partial")
+            self.assertEqual(orphan.read_bytes(), b"uncommitted")
+            self.assertEqual(redundant.read_bytes(), b"abc")
+            final.unlink()
+            result = module_artifacts.inspect_artifacts(state, case, run)
+            self.assertIn({"name": artifact["id"], "state": "missing"}, result["issues"])
+            self.assertEqual(redundant.read_bytes(), b"abc")
+            with storage.database(state) as connection:
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_artifacts").fetchone()[0], 1)
