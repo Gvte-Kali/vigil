@@ -742,9 +742,12 @@ def analyze_evidence_entropy(
 
 @analysis.command("presets", cls=CompactCommand, help="List current case presets.",
                   epilog="Example: vigil analysis presets CASE_ID")
-def list_workflow_presets(case_id: str, db: DatabaseOption = None):
+def list_workflow_presets(case_id: str, all_revisions: Annotated[bool, typer.Option(
+    help="Include earlier saved revisions.",
+)] = False, db: DatabaseOption = None):
     with command():
-        emit(workflow_presets.list_presets(db or storage.default_database(), case_id), "analysis.presets")
+        emit(workflow_presets.list_presets(db or storage.default_database(), case_id,
+                                           all_revisions=all_revisions), "analysis.presets")
 
 
 @analysis.command("import-preset", cls=CompactCommand, help="Save a portable JSON preset as a case revision.",

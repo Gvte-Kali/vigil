@@ -39,7 +39,7 @@ class PresetDialog(QDialog):
         self.refresh()
 
     def refresh(self, selected=None):
-        rows = workflow_presets.list_presets(self.workspace.database_path, self.case_id)
+        rows = workflow_presets.list_presets(self.workspace.database_path, self.case_id, all_revisions=True)
         self.selection.blockSignals(True)
         self.selection.clear()
         self.selection.addItem(self.tr_pair("Nouveau plan", "New plan"))

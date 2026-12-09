@@ -206,6 +206,7 @@ class EntropyWorkflowTest(unittest.TestCase):
         second = workflow_presets.save_preset(self.state, self.case, "Analyst", json.dumps(document),
                                               identifier=first["id"], revision=1)
         self.assertEqual(second["revision"], 2)
+        self.assertEqual(self.run_cli("presets", self.case, "--all-revisions"), [first, second])
         with self.assertRaisesRegex(ValueError, "revision"):
             workflow_presets.save_preset(self.state, self.case, "Analyst", json.dumps(document),
                                          identifier=first["id"], revision=1)

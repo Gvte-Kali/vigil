@@ -1317,3 +1317,6 @@ des tailles, ordre réel de deux étapes, refus d’une révision obsolète
 et conservation des presets après réimport d’affaire. Vérification Qt
 hors écran du filtre et de la sauvegarde, de l’export et de l’import JSON.
 Recette sur support réel et intégration des autres moteurs R4 ouvertes.
+Complément : historique des révisions visible dans Qt et via
+`analysis presets --all-revisions`. Vérifié hors écran et sur le
+parcours CLI du test de plan. Workflows 10/10 et CLI 17/17.

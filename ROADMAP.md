@@ -179,7 +179,7 @@ avec `vigil analysis report-run CASE_ID RUN_ID DOSSIER`.
 Le schéma JSON v1 expose `version`, `name`, `directory` (relatif ou `null`)
 et une liste ordonnée `steps` composée d’objets `engine` et `sample_bytes`.
 Utiliser `vigil analysis import-preset`, `export-preset`, `presets` et `run-preset`
-ou le dialogue Qt « Plans de workflow ». Les rapports restent accessibles depuis les résultats.
+ou le dialogue Qt « Plans de workflow ». Les rapports restent accessibles depuis les résultats. Les anciennes révisions restent sélectionnables dans Qt et via `analysis presets --all-revisions`.
 
 ### R6 — Rapports consolidés
 

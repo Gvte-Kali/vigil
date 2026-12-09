@@ -98,12 +98,12 @@ def _revisions(connection, case_id):
     return revisions
 
 
-def list_presets(state, case_id):
+def list_presets(state, case_id, *, all_revisions=False):
     with storage.database(state) as connection:
         return [
-            {"id": identifier, "revision": latest, "preset": versions[latest]}
+            {"id": identifier, "revision": revision, "preset": versions[revision]}
             for identifier, versions in _revisions(connection, case_id).items()
-            for latest in (max(versions),)
+            for revision in (sorted(versions) if all_revisions else (max(versions),))
         ]
 
 
