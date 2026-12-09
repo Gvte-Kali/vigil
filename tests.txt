@@ -1477,3 +1477,14 @@ migration v12 et contrôle FK. Aucun test local exécuté ; CI à confirmer.
 Pas de génération PDF ni de recette physique pour ce lot. Rapport
 complet réservé au service M4 ; rendu et empreinte PDF M7.
 Prochain lot M2.4 après validation CI uniquement.
+
+9 décembre 2026 — M2.3, validation CI
+Antivirus regression 48317818974 réussie sur e53079b.
+
+9 décembre 2026 — M2.4, références dans les archives v8
+Graphe d13ad95, export cd2f69e, import b0c72f8, tests 72a4256,
+CI 7b52781. Tests ajoutés : aller-retour artefact (taille, SHA-256,
+permissions, remappage), sélections et qualifications figées,
+réexport après restauration, refus des orphelins sans destruction.
+Lecteurs v2–v7 conservés. Aucun test local exécuté ; CI à confirmer.
+Pas de recette physique ni de changement du schéma SQLite v13.
