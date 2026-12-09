@@ -1463,3 +1463,17 @@ idempotence. Pas de test local ni de coupure électrique réelle ; CI
 complémentaire à confirmer. Aucun changement de schéma. Les données
 non référencées sont conservées et signalées ; intégration M3 et export
 M2.4 encore ouverts.
+
+9 décembre 2026 — M2.2, validation du complément récupération
+CI antivirus 48316885065 (13d4c03), CLI 48316899253 et shell
+48316899249 (8c23fee) réussies.
+
+9 décembre 2026 — M2.3, sélections de rapports v13
+Migration 54bef86, service a1b9f7c, protection export f70e49e,
+tests 4733b65 et déclencheurs CI e53079b. Couverture ajoutée :
+révision et ordre du plan, sélection terminale, refus doublons et
+autre affaire, qualifications figées malgré une modification ultérieure,
+migration v12 et contrôle FK. Aucun test local exécuté ; CI à confirmer.
+Pas de génération PDF ni de recette physique pour ce lot. Rapport
+complet réservé au service M4 ; rendu et empreinte PDF M7.
+Prochain lot M2.4 après validation CI uniquement.
