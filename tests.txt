@@ -1399,3 +1399,7 @@ avec WAL actif, refus d’écrasement et de références orphelines,
 restauration v8 vers v9 en staging avec source conservée.
 Microbenchmark local sur 10 000 événements d’audit documenté dans
 ROADMAP.md. Le mode de journalisation de production est inchangé.
+Contrôle CLI bout en bout : créer une affaire, sauvegarder, restaurer
+vers un nouveau chemin, lister et retrouver le même identifiant.
+CI sur 1a52d9a : antivirus 48310888591, CLI 48310888467 et
+shell 48310888655 réussis.
