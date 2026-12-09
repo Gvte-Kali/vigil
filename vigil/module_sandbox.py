@@ -78,6 +78,12 @@ def _run_fixed(data, code, arguments=()):
     """Private launcher for reviewed Core-owned code only."""
     if type(data) is not bytes or len(data) > MAX_INPUT:
         raise ValueError("invalid probe input budget")
+    return _launch_fixed(code, arguments, lambda proc: bounded_exchange(proc, data))
+
+
+def _launch_fixed(code, arguments, exchange, *, cpu_seconds=5):
+    if type(cpu_seconds) is not int or not 1 <= cpu_seconds <= 300:
+        raise ValueError("invalid worker CPU budget")
     if os.geteuid() == 0:
         raise ValueError("sandbox must run without root")
     bwrap = shutil.which("bwrap", path="/usr/bin:/bin")
@@ -89,13 +95,13 @@ def _run_fixed(data, code, arguments=()):
     prlimit = shutil.which("prlimit", path="/usr/bin:/bin")
     if not prlimit:
         raise ValueError("prlimit unavailable")
-    args = [prlimit, "--as=536870912:536870912", "--cpu=5:5",
+    args = [prlimit, "--as=536870912:536870912", f"--cpu={cpu_seconds}:{cpu_seconds}",
             "--fsize=0:0", "--core=0:0", "--nofile=64:64", "--"] + args
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, close_fds=True, start_new_session=True,
                           env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}) as proc:
         try:
-            output = bounded_exchange(proc, data)
+            output = exchange(proc)
         finally:
             if proc.poll() is None:
                 # Bubblewrap's PID namespace and die-with-parent prevent a
@@ -200,3 +206,74 @@ os.kill(os.getpid(), signal.SIGKILL)
 def run_termination_fixture(data):
     _run_fixed(data, TERMINATION_FIXTURE)
     raise ValueError("termination fixture unexpectedly returned")
+
+
+def _run_fixed_stream(read, total, code, *, deadline):
+    """Stream a bounded byte count from a trusted reader, without fd inheritance."""
+    if type(total) is not int or not 0 <= total < 2**63:
+        raise ValueError("invalid stream length")
+    return _launch_fixed(code, (str(total),),
+                         lambda proc: bounded_stream_exchange(proc, read, total, deadline),
+                         cpu_seconds=300)
+
+
+def bounded_stream_exchange(proc, read, total, deadline):
+    """Multiplex pipes with at most one input chunk resident in the Core."""
+    outputs = {"stdout": bytearray(), "stderr": bytearray()}
+    sent = 0
+    pending = b""
+    early_close = False
+    with selectors.DefaultSelector() as selector:
+        for name in outputs:
+            stream = getattr(proc, name)
+            os.set_blocking(stream.fileno(), False)
+            selector.register(stream, selectors.EVENT_READ, name)
+        os.set_blocking(proc.stdin.fileno(), False)
+        if total:
+            selector.register(proc.stdin, selectors.EVENT_WRITE, "stdin")
+        else:
+            proc.stdin.close()
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("sandbox stream timed out")
+            for key, _ in selector.select(remaining):
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("sandbox stream timed out")
+                if key.data == "stdin":
+                    if not pending:
+                        count = min(MAX_INPUT, total-sent)
+                        pending = read(count, sent)
+                        if type(pending) is not bytes or not 0 < len(pending) <= count:
+                            raise ValueError("invalid or truncated stream input")
+                    try:
+                        written = os.write(key.fd, memoryview(pending)[:65536])
+                    except BlockingIOError:
+                        continue
+                    except BrokenPipeError:
+                        early_close = True
+                        selector.unregister(key.fileobj)
+                        key.fileobj.close()
+                        continue
+                    sent += written
+                    pending = pending[written:]
+                    if sent == total:
+                        selector.unregister(key.fileobj)
+                        key.fileobj.close()
+                else:
+                    try:
+                        block = os.read(key.fd, 16384)
+                    except BlockingIOError:
+                        continue
+                    if not block:
+                        selector.unregister(key.fileobj)
+                        continue
+                    outputs[key.data].extend(block)
+                    if len(outputs[key.data]) > MAX_OUTPUT:
+                        raise ValueError("sandbox output limit exceeded")
+    status = proc.wait(timeout=max(0.001, deadline-time.monotonic()))
+    if status:
+        raise ValueError("sandbox failed: " + outputs["stderr"].decode("utf-8", "replace")[:2000])
+    if early_close or sent != total:
+        raise ValueError("worker closed input before consuming stream")
+    return bytes(outputs["stdout"])
