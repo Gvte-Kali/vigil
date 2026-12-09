@@ -37,4 +37,4 @@ python -m unittest discover -s tests -p test_case_export.py
 git diff --check
 ```
 
-Résultats locaux sur le lot `cc7d8ba` : 12 tests workflows, 17 CLI, 10 import et 6 export réussis. Lancer ou consulter la CI du commit de code `cc7d8ba` avant de consigner un résultat distant. Les quatre anomalies de suite globale relevées précédemment sur `37afbcf` sont documentées dans `tests.txt` ; aucune nouvelle suite globale n’a été exécutée dans ce lot.
+Résultats locaux sur le lot `cc7d8ba` : 12 tests workflows, 17 CLI, 10 import et 6 export réussis. CI verte sur `cc7d8ba` pour antivirus (48285407059), CLI (48285407100) et shell (48285407129). Les quatre anomalies de suite globale relevées précédemment sur `37afbcf` sont documentées dans `tests.txt` ; aucune nouvelle suite globale n’a été exécutée dans ce lot.
