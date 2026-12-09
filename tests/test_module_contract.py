@@ -437,5 +437,12 @@ class ModuleContractTest(unittest.TestCase):
             result = module_artifacts.inspect_artifacts(state, case, run)
             self.assertIn({"name": artifact["id"], "state": "missing"}, result["issues"])
             self.assertEqual(redundant.read_bytes(), b"abc")
+            repaired = module_artifacts.inspect_artifacts(state, case, run, operator="Reviewer", repair=True)
+            self.assertEqual(final.read_bytes(), b"abc")
+            self.assertFalse(redundant.exists())
+            self.assertEqual({row["state"] for row in repaired["issues"]}, {"orphan", "uncommitted_pending"})
+            self.assertEqual(module_artifacts.verify_artifact(state, case, artifact["id"]), artifact)
+            self.assertEqual(module_artifacts.inspect_artifacts(state, case, run, operator="Reviewer",
+                                                               repair=True)["repaired"], [])
             with storage.database(state) as connection:
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_artifacts").fetchone()[0], 1)
