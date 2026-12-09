@@ -1788,3 +1788,15 @@ constats attendus dans un run ; budget 129 octets, 129 constats préservés.
 Sélection, montage et transport simulés ; SQLite/superviseur réels.
 Aucun test local exécuté ; CI à confirmer. Entrée pilote distincte non
 vide, pas de CLI/GUI. Recette physique, parité et benchmark restent ouverts.
+
+9 décembre 2026 — M3.5 douzième lot, validation CI
+Antivirus regression 48344794972 réussie sur e047a8b ; CLI et shell
+48344708551/48344708752 réussies sur 1002e60.
+
+9 décembre 2026 — M3.5 treizième lot, parité numérique
+Tests 1fb6c6a, correction fixture 1899111. Six fichiers déterministes,
+quatre profils de lecture, 24 comparaisons avec measure_copy historique.
+Transport et worker réels hors namespaces, budget de lecture du pilote,
+état/taille/couverture/entropie à 12 décimales. Aucun test local exécuté ;
+CI à confirmer. Pas encore de parité du cycle complet ni benchmark
+Bubblewrap ou recette physique.
