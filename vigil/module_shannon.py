@@ -1,6 +1,7 @@
 """Shannon API-v2 pilot: reviewed isolated calculation, no public registration."""
 import json
 import math
+import time
 
 from . import module_sandbox
 from .core import Manifest
@@ -54,6 +55,32 @@ def histogram(data):
     return counts
 
 
+STREAM_HISTOGRAM = r"""
+import collections, json, sys
+remaining = int(sys.argv[1])
+counts = collections.Counter()
+while remaining:
+    block = sys.stdin.buffer.read(min(1048576, remaining))
+    if not block:
+        raise ValueError("truncated input")
+    counts.update(block)
+    remaining -= len(block)
+if sys.stdin.buffer.read(1):
+    raise ValueError("extra input")
+print(json.dumps([counts[i] for i in range(256)]))
+"""
+
+
+def stream_histogram(read, total, deadline):
+    counts = json.loads(module_sandbox._run_fixed_stream(read, total, STREAM_HISTOGRAM,
+                                                        deadline=deadline))
+    if (not isinstance(counts, list) or len(counts) != 256
+            or any(type(n) is not int or n < 0 or n > total for n in counts)
+            or sum(counts) != total):
+        raise ValueError("invalid isolated histogram response")
+    return counts
+
+
 class ShannonPilot:
     """Bounded pilot adapter; a shared Core read allowance is mandatory."""
     def __init__(self, budget):
@@ -71,18 +98,12 @@ class ShannonPilot:
         if type(item.size) is not int or item.size < 0:
             raise ValueError("invalid file size")
         target = min(item.size, sample) if sample else item.size
-        # Reject oversized full reads explicitly, never silently truncate.
-        if target > MAX_SAMPLE:
-            raise ValueError("pilot full read exceeds 64 MiB")
-        counts = [0] * 256
-        offset = 0
-        while offset < target:
-            data = self.budget.read(item.descriptor, min(CHUNK, target-offset), offset)
-            if not data:
-                raise ValueError("entropy input ended early")
-            for index, count in enumerate(histogram(data)):
-                counts[index] += count
-            offset += len(data)
+        if target > self.budget.remaining:
+            raise ValueError("entropy input exceeds remaining read budget")
+        def read(count, offset):
+            return self.budget.read(item.descriptor, count, offset)
+        counts = stream_histogram(read, target, min(self.budget.deadline, time.monotonic()+300)) if target else [0]*256
+        offset = target
         fields = {"state": "empty" if not target else "measured",
                   "sample_bytes": offset, "file_bytes": item.size}
         if target:
