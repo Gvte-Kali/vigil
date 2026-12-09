@@ -391,3 +391,70 @@ class ShannonPilotTest(unittest.TestCase):
             page = module_store.list_results(state, case, complete["id"], after=299)
             self.assertEqual(page["results"][0]["payload"]["entropy"],0)
             self.assertEqual(page["run"]["scope"]["count"],300)
+
+
+    def test_legacy_copy_parity_with_real_stream_worker(self):
+        """Compare actual legacy copy reads against the new fixed program.
+
+        Only the namespace launcher is replaced; the subprocess transport,
+        histogram validation, read budget and entropy calculation are real.
+        """
+        import hashlib
+        import random
+        import subprocess
+        import sys
+        from pathlib import Path
+        from vigil import workflows
+
+        launches = []
+        def launch(read, total, code, *, deadline):
+            self.assertEqual(code, module_shannon.STREAM_HISTOGRAM)
+            launches.append(total)
+            with subprocess.Popen([sys.executable, "-I", "-B", "-c", code, str(total)],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE) as proc:
+                try:
+                    return module_sandbox.bounded_stream_exchange(proc, read, total, deadline)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait()
+
+        rng = random.Random(20261209)
+        fixtures = {
+            "empty": b"",
+            "constant": b"Z"*1024,
+            "uniform": bytes(range(256))*8,
+            "skewed": b"A"*997+b"BCD",
+            "mixed": b"\0"*4096+bytes(range(256))*8193,
+            "random": rng.randbytes(65537),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            custody = Path(tmp)
+            (custody/"preuves").mkdir()
+            for name, data in fixtures.items():
+                relative = "preuves/"+name
+                path = custody/relative
+                path.write_bytes(data)
+                path.chmod(0o400)
+                digest = hashlib.sha256(data).hexdigest()
+                for sample in (0, 1, 257, 1024*1024):
+                    with self.subTest(name=name, sample=sample):
+                        legacy = workflows.measure_copy(custody, relative, len(data), digest, sample)
+                        budget = module_inputs.ReadBudget(len(data), time.monotonic()+15)
+                        with path.open("rb") as stream, patch.object(module_sandbox, "_run_fixed_stream", side_effect=launch):
+                            item = SimpleNamespace(size=len(data), descriptor=stream.fileno(), reference="fixture")
+                            result, = module_shannon.ShannonPilot(budget)("shannon_pilot", item,
+                                                                         {"sample_bytes": sample})
+                        fields = result["fields"]
+                        self.assertEqual(fields["state"], legacy[0])
+                        self.assertEqual(fields["sample_bytes"], legacy[1])
+                        self.assertEqual(fields["file_bytes"], len(data))
+                        self.assertEqual(result["coverage"], {"examined": legacy[1], "total": legacy[1]})
+                        self.assertEqual(budget.remaining, len(data)-legacy[1])
+                        if legacy[2] is None:
+                            self.assertNotIn("entropy", fields)
+                        else:
+                            self.assertAlmostEqual(fields["entropy"], legacy[2], places=12)
+        self.assertEqual(len(launches), 20)
+        self.assertGreater(max(launches), 2*1024**2)
