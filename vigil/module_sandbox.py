@@ -183,3 +183,20 @@ def run_transport_fixture(data):
             or type(result["size"]) is not int or result["size"] != len(data)):
         raise ValueError("invalid isolated transport response")
     return result["size"]
+
+
+# Fixed fault-injection worker for physical acceptance only. It terminates
+# itself after consuming synthetic input, never another process.
+TERMINATION_FIXTURE = r"""
+import os, signal, sys
+data = sys.stdin.buffer.read(1048577)
+if len(data) > 1048576:
+    raise ValueError("input limit")
+print("VIGIL_FIXTURE_WORKER_STARTED", file=sys.stderr, flush=True)
+os.kill(os.getpid(), signal.SIGKILL)
+"""
+
+
+def run_termination_fixture(data):
+    _run_fixed(data, TERMINATION_FIXTURE)
+    raise ValueError("termination fixture unexpectedly returned")
