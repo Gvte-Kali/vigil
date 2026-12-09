@@ -87,3 +87,18 @@ REPORT_DDL = (
         FOREIGN KEY (case_id,run_id) REFERENCES module_runs(case_id,id)
     )""",
 )
+
+
+# Generic frozen target registry. A future normalized run uses a separate
+# scope descriptor; existing inline-reference runs remain unchanged.
+INPUT_DDL = (
+    """CREATE TABLE module_run_inputs (
+        case_id TEXT NOT NULL, run_id TEXT NOT NULL,
+        position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 10000),
+        reference TEXT NOT NULL CHECK(length(reference) BETWEEN 1 AND 256),
+        context TEXT NOT NULL CHECK(json_valid(context) AND length(CAST(context AS BLOB)) <= 65536),
+        PRIMARY KEY(case_id, run_id, position),
+        UNIQUE(case_id, run_id, reference),
+        FOREIGN KEY(case_id, run_id) REFERENCES module_runs(case_id, id) ON DELETE CASCADE
+    )""",
+)
