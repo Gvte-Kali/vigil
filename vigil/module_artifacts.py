@@ -1,4 +1,5 @@
 """Core-owned artifact references; files remain outside SQLite."""
+import fcntl
 import os
 import re
 import stat
@@ -61,14 +62,26 @@ def publish_artifact(state, case_id, run_id, operator, name, source, *, max_byte
         raise ValueError("invalid artifact budget")
     identifier = uuid4().hex
     relative = relative_path(run_id, identifier)
-    root = storage.case_storage_directory(state, case_id)
+    with storage.database(state) as connection:
+        storage.require_active_case(connection, case_id)
+        if connection.execute(
+            "SELECT 1 FROM module_runs WHERE case_id = ? AND id = ? AND state = 'running'",
+            (case_id, run_id),
+        ).fetchone() is None:
+            raise ValueError("module run is not writable")
+        root = storage.case_storage_directory(state, case_id, connection=connection)
     import hashlib
     size = 0
     digest = hashlib.sha256()
     published = False
     with artifact_directory(root, run_id, create=True) as parent:
         writable_destination(root / relative.parent, fd=parent)
-        fd = os.open(identifier, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+        # Lock the directory inode, not a removable lock file. The lock is
+        # released by the kernel on process death; inspection takes it too.
+        fcntl.flock(parent, fcntl.LOCK_EX)
+        pending = ".pending-" + identifier
+        fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+        linked = False
         try:
             with os.fdopen(fd, "wb") as stream:
                 while True:
@@ -85,6 +98,9 @@ def publish_artifact(state, case_id, run_id, operator, name, source, *, max_byte
                 stream.flush()
                 os.fchmod(stream.fileno(), 0o400)
                 os.fsync(stream.fileno())
+            # No partial stream ever appears under the final name.
+            os.link(pending, identifier, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+            linked = True
             os.fsync(parent)
             with storage.database(state) as connection:
                 storage.require_active_case(connection, case_id)
@@ -101,9 +117,18 @@ def publish_artifact(state, case_id, run_id, operator, name, source, *, max_byte
                 storage.audit(connection, operator, case_id, "module.artifact.publish", row)
             published = True
         finally:
-            if not published:
-                os.unlink(identifier, dir_fd=parent)
-                os.fsync(parent)
+            # In case of an uncertain commit, prefer retaining data over
+            # deleting a file that might already have a durable reference.
+            if linked and not published:
+                with storage.database(state) as connection:
+                    referenced = connection.execute(
+                        "SELECT 1 FROM module_artifacts WHERE case_id = ? AND id = ?",
+                        (case_id, identifier),
+                    ).fetchone()
+                if referenced is None:
+                    os.unlink(identifier, dir_fd=parent)
+            os.unlink(pending, dir_fd=parent)
+            os.fsync(parent)
     return {**row, "relative_path": str(relative)}
 
 
@@ -129,3 +154,68 @@ def verify_artifact(state, case_id, identifier):
         if (size, digest) != (row["size"], row["sha256"]):
             raise ValueError("artifact failed integrity check")
     return {**row, "relative_path": str(relative)}
+
+
+def inspect_artifacts(state, case_id, run_id):
+    """Read-only reconciliation of one run, serialized with artifact publication.
+
+    Never adopt or delete unreferenced bytes. A pending file may be incomplete.
+    A final-name orphan may be complete, but has no committed provenance.
+    """
+    with storage.database(state) as connection:
+        storage.require_active_case(connection, case_id)
+        if connection.execute("SELECT 1 FROM module_runs WHERE case_id = ? AND id = ?",
+                              (case_id, run_id)).fetchone() is None:
+            raise ValueError("unknown module run in this case")
+        root = storage.case_storage_directory(state, case_id, connection=connection)
+
+    def references():
+        with storage.database(state) as connection:
+            storage.require_active_case(connection, case_id)
+            return {row["id"]: dict(row) for row in connection.execute(
+                "SELECT * FROM module_artifacts WHERE case_id = ? AND run_id = ?",
+                (case_id, run_id),
+            )}
+
+    issues = []
+    try:
+        with artifact_directory(root, run_id) as parent:
+            fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            rows = references()
+            names = set(os.listdir(parent))
+            for name in sorted(names):
+                info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                if name in rows:
+                    try:
+                        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                                     dir_fd=parent)
+                        opened = os.fstat(fd)
+                        if not stat.S_ISREG(opened.st_mode) or opened.st_mode & 0o222:
+                            os.close(fd)
+                            raise ValueError("not a read-only regular file")
+                        size, digest = storage.fingerprint_descriptor(
+                            fd, lambda: os.stat(name, dir_fd=parent, follow_symlinks=False), None)
+                        if (size, digest) != (rows[name]["size"], rows[name]["sha256"]):
+                            raise ValueError("size or SHA-256 mismatch")
+                    except (OSError, ValueError) as error:
+                        issues.append({"name": name, "state": "invalid", "diagnostic": str(error)})
+                elif name.startswith(".pending-") and ID.fullmatch(name[9:]):
+                    target = name[9:]
+                    committed = target in rows and target in names
+                    same = False
+                    if committed:
+                        final = os.stat(target, dir_fd=parent, follow_symlinks=False)
+                        same = stat.S_ISREG(info.st_mode) and storage.file_identity(info) == storage.file_identity(final)
+                    issues.append({"name": name, "state": "redundant_pending" if same else "uncommitted_pending"})
+                elif ID.fullmatch(name) and stat.S_ISREG(info.st_mode):
+                    issues.append({"name": name, "state": "orphan"})
+                else:
+                    issues.append({"name": name, "state": "unexpected"})
+            issues.extend({"name": name, "state": "missing"} for name in sorted(rows.keys() - names))
+    except FileNotFoundError:
+        # Only a missing directory can represent an entirely absent run store.
+        # A file disappearing mid-inspection is not silently treated as valid.
+        rows = references()
+        issues.append({"name": run_id, "state": "directory_unavailable"} ) if rows else None
+        issues.extend({"name": name, "state": "missing"} for name in sorted(rows))
+    return {"case_id": case_id, "run_id": run_id, "issues": issues, "clean": not issues}
