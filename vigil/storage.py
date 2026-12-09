@@ -16,9 +16,9 @@ from . import evidence_layout
 from .inspection import investigation_mounts, list_evidence_directory, open_evidence_path
 
 ANTIVIRUS_CASE_NAME = "Scan antivirus"
-from .module_schema import DDL as MODULE_DDL, PLAN_DDL
+from .module_schema import DDL as MODULE_DDL, PLAN_DDL, ARTIFACT_DDL
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 APPLICATION_ID = 0x5649474C
 DELETED_CASES_DDL = """CREATE TABLE deleted_cases (
     case_id TEXT PRIMARY KEY REFERENCES cases(id), deleted_at TEXT NOT NULL
@@ -180,7 +180,7 @@ GLOBAL_WORKFLOW_PRESETS_DDL = """CREATE TABLE IF NOT EXISTS global_workflow_pres
     operator TEXT NOT NULL, created_at TEXT NOT NULL, document TEXT NOT NULL,
     PRIMARY KEY (id, revision)
 )"""
-SCHEMA = (*SCHEMA_V6, *SOURCE_INDEX_DDL, *WORKFLOW_DDL, GLOBAL_WORKFLOW_PRESETS_DDL, *MODULE_DDL, *PLAN_DDL)
+SCHEMA = (*SCHEMA_V6, *SOURCE_INDEX_DDL, *WORKFLOW_DDL, GLOBAL_WORKFLOW_PRESETS_DDL, *MODULE_DDL, *PLAN_DDL, *ARTIFACT_DDL)
 
 
 def default_database():
@@ -245,6 +245,9 @@ def database(path):
                         connection.execute(statement)
                 if version < 11:
                     for statement in PLAN_DDL:
+                        connection.execute(statement)
+                if version < 12:
+                    for statement in ARTIFACT_DDL:
                         connection.execute(statement)
                 connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             elif app_id != APPLICATION_ID or version != SCHEMA_VERSION:
