@@ -60,6 +60,7 @@ on:
       - "vigil/module_artifacts.py"
       - "vigil/module_reports.py"
       - "vigil/module_selection.py"
+      - "vigil/module_catalogue.py"
       - "vigil/reference_archive.py"
       - "vigil/module_plans.py"
       - "vigil/workflow_selection.py"
