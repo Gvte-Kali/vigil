@@ -1075,3 +1075,54 @@ os._exit(73)
             with storage.database(state) as connection:
                 with self.assertRaisesRegex(ValueError, "newer archive format"):
                     module_archive.export_graph(connection, case, limit=16*1024**2)
+
+
+    def test_normalized_archive_roundtrip_and_reject_tampering(self):
+        import copy
+        from vigil import module_run_inputs, module_store, module_archive
+        from vigil.module_contract import RegistryScope
+        from vigil.case_export import export_case
+        from vigil.case_import import import_archive, verify_archive
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            run = module_store.start_run(state, case, "Analyst", self.manifest(),
+                {"kind": "source", "references": ["ref-299"]}, {}, {"method": "test"})
+            module_store.append_results(state, case, run, [{
+                "schema_id": "example", "target": "ref-299", "kind": "measurement",
+                "coverage": {"examined": 1, "total": 1}, "fields": {"value": 7}}])
+            with storage.database(state) as connection:
+                module_run_inputs.freeze(connection, case, run,
+                    (("ref-"+str(i), {"name": str(i)}) for i in range(300)))
+                scope = RegistryScope(kind="source", **module_run_inputs.descriptor(connection, case, run))
+                connection.execute("UPDATE module_runs SET scope=? WHERE case_id=? AND id=?",
+                                   (scope.model_dump_json(), case, run))
+            module_store.finish_run(state, case, run, "Analyst", "completed")
+            with storage.database(state) as connection:
+                graph = module_archive.export_graph(connection, case, limit=32*1024**2)
+            self.assertEqual(len(graph[0]["inputs"]), 300)
+            module_archive.restore_graph(graph, allow_registry=True)
+            with self.assertRaisesRegex(ValueError, "schema 9"):
+                module_archive.restore_graph(graph)
+            for mutation in ("context", "missing", "duplicate", "target"):
+                bad = copy.deepcopy(graph)
+                if mutation == "context":
+                    bad[0]["inputs"][0]["context"] = {}
+                elif mutation == "missing":
+                    bad[0]["inputs"].pop()
+                elif mutation == "duplicate":
+                    bad[0]["inputs"][1]["reference"] = bad[0]["inputs"][0]["reference"]
+                else:
+                    bad[0]["results"][0]["target"] = "foreign"
+                with self.assertRaises(ValueError):
+                    module_archive.restore_graph(bad, allow_registry=True)
+            exported = export_case(state, case, "Analyst", root)
+            imported = import_archive(state, exported.archive, "Reviewer")["case_id"]
+            with storage.database(state) as connection:
+                self.assertEqual(module_archive.export_graph(connection, imported, limit=32*1024**2), graph)
+                self.assertEqual(module_run_inputs.descriptor(connection, imported, run),
+                                 {"count": scope.count, "sha256": scope.sha256})
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
