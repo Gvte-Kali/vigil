@@ -267,3 +267,67 @@ class ModuleContractTest(unittest.TestCase):
             plans[0]["runs"][0] = "f" * 32
             with self.assertRaisesRegex(ValueError, "archived module plan graph"):
                 plan_archive.restore_plans(plans, runs)
+
+
+    def test_recover_plan_preserves_finished_steps_and_committed_findings(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from vigil import device_manager, module_plans, module_store, plan_archive
+        from vigil.case_export import export_case
+        from vigil.case_import import import_archive
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            state = directory / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+                other = storage.create_case(connection, "Other", "Analyst")
+            manifest = self.manifest()
+            scope = {"kind": "source", "references": ["source-1"]}
+            step = {"module_id": manifest["id"], "module_version": manifest["version"], "parameters": {}}
+            plan = module_plans.start_plan(state, case, "Analyst", {
+                "workflow_id": "a" * 32, "revision": 1, "steps": [step, step, step],
+            }, scope)
+
+            def start(position):
+                return module_store.start_run(state, case, "Analyst", manifest, scope, {},
+                                              {"method": "synthetic"}, plan_step=(plan, position))
+
+            first = start(1)
+            module_store.finish_run(state, case, first, "Analyst", "completed")
+            second = start(2)
+            finding = {"schema_id": "example", "target": "source-1", "kind": "measurement",
+                       "coverage": {"examined": 1, "total": 2}, "fields": {"value": 7}}
+            module_store.append_results(state, case, second, [finding])
+            with self.assertRaisesRegex(ValueError, "worker has stopped"):
+                module_plans.recover_plan(state, case, plan, "Reviewer")
+            with patch.object(device_manager, "device_lease", side_effect=BlockingIOError("busy")):
+                with self.assertRaises(BlockingIOError):
+                    module_plans.recover_plan(state, case, plan, "Reviewer", worker_stopped=True)
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()):
+                with self.assertRaisesRegex(ValueError, "no unfinished"):
+                    module_plans.recover_plan(state, other, plan, "Reviewer", worker_stopped=True)
+                # Failed audit must roll back both run and plan updates.
+                with patch.object(storage, "audit", side_effect=ValueError("audit failure")):
+                    with self.assertRaisesRegex(ValueError, "audit failure"):
+                        module_plans.recover_plan(state, case, plan, "Reviewer", worker_stopped=True)
+                self.assertEqual(module_store.list_results(state, case, second)["run"]["state"], "running")
+                result = module_plans.recover_plan(state, case, plan, "Reviewer", worker_stopped=True)
+                self.assertEqual(result["interrupted_runs"], [second])
+                with self.assertRaisesRegex(ValueError, "no unfinished"):
+                    module_plans.recover_plan(state, case, plan, "Reviewer", worker_stopped=True)
+            self.assertEqual(module_store.list_results(state, case, first)["run"]["state"], "completed")
+            saved = module_store.list_results(state, case, second)
+            self.assertEqual(saved["run"]["state"], "interrupted")
+            self.assertEqual(saved["results"][0]["payload"], {"value": 7})
+            with self.assertRaisesRegex(ValueError, "not writable"):
+                module_store.append_results(state, case, second, [finding])
+            exported = export_case(state, case, "Reviewer", directory)
+            restored = import_archive(state, exported.archive, "Reviewer")
+            with storage.database(state) as connection:
+                restored_plans = plan_archive.export_plans(connection, restored["case_id"], limit=1_000_000)
+                self.assertEqual(restored_plans[0]["state"], "interrupted")
+                self.assertEqual(restored_plans[0]["runs"], [first, second])
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+            self.assertEqual(module_store.list_results(state, restored["case_id"], second)["results"][0]["payload"],
+                             {"value": 7})
