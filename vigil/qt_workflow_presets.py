@@ -4,7 +4,7 @@ import json
 import sqlite3
 import sys
 
-from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QPlainTextEdit, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget, QLabel, QLineEdit, QSpinBox
 
 from . import source_index, workflow_presets
 
@@ -125,3 +125,121 @@ class PresetDialog(QDialog):
                 ], "workflow.plan", case_id=self.case_id)
         except (OSError, sqlite3.Error, ValueError) as error:
             self.workspace.fail(error)
+
+
+class GlobalWorkflowPanel(QWidget):
+    """Manage reusable workflow definitions independently of the current case."""
+    def __init__(self, workspace):
+        super().__init__(workspace)
+        self.workspace = workspace
+        tr = workspace.tr_pair
+        layout = QVBoxLayout(self)
+        self.selection = QComboBox()
+        layout.addWidget(self.selection)
+        self.name = QLineEdit()
+        self.directory = QLineEdit()
+        self.steps = QPlainTextEdit()
+        for field, fr, en in ((self.name, "Nom du workflow", "Workflow name"),
+                              (self.directory, "Dossier relatif (vide = support entier)", "Relative folder (empty = entire source)")):
+            label = QLabel()
+            workspace.bind(label.setText, fr, en)
+            layout.addWidget(label)
+            layout.addWidget(field)
+        label = QLabel()
+        workspace.bind(label.setText, "Étapes ordonnées · entropie Shannon (octets, 0 = fichier entier)",
+                       "Ordered steps · Shannon entropy (bytes, 0 = full file)")
+        layout.addWidget(label)
+        layout.addWidget(self.steps)
+        controls = QHBoxLayout()
+        layout.addLayout(controls)
+        self.sample = QSpinBox()
+        self.sample.setRange(0, 64 * 1024**2)
+        self.sample.setValue(1024**2)
+        controls.addWidget(self.sample)
+        for fr, en, action in (
+            ("Ajouter une étape Shannon", "Add Shannon step", self.add_step),
+            ("Nouveau", "New", self.new),
+            ("Enregistrer", "Save", self.save),
+            ("Importer", "Import", self.import_portable),
+            ("Exporter", "Export", self.export_portable),
+        ):
+            button = QPushButton()
+            workspace.bind(button.setText, fr, en)
+            button.clicked.connect(action)
+            controls.addWidget(button)
+        controls.addStretch()
+        self.selection.currentIndexChanged.connect(self.load)
+        self.refresh()
+
+    def refresh(self, selected=None):
+        rows = workflow_presets.list_global_presets(self.workspace.database_path)
+        self.selection.blockSignals(True)
+        self.selection.clear()
+        self.selection.addItem(self.workspace.tr_pair("Nouveau workflow", "New workflow"), None)
+        for row in rows:
+            self.selection.addItem(f'{row["preset"]["name"]} · v{row["revision"]}', row)
+            if selected == (row["id"], row["revision"]):
+                self.selection.setCurrentIndex(self.selection.count() - 1)
+        self.selection.blockSignals(False)
+        self.load()
+
+    def load(self):
+        row = self.selection.currentData()
+        self.set_document(row["preset"] if row else {
+            "version": 1, "name": "", "directory": None,
+            "steps": [{"engine": "entropy.shannon", "sample_bytes": 1048576}],
+        })
+
+    def set_document(self, document):
+        self.name.setText(document["name"])
+        self.directory.setText(document["directory"] or "")
+        self.steps.setPlainText("\n".join(str(step["sample_bytes"]) for step in document["steps"]))
+
+    def document(self):
+        return {"version": 1, "name": self.name.text(),
+                "directory": self.directory.text() or None,
+                "steps": [{"engine": "entropy.shannon", "sample_bytes": int(line)}
+                          for line in self.steps.toPlainText().splitlines() if line.strip()]}
+
+    def add_step(self):
+        self.steps.appendPlainText(str(self.sample.value()))
+
+    def new(self):
+        self.selection.setCurrentIndex(0)
+        self.load()
+
+    def save(self):
+        operator = self.workspace.require_operator()
+        if not operator:
+            return
+        row = self.selection.currentData() or {}
+        try:
+            event = workflow_presets.save_global_preset(
+                self.workspace.database_path, operator, json.dumps(self.document(), ensure_ascii=False),
+                identifier=row.get("id"), revision=row.get("revision"))
+            self.refresh((event["id"], event["revision"]))
+            self.workspace.refresh_workflow_choices()
+        except (OSError, sqlite3.Error, ValueError) as error:
+            self.workspace.fail(error)
+
+    def import_portable(self):
+        path, _ = QFileDialog.getOpenFileName(self, self.workspace.tr_pair("Importer un workflow", "Import workflow"),
+                                               filter="JSON (*.json)")
+        if path:
+            try:
+                self.new()
+                self.set_document(workflow_presets.read_portable(path))
+            except (OSError, ValueError) as error:
+                self.workspace.fail(error)
+
+    def export_portable(self):
+        row = self.selection.currentData()
+        if not row:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, self.workspace.tr_pair("Exporter un workflow", "Export workflow"),
+                                               "workflow.json", "JSON (*.json)")
+        if path:
+            try:
+                workflow_presets.write_portable(path, row["preset"])
+            except (OSError, ValueError) as error:
+                self.workspace.fail(error)
