@@ -279,7 +279,9 @@ def start_registry_run(state, case_id, operator, manifest, kind, parameters, pro
             """INSERT INTO module_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'running')""",
             (case_id, identifier, manifest.id, manifest.version, frozen,
              placeholder.model_dump_json(), encoded, provenance.model_dump_json(), storage.utc_now()))
-        module_run_inputs.freeze(connection, case_id, identifier, entries)
+        # Trusted Core selection factories use the same transaction as the freeze.
+        selected = entries(connection) if callable(entries) else entries
+        module_run_inputs.freeze(connection, case_id, identifier, selected)
         scope = RegistryScope(kind=kind, **module_run_inputs.descriptor(connection, case_id, identifier))
         connection.execute("UPDATE module_runs SET scope=? WHERE case_id=? AND id=?",
                            (scope.model_dump_json(), case_id, identifier))
