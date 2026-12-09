@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from . import archive_index, evidence_layout, module_archive, plan_archive
+from . import archive_index, evidence_layout, module_archive, plan_archive, reference_archive
 from .case_import import ArchiveLimits, verify_archive
 from .destination import writable_destination
 from .history import case_events
@@ -161,10 +161,8 @@ def export_case(state, case_id, operator, destination, name="affaire"):
                 legacy and destination.is_relative_to(legacy.resolve())):
             raise ValueError("export destination must be outside the case directories")
         index_graph = archive_index.export_index(connection, case_id, limit=ArchiveLimits().metadata)
-        if connection.execute("SELECT 1 FROM module_artifacts WHERE case_id = ? LIMIT 1", (case_id,)).fetchone():
-            raise ValueError("artifact references require the next archive format; export refused to prevent metadata loss")
-        if connection.execute("SELECT 1 FROM module_reports WHERE case_id = ? LIMIT 1", (case_id,)).fetchone():
-            raise ValueError("report selections require the next archive format; export refused to prevent metadata loss")
+        references = reference_archive.export_references(connection, case_id)
+        has_references = any(references.values())
         module_graph = module_archive.export_graph(connection, case_id, limit=ArchiveLimits().metadata)
         plans = plan_archive.export_plans(connection, case_id, limit=ArchiveLimits().metadata)
         has_index = any(index_graph.values())
@@ -179,6 +177,24 @@ def export_case(state, case_id, operator, destination, name="affaire"):
         sync_report_copies(custody, legacy)
         sources = collect_results(state, case_id, custody, legacy)
         identities = {path: file_identity(path.lstat()) for path in sources.values()}
+        # Reserve the artifact namespace; do not silently export pending or orphan bytes.
+        expected_artifacts = {reference_archive.artifact_member(row): row for row in references["artifacts"]}
+        artifact_root = custody / "module-artifacts"
+        if os.path.lexists(artifact_root):
+            if artifact_root.is_symlink() or not artifact_root.is_dir():
+                raise ValueError("unsafe artifact directory")
+            for run_folder in artifact_root.iterdir():
+                if run_folder.is_symlink() or not run_folder.is_dir() or not reference_archive.ID.fullmatch(run_folder.name):
+                    raise ValueError("unexpected artifact directory entry")
+                for entry in run_folder.iterdir():
+                    member = "resultats/" + entry.relative_to(custody).as_posix()
+                    if member not in expected_artifacts or entry.is_symlink() or not entry.is_file():
+                        raise ValueError("unreconciled artifact content; export refused")
+        if set(expected_artifacts) != {name for name in sources if name.startswith(reference_archive.PREFIX)}:
+            raise ValueError("missing or unreferenced artifact content")
+        for member in expected_artifacts:
+            if sources[member].stat().st_mode & 0o222:
+                raise ValueError("artifact must be read-only")
         with database(state) as connection:
             copies = {row["id"]: evidence_copy_path(state, case_id, row["id"], connection=connection)
                       for row in evidence}
@@ -211,12 +227,14 @@ def export_case(state, case_id, operator, destination, name="affaire"):
             for name, source in sources.items():
                 hashes[name] = archive_file(archive, source, name)
                 members[name] = archive.members[-1].size
+            reference_archive.restore_references(references, module_graph, plans,
+                                                 {name: (hashes[name], size) for name, size in members.items()})
             try:
                 release = version("vigil-dfir")
             except PackageNotFoundError:
                 release = "2.0.0a1"
             document = {
-                "schema_version": (7 if plans else 6 if module_graph else
+                "schema_version": (8 if has_references else 7 if plans else 6 if module_graph else
                                    5 if "workflow_runs" in index_graph else 4 if has_index else 3),
                 "vigil_version": release,
                 "coverage": "partial" if missing else "complete",
@@ -225,12 +243,14 @@ def export_case(state, case_id, operator, destination, name="affaire"):
                 "audit_cutoff": events[-1]["sequence"] if events else None,
                 "source_archive": source_archive,
             }
-            if has_index or module_graph or plans:
+            if has_index or module_graph or plans or has_references:
                 document["source_index"] = index_graph
             if module_graph:
                 document["module_graph"] = module_graph
             if plans:
                 document["module_plans"] = plans
+            if has_references:
+                document["module_references"] = references
             metadata = json.dumps(document, ensure_ascii=True, separators=(",", ":")).encode() + b"\n"
             if len(metadata) > ArchiveLimits().metadata:
                 raise ValueError("case archive manifest exceeds byte limit")
@@ -260,10 +280,8 @@ def export_case(state, case_id, operator, destination, name="affaire"):
                 raise ValueError("module results changed during export")
             if plan_archive.export_plans(connection, case_id, limit=ArchiveLimits().metadata) != plans:
                 raise ValueError("module plans changed during export")
-            if connection.execute("SELECT 1 FROM module_artifacts WHERE case_id = ? LIMIT 1", (case_id,)).fetchone():
-                raise ValueError("artifact references appeared during export")
-            if connection.execute("SELECT 1 FROM module_reports WHERE case_id = ? LIMIT 1", (case_id,)).fetchone():
-                raise ValueError("report selections appeared during export")
+            if reference_archive.export_references(connection, case_id) != references:
+                raise ValueError("module references changed during export")
             if current != snapshot:
                 raise ValueError("evidence selection changed during export")
             if (collect_results(state, case_id, custody, legacy) != sources
