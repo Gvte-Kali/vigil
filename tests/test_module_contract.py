@@ -1126,3 +1126,38 @@ os._exit(73)
                 self.assertEqual(module_run_inputs.descriptor(connection, imported, run),
                                  {"count": scope.count, "sha256": scope.sha256})
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+
+    def test_normalized_writer_atomic_creation_and_membership(self):
+        import sqlite3
+        from vigil import module_store, module_run_inputs
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            with self.assertRaises(sqlite3.IntegrityError):
+                module_store.start_registry_run(state, case, "Analyst", self.manifest(),
+                    "source", {}, {"method": "test"}, [("same", {}), ("same", {})])
+            with storage.database(state) as connection:
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_runs").fetchone()[0], 0)
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_run_inputs").fetchone()[0], 0)
+            run = module_store.start_registry_run(state, case, "Analyst", self.manifest(),
+                "source", {}, {"method": "test"},
+                ((f"ref-{i}", {"name": str(i)}) for i in range(300)))
+            def finding(target):
+                return {"schema_id": "example", "target": target, "kind": "measurement",
+                        "coverage": {"examined": 1, "total": 1}, "fields": {"value": 7}}
+            with self.assertRaisesRegex(ValueError, "outside the authorized scope"):
+                module_store.append_results(state, case, run, [finding("ref-299"), finding("foreign")])
+            self.assertEqual(module_store.list_results(state, case, run)["results"], [])
+            module_store.append_results(state, case, run, [finding("ref-299")],
+                verified_input={"reference": "ref-299", "identity": "a"*64, "size": 1}, operator="Analyst")
+            page = module_store.list_results(state, case, run)
+            self.assertEqual(page["run"]["scope"]["count"], 300)
+            self.assertEqual(page["results"][0]["input_context"], {"name": "299"})
+            with storage.database(state) as connection:
+                descriptor = module_run_inputs.descriptor(connection, case, run)
+                self.assertEqual(descriptor["sha256"], page["run"]["scope"]["sha256"])
+            module_store.finish_run(state, case, run, "Analyst", "partial")
+            with self.assertRaises(ValueError):
+                module_store.append_results(state, case, run, [finding("ref-1")])
