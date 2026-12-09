@@ -85,7 +85,9 @@ def check_final(definition, status, states):
         raise ValueError("completed plan requires every step to have completed")
 
 
-def finish_plan(state, case_id, plan_id, operator, status):
+def finish_plan(state, case_id, plan_id, operator, status, *, diagnostic=None):
+    if diagnostic is not None and (not isinstance(diagnostic, str) or len(diagnostic) > 2000):
+        raise ValueError("invalid plan diagnostic")
     with storage.database(state) as connection:
         storage.require_active_case(connection, case_id)
         row = connection.execute(
@@ -102,7 +104,10 @@ def finish_plan(state, case_id, plan_id, operator, status):
         check_final(PlanDefinition.model_validate_json(row["definition"]), status, states)
         connection.execute("UPDATE module_plans SET state = ?, ended_at = ? WHERE case_id = ? AND id = ?",
                            (status, storage.utc_now(), case_id, plan_id))
-        storage.audit(connection, operator, case_id, "module.plan.finish", {"plan_id": plan_id, "state": status})
+        detail = {"plan_id": plan_id, "state": status}
+        if diagnostic is not None:
+            detail["diagnostic"] = diagnostic
+        storage.audit(connection, operator, case_id, "module.plan.finish", detail)
 
 
 def recover_plan(state, case_id, plan_id, operator, *, worker_stopped=False):
