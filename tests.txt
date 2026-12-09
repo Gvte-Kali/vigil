@@ -1800,3 +1800,15 @@ Transport et worker réels hors namespaces, budget de lecture du pilote,
 état/taille/couverture/entropie à 12 décimales. Aucun test local exécuté ;
 CI à confirmer. Pas encore de parité du cycle complet ni benchmark
 Bubblewrap ou recette physique.
+
+9 décembre 2026 — M3.5 treizième lot, validation CI
+Antivirus regression 48394320763 réussie sur 1899111.
+
+9 décembre 2026 — M3.5 quatorzième lot, recette physique
+Script 82ba7e1, CI c154a96. Sans sudo :
+python3 -m scripts.dev.check_module_shannon
+Attendus : 12 comparaisons, 10 workers réapés, 12 identités, intégrité
+SQLite, fichier 68157440 octets, chronométrages intégral/1 Mio.
+Base et copies temporaires, aucune affaire existante. CI et recette
+physique à confirmer. Comparatif de parcours (pas calcul seul), pas
+de benchmark 10 000 fichiers ni de recette montage indexé.
