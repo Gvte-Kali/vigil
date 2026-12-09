@@ -90,3 +90,33 @@ class ModuleSandboxTest(unittest.TestCase):
                 self.assertEqual(launch.call_count, 1)
                 with self.assertRaisesRegex(ValueError, "unknown fixture"):
                     adapter("arbitrary", item, {})
+
+
+    def test_read_budget_is_shared_and_charged_before_read(self):
+        import tempfile
+        import time
+        from vigil.module_inputs import ReadBudget
+        from vigil.module_transport_fixture import TransportFixture
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryFile() as stream:
+            stream.write(b"abc")
+            stream.flush()
+            budget = ReadBudget(8, time.monotonic() + 60)
+            self.assertEqual(budget.read(stream.fileno(), 3, 0), b"abc")
+            adapter = TransportFixture(budget=budget)
+            item = SimpleNamespace(size=3, descriptor=stream.fileno(), reference="fixture")
+            with patch.object(sandbox, "run_transport_fixture", return_value=3):
+                adapter("transport_fixture", item, {})
+            self.assertEqual(budget.remaining, 2)
+            with self.assertRaisesRegex(ValueError, "cumulative read"):
+                budget.read(stream.fileno(), 3, 0)
+            self.assertEqual(budget.remaining, 2)
+            budget.deadline = 0
+            with self.assertRaises(TimeoutError):
+                budget.read(stream.fileno(), 1, 0)
+
+    def test_termination_fixture_never_accepts_success(self):
+        with patch.object(sandbox, "_run_fixed", return_value=b"{}"):
+            with self.assertRaisesRegex(ValueError, "unexpectedly returned"):
+                sandbox.run_termination_fixture(b"fixture")
