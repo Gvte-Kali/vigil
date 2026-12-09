@@ -930,3 +930,60 @@ class ModuleContractTest(unittest.TestCase):
                     module_store.append_results(state, case, run, [finding],
                                                 verified_input=verified, operator="Analyst")
             self.assertEqual(module_store.list_results(state, case, run)["results"], [])
+
+
+    def test_abandoned_plan_after_real_core_process_exit(self):
+        import subprocess
+        import sys
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from vigil import device_manager, module_plans, module_store
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Crash fixture", "Analyst")
+            manifest = self.manifest()
+            step = {"module_id": manifest["id"], "module_version": manifest["version"], "parameters": {}}
+            definition = {"workflow_id": "a"*32, "revision": 1, "steps": [step, step, step]}
+            scope = {"kind": "source", "references": ["source-1"]}
+            # Fixed synthetic child, no external process or evidence targeted.
+            child = r"""
+import json, os, sys
+from pathlib import Path
+from vigil import module_plans, module_store
+state, case, manifest, definition, scope = sys.argv[1:]
+state = Path(state)
+manifest, definition, scope = map(json.loads, (manifest, definition, scope))
+plan = module_plans.start_plan(state, case, "Analyst", definition, scope)
+finding = {"schema_id": "example", "target": "source-1", "kind": "measurement",
+           "coverage": {"examined": 1, "total": 1}, "fields": {"value": 7}}
+first = module_store.start_run(state, case, "Analyst", manifest, scope, {},
+                               {"method": "synthetic"}, plan_step=(plan, 1))
+module_store.append_results(state, case, first, [finding])
+module_store.finish_run(state, case, first, "Analyst", "completed")
+second = module_store.start_run(state, case, "Analyst", manifest, scope, {},
+                                {"method": "synthetic"}, plan_step=(plan, 2))
+module_store.append_results(state, case, second, [finding])
+print(json.dumps({"plan": plan, "first": first, "second": second}), flush=True)
+os._exit(73)
+"""
+            result = subprocess.run([sys.executable, "-c", child, str(state), case,
+                                     json.dumps(manifest), json.dumps(definition), json.dumps(scope)],
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 73, result.stderr)
+            identifiers = json.loads(result.stdout)
+            self.assertEqual(module_store.list_results(state, case, identifiers["second"])["run"]["state"], "running")
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()):
+                recovered = module_plans.recover_plan(state, case, identifiers["plan"], "Reviewer",
+                                                      worker_stopped=True)
+            self.assertEqual(recovered["state"], "interrupted")
+            self.assertEqual(recovered["interrupted_runs"], [identifiers["second"]])
+            for key, expected in (("first", "completed"), ("second", "interrupted")):
+                rows = module_store.list_results(state, case, identifiers[key])
+                self.assertEqual(rows["run"]["state"], expected)
+                self.assertEqual(len(rows["results"]), 1)
+            with storage.database(state) as connection:
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_plan_steps").fetchone()[0], 2)
+                self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
