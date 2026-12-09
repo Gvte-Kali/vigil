@@ -64,6 +64,8 @@ on:
       - "vigil/module_inputs.py"
       - "vigil/module_sandbox.py"
       - "vigil/module_supervisor.py"
+      - "vigil/module_shannon.py"
+      - "tests/test_module_shannon.py"
       - "vigil/module_transport_fixture.py"
       - "tests/test_module_sandbox.py"
       - "scripts/dev/check_module_sandbox.py"
@@ -158,6 +160,7 @@ jobs:
           python -m unittest discover -s tests -p test_workflows.py -v
           python -m unittest discover -s tests -p test_module_contract.py -v
           python -m unittest discover -s tests -p test_module_sandbox.py -v
+          python -m unittest discover -s tests -p test_module_shannon.py -v
           python -m unittest discover -s tests -p test_format_audit_characterization.py -v
           python -m unittest discover -s tests -p test_operation_presentation.py -v
           python -m unittest discover -s tests -p test_scan_progress.py -v
