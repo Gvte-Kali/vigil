@@ -64,6 +64,7 @@ on:
       - "vigil/module_inputs.py"
       - "vigil/module_sandbox.py"
       - "vigil/module_supervisor.py"
+      - "vigil/module_transport_fixture.py"
       - "tests/test_module_sandbox.py"
       - "scripts/dev/check_module_sandbox.py"
       - "vigil/reference_archive.py"
