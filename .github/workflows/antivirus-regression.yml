@@ -65,6 +65,7 @@ on:
       - "vigil/module_sandbox.py"
       - "vigil/module_supervisor.py"
       - "vigil/module_inventory.py"
+      - "vigil/module_run_inputs.py"
       - "tests/test_module_inventory.py"
       - "vigil/module_shannon.py"
       - "vigil/module_shannon_pilot.py"
