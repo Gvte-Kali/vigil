@@ -132,3 +132,76 @@ class ShannonPilotTest(unittest.TestCase):
         with patch.object(module_sandbox, "_run_fixed_stream", return_value=b"[]"):
             with self.assertRaisesRegex(ValueError, "invalid isolated histogram"):
                 module_shannon.stream_histogram(None, 3, time.monotonic()+5)
+
+
+    def test_pilot_copies_persist_verified_results_and_reject_foreign_case(self):
+        from contextlib import nullcontext
+        from pathlib import Path
+        from vigil import device_manager, module_shannon_pilot, module_store, storage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            path = root / "uniform"
+            path.write_bytes(bytes(range(256))*2)
+            record = storage.register_file(state, case, path, "Analyst")
+            def worker(read, total, deadline):
+                counter = collections.Counter(read(total, 0))
+                return [counter[i] for i in range(256)]
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()), \
+                 patch("vigil.module_catalogue.shutil.which", return_value="/usr/bin/fixture"), \
+                 patch.object(module_shannon, "stream_histogram", side_effect=worker):
+                result = module_shannon_pilot.run_copies(state, case, "Analyst", [record["id"]],
+                                                         sample_bytes=256, max_read=1280)
+                self.assertEqual(result["state"], "completed", result)
+                page = module_store.list_results(state, case, result["id"])
+                self.assertEqual(page["results"][0]["payload"]["entropy"], 8)
+                self.assertEqual(page["results"][0]["payload"]["file_bytes"], 512)
+                self.assertEqual(page["results"][0]["examined"], 256)
+                with storage.database(state) as connection:
+                    events = connection.execute(
+                        "SELECT details FROM audit WHERE case_id=? AND action='module.input.verified'", (case,)
+                    ).fetchall()
+                    self.assertEqual(len(events), 1)
+                    detail = json.loads(events[0][0])
+                    self.assertEqual(detail["reference"], page["results"][0]["target"])
+                    self.assertNotEqual(detail["reference"], detail["identity"])
+                failed = module_shannon_pilot.run_copies(state, case, "Analyst", ["f"*32],
+                                                         sample_bytes=256)
+                self.assertEqual(failed["state"], "failed")
+                self.assertEqual(module_store.list_results(state, case, failed["id"])["results"], [])
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    module_shannon_pilot.run_copies(state, case, "Analyst", [record["id"]]*2,
+                                                    sample_bytes=256)
+                limited = module_shannon_pilot.run_copies(state, case, "Analyst", [record["id"]],
+                                                          sample_bytes=256, max_read=1279)
+                self.assertEqual(limited["state"], "failed")
+                self.assertEqual(module_store.list_results(state, case, limited["id"])["results"], [])
+
+    def test_indexed_pilot_passes_exact_case_owned_keys(self):
+        from contextlib import contextmanager, nullcontext
+        from vigil import module_shannon_pilot
+
+        @contextmanager
+        def resolver(state, case, source, snapshot, partition, path):
+            self.assertEqual((case, source, snapshot, partition, path),
+                             ("a"*32, "b"*32, "c"*32, "d"*32, b"folder/file"))
+            yield module_inputs.ResolvedInput("verified", 0, -1, "e"*64)
+
+        def execute(state, case, operator, manifest, scope, parameters, provenance, **kwargs):
+            self.assertEqual(scope["kind"], "files")
+            with kwargs["resolve"](scope["references"][0]) as item:
+                self.assertEqual(item.reference, scope["references"][0])
+                self.assertEqual(item.identity, "e"*64)
+            return {"state": "completed"}
+
+        with patch.object(module_inputs, "open_indexed_input", side_effect=resolver), \
+             patch.object(module_shannon_pilot.module_supervisor, "execute", side_effect=execute):
+            self.assertEqual(module_shannon_pilot.run_indexed(None, "a"*32, "Analyst",
+                             "b"*32, "c"*32, [("d"*32, b"folder/file")], sample_bytes=0)["state"],
+                             "completed")
+        with self.assertRaisesRegex(ValueError, "relative"):
+            module_shannon_pilot.run_indexed(None, "a"*32, "Analyst", "b"*32, "c"*32,
+                                             [("d"*32, b"../file")], sample_bytes=0)
