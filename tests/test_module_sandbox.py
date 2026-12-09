@@ -58,3 +58,35 @@ class ModuleSandboxTest(unittest.TestCase):
             self.exchange("import time; time.sleep(2)", timeout=0.1)
         with self.assertRaisesRegex(ValueError, "sandbox failed"):
             self.exchange("raise SystemExit(4)")
+
+
+    def test_fixed_transport_response_is_validated(self):
+        for response in (b'{"size":true}', b'{"size":2}', b'{"size":1,"extra":0}', b'[]'):
+            with patch.object(sandbox, "_run_fixed", return_value=response):
+                with self.assertRaisesRegex(ValueError, "invalid isolated transport"):
+                    sandbox.run_transport_fixture(b"x")
+        with patch.object(sandbox, "_run_fixed", return_value=b'{"size":1}') as launch:
+            self.assertEqual(sandbox.run_transport_fixture(b"x"), 1)
+            launch.assert_called_once_with(b"x", sandbox.TRANSPORT)
+
+    def test_transport_adapter_uses_descriptor_and_enforces_cumulative_input_budget(self):
+        import tempfile
+        from types import SimpleNamespace
+        from vigil.module_transport_fixture import TransportFixture
+
+        with tempfile.TemporaryFile() as stream:
+            stream.write(b"abc")
+            stream.flush()
+            item = SimpleNamespace(size=3, descriptor=stream.fileno(), reference="fixture")
+            adapter = TransportFixture()
+            adapter.remaining = 5
+            with patch.object(sandbox, "run_transport_fixture", return_value=3) as launch:
+                findings = adapter("transport_fixture", item, {})
+                self.assertEqual(findings[0]["target"], "fixture")
+                self.assertEqual(findings[0]["fields"], {"value": 3})
+                launch.assert_called_once_with(b"abc")
+                with self.assertRaisesRegex(ValueError, "cumulative"):
+                    adapter("transport_fixture", item, {})
+                self.assertEqual(launch.call_count, 1)
+                with self.assertRaisesRegex(ValueError, "unknown fixture"):
+                    adapter("arbitrary", item, {})
