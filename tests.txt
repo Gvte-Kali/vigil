@@ -1624,3 +1624,17 @@ Deux copies synthétiques, premier constat commité, deuxième worker réel
 SIGKILL sur lui-même, preuve de démarrage, lanceurs réapés, état failed,
 un constat/une identité et intégrité SQLite. Aucun test local exécuté ;
 CI et recette physique à confirmer. Ce n'est pas un test de mort du Core.
+
+9 décembre 2026 — M3.4 cinquième lot, validation CI et recette physique
+Antivirus regression 48334155194 réussie sur 458c277.
+Parrot OS 82e26d5, retour utilisateur : 2 workers, lanceurs réapés,
+état failed attendu, 1 constat, 1 identité vérifiée, intégrité SQLite vraie,
+957 octets restants sur 1024, diagnostic VIGIL_FIXTURE_WORKER_STARTED,
+code retour 0. Recette réelle du worker réussie.
+
+9 décembre 2026 — M3.4 complément de récupération Core
+Test 42e5713 : processus synthétique distinct os._exit(73) après commits,
+récupération du plan abandonné, résultats préservés, troisième étape absente,
+états completed/interrupted, contrôle intégrité et FK. Verrou simulé lors
+de la récupération. Aucun test local exécuté ; CI à confirmer. Ce complément
+ne teste pas un worker encore actif lors de la mort du Core.
