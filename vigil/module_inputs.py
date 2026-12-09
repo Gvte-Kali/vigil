@@ -61,7 +61,8 @@ def open_indexed_input(state, case_id, source_id, snapshot_id, partition_id, rel
                    FROM indexed_files f JOIN index_snapshots s
                      ON s.case_id=f.case_id AND s.source_id=f.source_id AND s.id=f.snapshot_id
                    JOIN sources src ON src.case_id=f.case_id AND src.id=f.source_id
-                   JOIN local_index_mounts m USING(case_id,source_id,snapshot_id,partition_id)
+                   JOIN local_index_mounts m ON m.case_id=f.case_id AND m.source_id=f.source_id
+                     AND m.snapshot_id=f.snapshot_id AND m.partition_id=f.partition_id
                    WHERE f.case_id=? AND f.source_id=? AND f.snapshot_id=? AND f.partition_id=?
                      AND f.relative_path=? AND m.session=? AND src.kind='block'""",
                 (*key, relative_path, session),
