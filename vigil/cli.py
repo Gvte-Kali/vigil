@@ -791,13 +791,19 @@ def export_workflow_preset(case_id: str, preset_id: str, revision: int, db: Data
 @analysis.command("run-preset", cls=CompactCommand, help="Run an ordered preset over a saved inventory.",
                   epilog="Example: vigil analysis run-preset CASE_ID PRESET_ID 1 SOURCE_ID SNAPSHOT_ID --operator Analyst")
 def run_workflow_preset(case_id: str, preset_id: str, revision: int, source_id: str, snapshot_id: str,
-                        operator: Annotated[str, typer.Option()], db: DatabaseOption = None):
+                        operator: Annotated[str, typer.Option()], db: DatabaseOption = None,
+                        global_preset: Annotated[bool, typer.Option(help="Use a global configuration revision.")] = False,
+                        consolidated: Annotated[bool, typer.Option(help="Save the consolidated workflow PDF in the case.")] = False):
     from . import dev_mode
     from .progress import LiveActivity
 
     with command():
         if dev_mode.active():
             raise ValueError(dev_mode.BLOCKED)
+        state = db or storage.default_database()
+        if global_preset:
+            frozen = workflow_presets.attach_global_preset(state, case_id, operator, preset_id, revision)
+            preset_id = frozen["id"]
         interactive = sys.stderr.isatty() and OUTPUT_MODE.get() != "json"
         with LiveActivity("Workflow", quiet_success=True) if interactive else nullcontext() as activity:
             result = workflow_presets.run_preset(
@@ -805,6 +811,14 @@ def run_workflow_preset(case_id: str, preset_id: str, revision: int, source_id: 
                 progress=(lambda done, total: activity.update(f"{done}/{total} steps", done))
                 if activity is not None else None,
             )
+        if consolidated:
+            from .workflow_report import create_plan_pdf
+            directory = storage.case_storage_directory(state, case_id) / "rapports"
+            if directory.resolve() != directory.absolute():
+                raise ValueError("unsafe report directory")
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            result["report"] = str(create_plan_pdf(state, case_id, result["id"], directory,
+                                                   interface=os.environ.get("VIGIL_LANG")))
         emit(result, "analysis.plan")
         if result["status"] in ("partial", "blocked", "cancelled"):
             raise typer.Exit({"partial": 3, "blocked": 1, "cancelled": 130}[result["status"]])
