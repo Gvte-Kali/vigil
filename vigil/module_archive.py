@@ -10,6 +10,11 @@ from .module_store import TERMINAL, result_rows, validate_run
 
 
 def export_graph(connection, case_id, *, limit):
+    # Fail closed until the portable format includes the normalized registry.
+    if connection.execute(
+        "SELECT 1 FROM module_run_inputs WHERE case_id=? LIMIT 1", (case_id,)
+    ).fetchone():
+        raise ValueError("normalized input registry requires a newer archive format")
     graph = []
     remaining = limit
     for run in connection.execute(
