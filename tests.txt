@@ -1704,3 +1704,13 @@ run vide complet ou partiel sans mesure. Sélection et transport simulés,
 stockage et archive de fixture. Aucun test local exécuté ; CI à confirmer.
 Pagination, contexte global pour run vide, recette physique et benchmark
 restent ouverts. Aucun changement de schéma ni bascule production.
+
+9 décembre 2026 — M3.5 cinquième lot, validation CI
+Antivirus regression 48339031524 réussie sur 0aa0228.
+
+9 décembre 2026 — M3.5 sixième lot, pagination de sélection
+Service d377a6d, tests 1191731, CI 8eb3172. Tests SQLite synthétiques :
+10 000 lignes par pages de 128, refus 10 001, ordre exact, préfixes
+binaires et partition/affaire étrangères, sélection vide. Aucun test
+local exécuté ; CI à confirmer. Pas encore de raccordement exécution
+>256 références, ni de migration de schéma ou d'archive.
