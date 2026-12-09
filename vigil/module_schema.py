@@ -47,3 +47,17 @@ PLAN_DDL = (
         FOREIGN KEY (case_id, run_id) REFERENCES module_runs(case_id, id) ON DELETE CASCADE
     )""",
 )
+
+
+ARTIFACT_DDL = (
+    """CREATE TABLE module_artifacts (
+        case_id TEXT NOT NULL, run_id TEXT NOT NULL,
+        id TEXT NOT NULL CHECK (length(id) = 32 AND id NOT GLOB '*[^0-9a-f]*'),
+        name TEXT NOT NULL, size INTEGER NOT NULL CHECK (size >= 0),
+        sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (case_id, id),
+        FOREIGN KEY (case_id, run_id) REFERENCES module_runs(case_id, id) ON DELETE CASCADE
+    )""",
+    "CREATE INDEX module_artifacts_by_run ON module_artifacts(case_id, run_id, id)",
+)
