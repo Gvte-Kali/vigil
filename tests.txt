@@ -1452,3 +1452,14 @@ export avant transport des références. Assertions de migration
 actualisées à v12. Tests non exécutés localement ; CI à confirmer.
 Pas de moteur v2 en production ni de recette physique. Réconciliation
 après arrêt brutal et transport des références restent à réaliser.
+
+9 décembre 2026 — M2.2, validation CI et complément reprise après arrêt
+CI antivirus 48316157539 réussie sur b6f3995. Publication en staging,
+verrou du répertoire, inspection et réparation des références vérifiées
+(b226efa, 6725fdd), CLI 8c23fee. Tests 89ee3cb et 13d4c03 :
+états simulés avant/après commit, verrou concurrent, conservation des
+orphelins, restauration par SHA-256, nettoyage du lien redondant,
+idempotence. Pas de test local ni de coupure électrique réelle ; CI
+complémentaire à confirmer. Aucun changement de schéma. Les données
+non référencées sont conservées et signalées ; intégration M3 et export
+M2.4 encore ouverts.
