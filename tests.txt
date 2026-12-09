@@ -1610,3 +1610,17 @@ sur entrée modifiée, provenance historique à l’import, rollback des constat
 si audit échoue. Identités synthétiques injectées par adaptateur Core de test.
 Aucun test local exécuté ; CI à confirmer. Pas de migration SQLite.
 Les budgets de lecture et la recette réelle du transport/arrêt restent ouverts.
+
+9 décembre 2026 — M3.4 quatrième lot, validation CI
+Antivirus regression 48333325952 réussie sur 53bb45a.
+
+9 décembre 2026 — M3.4 cinquième lot, budget de lecture et recette
+ReadBudget 6a47e32, adaptateur a595efe, recette a25a525/61bf380/31982a3,
+tests 0c1c5bc, CI 458c277. Vérification du débit d'octets demandé avant
+lecture, échéance, partage du budget, refus d'un succès inattendu de la
+fixture de terminaison. Recette physique à exécuter sans sudo :
+python3 -m scripts.dev.check_module_supervisor
+Deux copies synthétiques, premier constat commité, deuxième worker réel
+SIGKILL sur lui-même, preuve de démarrage, lanceurs réapés, état failed,
+un constat/une identité et intégrité SQLite. Aucun test local exécuté ;
+CI et recette physique à confirmer. Ce n'est pas un test de mort du Core.
