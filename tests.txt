@@ -1778,3 +1778,13 @@ Fixture archive 1/300 résultats déclarée completed, et manifeste dict
 non validé dans test superviseur. Correction c1df09c : partial et
 Manifest.model_validate. Contrôle de couverture inchangé. Nouvelle CI
 à confirmer ; aucun test local exécuté, adaptateur Shannon différé.
+
+9 décembre 2026 — M3.5 onzième lot, validation corrective
+Antivirus regression 48344287065 réussie sur c1df09c.
+
+9 décembre 2026 — M3.5 douzième lot, Shannon grands inventaires
+Writer 8699e10, pilote 1002e60, tests e047a8b. 300 entrées et 300
+constats attendus dans un run ; budget 129 octets, 129 constats préservés.
+Sélection, montage et transport simulés ; SQLite/superviseur réels.
+Aucun test local exécuté ; CI à confirmer. Entrée pilote distincte non
+vide, pas de CLI/GUI. Recette physique, parité et benchmark restent ouverts.
