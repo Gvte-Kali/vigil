@@ -1575,3 +1575,16 @@ récupération autonome explicite et refus de répétition. Adaptateurs de test
 uniquement ; aucun worker réel lancé, aucun test local exécuté.
 CI à confirmer. Liaison sandbox, plans, identités et budgets cumulés
 restent ouverts avant clôture M3.4.
+
+9 décembre 2026 — M3.4 premier lot, validation CI
+Antivirus regression 48327355961 réussie sur 4115524.
+
+9 décembre 2026 — M3.4 deuxième lot, transport et budgets
+Lanceur c8ab780, budget superviseur 487cee1, adaptateur aaa13de,
+tests bbae0e6 et 0087809, CI dab0a15. Tests ajoutés : validation stricte
+réponse du transport, lecture par descripteur, plafond d'entrée cumulé,
+plafond des résultats et conservation des constats déjà commités.
+Lancement isolé simulé dans ces nouveaux tests ; aucune exécution locale
+ni recette physique de ce transport à ce stade. CI à confirmer.
+Échéance superviseur contrôlée entre traitements, pas une interruption
+asynchrone du résolveur. Aucun moteur de production approuvé.
