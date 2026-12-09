@@ -1439,3 +1439,16 @@ refus de réécriture et aller-retour archive v7. Aucun test exécuté
 localement pendant cette intervention ; CI à confirmer. Le futur
 superviseur M3 doit tenir le même verrou pendant toute l’exécution.
 Aucun moteur v2 ni support physique utilisé.
+
+9 décembre 2026 — M2.1 / validation CI
+Antivirus regression 48315206206 réussie sur fa78ec6.
+
+9 décembre 2026 — M2.2, registre d’artefacts v12
+Migration additive 4b6ba62, service a649705 et 640f626,
+protection export 76be891, tests 7394835. Couverture ajoutée :
+upgrade v11, limite d’octets, fichier 0400, SHA-256, altération,
+lien symbolique, isolation affaire, refus après clôture, refus
+export avant transport des références. Assertions de migration
+actualisées à v12. Tests non exécutés localement ; CI à confirmer.
+Pas de moteur v2 en production ni de recette physique. Réconciliation
+après arrêt brutal et transport des références restent à réaliser.
