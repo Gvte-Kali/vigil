@@ -1659,3 +1659,14 @@ Correction 78765c8 : bit/B, libellés FR/EN conservés ; test 455d143.
 Les suites workflows (17), module_contract (27), module_sandbox (8)
 ont réussi avant l'échec d'import. Nouvelle CI à confirmer ; aucun test
 local exécuté. Optimisation du flux Shannon différée jusqu'à CI verte.
+
+9 décembre 2026 — M3.5 validation corrective
+CI antivirus 48335824413 réussie sur 455d143.
+
+9 décembre 2026 — M3.5 deuxième lot, flux continu
+Transport 682639f, pilote e16a0e8, tests b9b99c5.
+Tests ajoutés : transport réel hors namespaces >2 Mio, troncature,
+réponse invalide, demande 65 Mio simulée sans troncature, mathématiques.
+Aucun test local exécuté ; CI à confirmer. Pas de mesure de performance,
+ni de recette physique du flux continu, ni de bascule production.
+Lecture intégrale bornée par budget et échéance, échantillon <=64 Mio.
