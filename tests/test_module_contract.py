@@ -860,3 +860,73 @@ class ModuleContractTest(unittest.TestCase):
                     self.assertEqual(connection.execute("SELECT state FROM module_plans WHERE id=?",
                                                         (result["id"],)).fetchone()[0], "failed")
                     self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_plan_steps").fetchone()[0], 2)
+
+
+    def test_verified_input_identity_commits_with_findings_and_import_is_historical(self):
+        from contextlib import contextmanager, nullcontext
+        from unittest.mock import patch
+        from vigil import device_manager, module_store, module_supervisor
+        from vigil.module_inputs import ResolvedInput
+        from vigil.module_catalogue import Approval, Catalogue, manifest_digest
+        from vigil.case_export import export_case
+        from vigil.case_import import import_archive
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            state = directory / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            manifest = Manifest.model_validate(self.manifest(capabilities=["evidence.read", "results.write"]))
+            catalogue = Catalogue([Approval(manifest.id, manifest.version, manifest_digest(manifest),
+                                            "synthetic_test", frozenset(manifest.capabilities))])
+            first, second = "a"*64, "b"*64
+            scope = {"kind": "source", "references": [first, second]}
+            @contextmanager
+            def resolve(reference):
+                yield ResolvedInput(reference, 1, -1, reference)
+                if reference == second:
+                    raise ValueError("input changed")
+            def dispatch(engine, item, parameters):
+                return [{"schema_id": "example", "target": item.reference, "kind": "measurement",
+                         "coverage": {"examined": 1, "total": 1}, "fields": {"value": 7}}]
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()):
+                result = module_supervisor.execute(state, case, "Analyst", manifest, scope, {},
+                    {"method": "synthetic"}, catalogue=catalogue, resolve=resolve, dispatch=dispatch)
+            self.assertEqual(result["state"], "failed")
+            def events(owner):
+                with storage.database(state) as connection:
+                    return [dict(row) for row in connection.execute(
+                        """SELECT audit.details, archive_events.provenance FROM audit
+                           LEFT JOIN archive_events USING(sequence)
+                           WHERE audit.case_id=? AND audit.action='module.input.verified'""", (owner,))]
+            event, = events(case)
+            detail = json.loads(event["details"])
+            self.assertEqual(detail, {"run_id": result["id"], "reference": first, "identity": first,
+                                      "size": 1, "first_position": 1, "last_position": 1})
+            self.assertIsNone(event["provenance"])
+            self.assertEqual(len(module_store.list_results(state, case, result["id"])["results"]), 1)
+            exported = export_case(state, case, "Analyst", directory)
+            owner = import_archive(state, exported.archive, "Reviewer")["case_id"]
+            imported, = events(owner)
+            self.assertEqual(json.loads(imported["details"]), detail)
+            self.assertIsNotNone(imported["provenance"])
+
+    def test_verified_input_audit_failure_rolls_back_result_batch(self):
+        from unittest.mock import patch
+        from vigil import module_store
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            reference = "a"*64
+            run = module_store.start_run(state, case, "Analyst", self.manifest(),
+                {"kind": "source", "references": [reference]}, {}, {"method": "synthetic"})
+            finding = {"schema_id": "example", "target": reference, "kind": "measurement",
+                       "coverage": {"examined": 1, "total": 1}, "fields": {"value": 7}}
+            verified = {"reference": reference, "identity": reference, "size": 1}
+            with patch.object(storage, "audit", side_effect=RuntimeError("audit failure")):
+                with self.assertRaisesRegex(RuntimeError, "audit failure"):
+                    module_store.append_results(state, case, run, [finding],
+                                                verified_input=verified, operator="Analyst")
+            self.assertEqual(module_store.list_results(state, case, run)["results"], [])
