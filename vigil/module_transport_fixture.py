@@ -11,8 +11,9 @@ MAX_FIXTURE_BYTES = 16 * 1024**2
 
 
 class TransportFixture:
-    def __init__(self):
+    def __init__(self, *, budget=None):
         self.remaining = MAX_FIXTURE_BYTES
+        self.budget = budget
 
     def __call__(self, engine, item, parameters):
         if engine != "transport_fixture" or parameters:
@@ -22,9 +23,10 @@ class TransportFixture:
         if item.size > self.remaining:
             raise ValueError("fixture cumulative input budget exceeded")
         self.remaining -= item.size
+        read = self.budget.read if self.budget is not None else os.pread
         data = bytearray()
         while len(data) < item.size:
-            block = os.pread(item.descriptor, min(65536, item.size-len(data)), len(data))
+            block = read(item.descriptor, min(65536, item.size-len(data)), len(data))
             if not block:
                 raise ValueError("fixture input ended early")
             data.extend(block)
