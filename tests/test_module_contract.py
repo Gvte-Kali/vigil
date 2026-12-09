@@ -772,3 +772,37 @@ class ModuleContractTest(unittest.TestCase):
                         catalogue=catalogue, resolve=resolve, dispatch=dispatch)
                     self.assertEqual(result["state"], expected)
                     self.assertEqual(module_store.list_results(state, case, result["id"])["results"], [])
+
+
+    def test_supervisor_cumulative_result_budget_preserves_prior_commit(self):
+        from contextlib import contextmanager, nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from vigil import device_manager, module_store, module_supervisor
+        from vigil.module_catalogue import Approval, Catalogue, manifest_digest
+        from vigil.module_contract import Finding
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            manifest = Manifest.model_validate(self.manifest(capabilities=["evidence.read", "results.write"]))
+            catalogue = Catalogue([Approval(manifest.id, manifest.version, manifest_digest(manifest),
+                                            "synthetic_test", frozenset(manifest.capabilities))])
+            @contextmanager
+            def resolve(reference):
+                yield SimpleNamespace(reference=reference)
+            def dispatch(engine, item, parameters):
+                return [{"schema_id": "example", "target": item.reference, "kind": "measurement",
+                         "coverage": {"examined": 1, "total": 1}, "fields": {"value": 7}}]
+            budget = len(Finding.model_validate(dispatch(None, SimpleNamespace(reference="first"), {})[0])
+                         .model_dump_json().encode())
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()), \
+                 patch.object(module_supervisor, "MAX_RESULT_BYTES", budget):
+                result = module_supervisor.execute(state, case, "Analyst", manifest,
+                    {"kind": "source", "references": ["first", "second"]}, {}, {"method": "synthetic"},
+                    catalogue=catalogue, resolve=resolve, dispatch=dispatch)
+            self.assertEqual(result["state"], "failed")
+            self.assertIn("cumulative result budget", result["diagnostic"])
+            self.assertEqual([row["target"] for row in module_store.list_results(state, case, result["id"])["results"]],
+                             ["first"])
