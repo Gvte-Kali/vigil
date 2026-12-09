@@ -1041,3 +1041,37 @@ os._exit(73)
                     after = page[-1]["position"]
                 self.assertEqual(actual, [str(i) for i in range(10000)])
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+
+    def test_registry_scope_digest_membership_and_archive_gate(self):
+        from vigil import module_run_inputs, module_store, module_archive
+        from vigil.module_contract import RegistryScope, InputScope
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            run = module_store.start_run(state, case, "Analyst", self.manifest(),
+                {"kind": "source", "references": ["fixture"]}, {}, {"method": "test"})
+            with storage.database(state) as connection:
+                module_run_inputs.freeze(connection, case, run,
+                    (("ref-"+str(i), {"name": str(i)}) for i in range(300)))
+                original = module_run_inputs.descriptor(connection, case, run)
+                scope = RegistryScope.model_validate({"kind": "source", **original})
+                self.assertEqual(scope.count, 300)
+                self.assertEqual(scope.representation, "registry_v1")
+                self.assertTrue(module_run_inputs.contains(connection, case, run, "ref-299"))
+                self.assertFalse(module_run_inputs.contains(connection, case, run, "unknown"))
+                self.assertFalse(module_run_inputs.contains(connection, "f"*32, run, "ref-299"))
+                with self.assertRaises(ValueError):
+                    InputScope.model_validate(scope.model_dump())
+                connection.execute("UPDATE module_run_inputs SET context='{}' WHERE case_id=? AND run_id=? AND position=300",
+                                   (case, run))
+                self.assertNotEqual(module_run_inputs.descriptor(connection, case, run), original)
+                connection.execute("DELETE FROM module_run_inputs WHERE case_id=? AND run_id=? AND position=2",
+                                   (case, run))
+                with self.assertRaisesRegex(ValueError, "non-contiguous"):
+                    module_run_inputs.descriptor(connection, case, run)
+            module_store.finish_run(state, case, run, "Analyst", "completed")
+            with storage.database(state) as connection:
+                with self.assertRaisesRegex(ValueError, "newer archive format"):
+                    module_archive.export_graph(connection, case, limit=16*1024**2)
