@@ -156,12 +156,25 @@ def verify_artifact(state, case_id, identifier):
     return {**row, "relative_path": str(relative)}
 
 
-def inspect_artifacts(state, case_id, run_id):
-    """Read-only reconciliation of one run, serialized with artifact publication.
+def _verify_entry(parent, name, row):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o222:
+        os.close(fd)
+        raise ValueError("not a read-only regular file")
+    size, digest = storage.fingerprint_descriptor(
+        fd, lambda: os.stat(name, dir_fd=parent, follow_symlinks=False), None)
+    if (size, digest) != (row["size"], row["sha256"]):
+        raise ValueError("size or SHA-256 mismatch")
 
-    Never adopt or delete unreferenced bytes. A pending file may be incomplete.
-    A final-name orphan may be complete, but has no committed provenance.
+
+def inspect_artifacts(state, case_id, run_id, *, operator=None, repair=False):
+    """Inspect one run; optionally restore only references already committed.
+
+    Uncommitted bytes are retained and explicitly reported, never adopted.
     """
+    if repair and (not isinstance(operator, str) or not operator.strip()):
+        raise ValueError("repair requires an operator")
     with storage.database(state) as connection:
         storage.require_active_case(connection, case_id)
         if connection.execute("SELECT 1 FROM module_runs WHERE case_id = ? AND id = ?",
@@ -169,6 +182,7 @@ def inspect_artifacts(state, case_id, run_id):
             raise ValueError("unknown module run in this case")
         root = storage.case_storage_directory(state, case_id, connection=connection)
 
+    issues, repaired = [], []
     def references():
         with storage.database(state) as connection:
             storage.require_active_case(connection, case_id)
@@ -177,45 +191,65 @@ def inspect_artifacts(state, case_id, run_id):
                 (case_id, run_id),
             )}
 
-    issues = []
-    try:
-        with artifact_directory(root, run_id) as parent:
-            fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            rows = references()
-            names = set(os.listdir(parent))
-            for name in sorted(names):
-                info = os.stat(name, dir_fd=parent, follow_symlinks=False)
-                if name in rows:
-                    try:
-                        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
-                                     dir_fd=parent)
-                        opened = os.fstat(fd)
-                        if not stat.S_ISREG(opened.st_mode) or opened.st_mode & 0o222:
-                            os.close(fd)
-                            raise ValueError("not a read-only regular file")
-                        size, digest = storage.fingerprint_descriptor(
-                            fd, lambda: os.stat(name, dir_fd=parent, follow_symlinks=False), None)
-                        if (size, digest) != (rows[name]["size"], rows[name]["sha256"]):
-                            raise ValueError("size or SHA-256 mismatch")
-                    except (OSError, ValueError) as error:
-                        issues.append({"name": name, "state": "invalid", "diagnostic": str(error)})
-                elif name.startswith(".pending-") and ID.fullmatch(name[9:]):
-                    target = name[9:]
-                    committed = target in rows and target in names
-                    same = False
-                    if committed:
-                        final = os.stat(target, dir_fd=parent, follow_symlinks=False)
-                        same = stat.S_ISREG(info.st_mode) and storage.file_identity(info) == storage.file_identity(final)
-                    issues.append({"name": name, "state": "redundant_pending" if same else "uncommitted_pending"})
-                elif ID.fullmatch(name) and stat.S_ISREG(info.st_mode):
-                    issues.append({"name": name, "state": "orphan"})
-                else:
-                    issues.append({"name": name, "state": "unexpected"})
-            issues.extend({"name": name, "state": "missing"} for name in sorted(rows.keys() - names))
-    except FileNotFoundError:
-        # Only a missing directory can represent an entirely absent run store.
-        # A file disappearing mid-inspection is not silently treated as valid.
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        try:
+            parent = stack.enter_context(artifact_directory(root, run_id))
+        except FileNotFoundError:
+            issues = [{"name": name, "state": "missing"} for name in sorted(references())]
+            return {"case_id": case_id, "run_id": run_id, "issues": issues, "repaired": repaired,
+                    "clean": not issues}
+        fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
         rows = references()
-        issues.append({"name": run_id, "state": "directory_unavailable"} ) if rows else None
-        issues.extend({"name": name, "state": "missing"} for name in sorted(rows))
-    return {"case_id": case_id, "run_id": run_id, "issues": issues, "clean": not issues}
+        if repair:
+            writable_destination(root / "module-artifacts" / run_id, fd=parent)
+            for identifier, row in rows.items():
+                pending = ".pending-" + identifier
+                try:
+                    _verify_entry(parent, pending, row)
+                except (OSError, ValueError):
+                    continue
+                try:
+                    _verify_entry(parent, identifier, row)
+                except FileNotFoundError:
+                    # No overwrite; directory is locked. The pending copy is
+                    # durable and matches the committed hash and size.
+                    os.link(pending, identifier, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+                    os.fsync(parent)
+                    repaired.append({"name": identifier, "action": "restored"})
+                except (OSError, ValueError):
+                    continue
+                # Preserve both copies if they are distinct inodes.
+                final = os.stat(identifier, dir_fd=parent, follow_symlinks=False)
+                temp = os.stat(pending, dir_fd=parent, follow_symlinks=False)
+                if storage.file_identity(final) == storage.file_identity(temp):
+                    with storage.database(state) as connection:
+                        storage.audit(connection, operator, case_id, "module.artifact.reconcile", {
+                            "run_id": run_id, "id": identifier,
+                            "action": "verified_pending_cleanup",
+                            "sha256": row["sha256"],
+                        })
+                    os.unlink(pending, dir_fd=parent)
+                    os.fsync(parent)
+                    repaired.append({"name": pending, "action": "redundant_link_removed"})
+        names = set(os.listdir(parent))
+        for name in sorted(names):
+            info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if name in rows:
+                try:
+                    _verify_entry(parent, name, rows[name])
+                except (OSError, ValueError) as error:
+                    issues.append({"name": name, "state": "invalid", "diagnostic": str(error)})
+            elif name.startswith(".pending-") and ID.fullmatch(name[9:]):
+                target = name[9:]
+                same = False
+                if target in rows and target in names:
+                    final = os.stat(target, dir_fd=parent, follow_symlinks=False)
+                    same = stat.S_ISREG(info.st_mode) and storage.file_identity(info) == storage.file_identity(final)
+                issues.append({"name": name, "state": "redundant_pending" if same else "uncommitted_pending"})
+            elif ID.fullmatch(name) and stat.S_ISREG(info.st_mode):
+                issues.append({"name": name, "state": "orphan"})
+            else:
+                issues.append({"name": name, "state": "unexpected"})
+        issues.extend({"name": name, "state": "missing"} for name in sorted(rows.keys() - names))
+    return {"case_id": case_id, "run_id": run_id, "issues": issues, "repaired": repaired, "clean": not issues}
