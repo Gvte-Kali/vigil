@@ -1374,3 +1374,15 @@ refus local et contenu exécutable, original inchangé.
 CI 9da3290 : ajouter test_desktop_integration.py aux déclencheurs
 et à la suite antivirus. Aucun test exécuté localement lors de cette
 intervention ; résultat CI et recette physique à confirmer.
+
+9 décembre 2026 — recette complémentaire R2, 7c20f03
+Parrot OS, noyau 7.0.9+parrot7-amd64 : 6/8 validés.
+[x] TXT, PDF, DOCX, image, double-clic, clic droit.
+[ ] Refus EXE de test ; montage et recensement support vide : non validés.
+Anomalie d’ouverture externe résolue pour les formats testés.
+Décision : priorité UX workflows globaux en Configuration, exécution
+et PDF consolidé depuis Affaire en cours > Workflows, avant autres moteurs.
+Livraison : catalogue global versionné, copie figée en affaire, interface Qt,
+commande run-preset --global-preset --consolidated, PDF de plan unique.
+Test de révision et PDF multi-étapes ajouté ; aucune exécution locale ni
+recette Qt physique effectuée pendant cette intervention. CI à confirmer.
