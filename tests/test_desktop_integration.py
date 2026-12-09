@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from vigil.desktop_integration import checked_descriptor, graphical_user, prepare_view, reveal_in_file_manager, synthetic_execute_bits, dispatch_viewing_copy
+from vigil.desktop_integration import checked_descriptor, graphical_user, prepare_view, reveal_in_file_manager, mounted_view_permissions, dispatch_viewing_copy
 
 
 class DesktopIntegrationTest(unittest.TestCase):
@@ -51,31 +51,23 @@ class DesktopIntegrationTest(unittest.TestCase):
             self.assertFalse(graphical_user())
 
 
-    def test_synthetic_bits_require_verified_fat_readonly_noexec_mount(self):
-        row = {"mount_id": 42, "mountpoint": "/investigation/usb",
-               "filesystem": "vfat", "mode": ["ro", "noexec"]}
+    def test_execute_bits_require_verified_readonly_noexec_mount(self):
         flags = os.ST_RDONLY | os.ST_NOEXEC
-        with patch("vigil.desktop_integration.mount_records", return_value=[row]), \
-             patch("vigil.desktop_integration.os.fstatvfs", return_value=SimpleNamespace(f_flag=flags)):
-            self.assertTrue(synthetic_execute_bits(123, ("/investigation/usb", 42)))
-            self.assertFalse(synthetic_execute_bits(123, ("/investigation/usb", 43)))
-            self.assertFalse(synthetic_execute_bits(123, None))
-            row["filesystem"] = "ext4"
-            self.assertFalse(synthetic_execute_bits(123, ("/investigation/usb", 42)))
-            row["filesystem"] = "exfat"
-            row["mode"] = ["ro"]
-            self.assertFalse(synthetic_execute_bits(123, ("/investigation/usb", 42)))
-        with patch("vigil.desktop_integration.os.fstatvfs", return_value=SimpleNamespace(f_flag=os.ST_RDONLY)):
-            self.assertFalse(synthetic_execute_bits(123, ("/investigation/usb", 42)))
+        with patch("vigil.desktop_integration.os.fstatvfs", return_value=SimpleNamespace(f_flag=flags)):
+            self.assertTrue(mounted_view_permissions(123, ("/investigation/usb", 42)))
+            self.assertFalse(mounted_view_permissions(123, None))
+        for flags in (0, os.ST_RDONLY, os.ST_NOEXEC):
+            with patch("vigil.desktop_integration.os.fstatvfs", return_value=SimpleNamespace(f_flag=flags)):
+                self.assertFalse(mounted_view_permissions(123, ("/investigation/usb", 42)))
 
-    def test_fat_document_copy_does_not_allow_executable_content(self):
+    def test_mounted_document_copy_does_not_allow_executable_content(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "note.txt"
             source.write_bytes(b"synthetic text")
             source.chmod(0o755)
             state = root / "cases.sqlite"
-            with self.assertRaisesRegex(ValueError, "executable"):
+            with self.assertRaisesRegex(ValueError, "Execute permissions"):
                 prepare_view(state, source, source.name, scope=root)
 
             @contextmanager
@@ -87,10 +79,18 @@ class DesktopIntegrationTest(unittest.TestCase):
                     os.close(fd)
 
             with patch("vigil.desktop_integration.checked_descriptor", descriptor), \
-                 patch("vigil.desktop_integration.synthetic_execute_bits", return_value=True):
-                copy = prepare_view(state, source, source.name, mount=("/investigation/usb", 42))
-                self.assertEqual(copy.read_bytes(), b"synthetic text")
-                self.assertEqual(copy.stat().st_mode & 0o777, 0o400)
+                 patch("vigil.desktop_integration.mounted_view_permissions", return_value=True):
+                for name, payload in (("note.txt", b"synthetic text"),
+                                      ("report.pdf", b"%PDF-1.7 fixture"),
+                                      ("report.docx", b"PK\\x03\\x04 fixture"),
+                                      ("photo.png", b"\\x89PNG\\r\\n\\x1a\\n fixture")):
+                    with self.subTest(name=name):
+                        source.write_bytes(payload)
+                        copy = prepare_view(state, source, name, mount=("/investigation/usb", 42))
+                        self.assertEqual(copy.read_bytes(), payload)
+                        self.assertEqual(copy.stat().st_mode & 0o777, 0o400)
+                        self.assertEqual(source.stat().st_mode & 0o777, 0o755)
+                        self.assertEqual(source.read_bytes(), payload)
                 source.write_bytes(b"MZsynthetic")
                 with self.assertRaisesRegex(ValueError, "Executable content"):
                     prepare_view(state, source, source.name, mount=("/investigation/usb", 42))
