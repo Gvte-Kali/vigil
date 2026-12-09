@@ -59,7 +59,7 @@ class ModuleContractTest(unittest.TestCase):
             from vigil.database_backup import copy_database
 
             restored = path.with_name("restored.sqlite")
-            self.assertEqual(copy_database(path, restored, restore=True)["schema_version"], 13)
+            self.assertEqual(copy_database(path, restored, restore=True)["schema_version"], 14)
             with sqlite3.connect(path) as connection:
                 self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 8)
             self.assertEqual(workflow_presets.list_global_presets(restored), [
@@ -69,7 +69,7 @@ class ModuleContractTest(unittest.TestCase):
                 {"id": "fixture", "revision": 1, "preset": preset},
             ])
             with sqlite3.connect(path) as connection:
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 13)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 14)
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
@@ -95,7 +95,7 @@ class ModuleContractTest(unittest.TestCase):
                 connection.execute("INSERT INTO cases VALUES ('later', 'Later', NULL, NULL, 'date')")
                 connection.commit()
                 copy_database(state, backup)
-                self.assertEqual(copy_database(backup, restored, restore=True)["schema_version"], 13)
+                self.assertEqual(copy_database(backup, restored, restore=True)["schema_version"], 14)
             with storage.database(restored) as connection:
                 self.assertEqual(storage.require_active_case(connection, first)["name"], "Fixture")
                 self.assertEqual(storage.require_active_case(connection, "later")["name"], "Later")
@@ -188,7 +188,7 @@ class ModuleContractTest(unittest.TestCase):
                 connection.execute("PRAGMA user_version = 9")
                 connection.execute("INSERT INTO cases VALUES ('fixture', 'Old', NULL, NULL, 'date')")
             with storage.database(path) as connection:
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 13)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 14)
                 self.assertEqual(storage.require_active_case(connection, "fixture")["name"], "Old")
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_runs").fetchone()[0], 0)
@@ -401,7 +401,7 @@ class ModuleContractTest(unittest.TestCase):
                 connection.execute("PRAGMA user_version = 11")
                 connection.execute("INSERT INTO cases VALUES ('fixture', 'Old', NULL, NULL, 'date')")
             with storage.database(path) as connection:
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 13)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 14)
                 self.assertEqual(storage.require_active_case(connection, "fixture")["name"], "Old")
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_artifacts").fetchone()[0], 0)
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
@@ -534,7 +534,7 @@ class ModuleContractTest(unittest.TestCase):
                 connection.execute("PRAGMA user_version = 12")
                 connection.execute("INSERT INTO cases VALUES ('fixture', 'Old', NULL, NULL, 'date')")
             with storage.database(path) as connection:
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 13)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 14)
                 self.assertEqual(storage.require_active_case(connection, "fixture")["name"], "Old")
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_reports").fetchone()[0], 0)
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
@@ -630,8 +630,8 @@ class ModuleContractTest(unittest.TestCase):
                 expected = export_references(connection, case)
             backup = directory / "backup.sqlite"
             restored_db = directory / "restored.sqlite"
-            self.assertEqual(copy_database(state, backup)["schema_version"], 13)
-            self.assertEqual(copy_database(backup, restored_db, restore=True)["schema_version"], 13)
+            self.assertEqual(copy_database(state, backup)["schema_version"], 14)
+            self.assertEqual(copy_database(backup, restored_db, restore=True)["schema_version"], 14)
             with storage.database(restored_db) as connection:
                 self.assertEqual(export_references(connection, case), expected)
                 self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
@@ -987,3 +987,24 @@ os._exit(73)
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_plan_steps").fetchone()[0], 2)
                 self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+
+    def test_v13_input_registry_migration_preserves_existing_run(self):
+        import sqlite3
+        from vigil import module_store
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            run = module_store.start_run(state, case, "Analyst", self.manifest(),
+                {"kind": "source", "references": ["fixture"]}, {}, {"method": "test"})
+            module_store.finish_run(state, case, run, "Analyst", "completed")
+            with sqlite3.connect(state) as connection:
+                connection.execute("DROP TABLE module_run_inputs")
+                connection.execute("PRAGMA user_version=13")
+            with storage.database(state) as connection:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 14)
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_run_inputs").fetchone()[0], 0)
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+                self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            self.assertEqual(module_store.list_results(state, case, run)["run"]["state"], "completed")
