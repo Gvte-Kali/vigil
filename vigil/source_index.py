@@ -82,16 +82,19 @@ def publish_census(state, case_id, operator, mounts, files, digest, status, *, a
         })
 
 
-def list_snapshots(state, case_id):
+def list_snapshots(state, case_id, *, include_copies=True):
     """List a case's persisted inventories independently of attached media."""
     with storage.database(state) as connection:
         storage.require_active_case(connection, case_id)
         return [dict(row) for row in connection.execute(
             """SELECT source_id, id AS snapshot_id, format_version, status,
                       created_at, inventory_sha256
-               FROM index_snapshots
-               WHERE case_id = ?
-               ORDER BY created_at DESC, source_id, id""", (case_id,),
+               FROM index_snapshots s
+               WHERE case_id = ? AND (? OR EXISTS (
+                   SELECT 1 FROM sources
+                   WHERE case_id = s.case_id AND id = s.source_id AND kind <> 'evidence_copy'
+               ))
+               ORDER BY created_at DESC, source_id, id""", (case_id, include_copies),
         )]
 
 

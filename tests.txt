@@ -1296,3 +1296,13 @@ détectés au premier passage ont été ajoutés ; CLI 17/17 et shell 7/7
 réussis localement. CI : antivirus 48112598056 et localisation
 48112598028 sur fbbbc05 ; CLI 48112692429 et shell 48112692473 sur
 37afbcf, tous réussis sur le lot final.
+
+9 décembre 2026 — R3, entropie sur copies probatoires
+Base ab2e26c. Tests locaux : workflows 8/8, CLI 17/17,
+import 10/10 et publication d’inventaire 4/4. Le parcours copie
+fonctionne après suppression de l’original, vérifie le SHA-256
+intégral et refuse une modification hors préfixe, une copie
+absente ou une preuve d’une autre affaire. Le résultat et son
+empreinte de référence survivent au réimport. Compilation Python
+et git diff --check réussis. Parcours Qt ajouté, recette graphique
+et sur support physique encore ouvertes.

@@ -436,6 +436,7 @@ class Workspace(QMainWindow):
                     self.add_file, primary=True)
         self.button(evidence_actions, "Ouvrir le fichier", "Open file", self.open_evidence_preview)
         self.button(evidence_actions, "Ouvrir le dossier", "Open folder", self.open_evidence_folder)
+        self.button(evidence_actions, "Entropie de la copie", "Copy entropy", self.run_evidence_entropy)
         self.button(evidence_actions, "Supprimer la preuve", "Delete evidence", self.delete_selected_evidence)
         self.button(evidence_actions, "Inspecter une image RAW", "Inspect a RAW image", self.inspect_image)
         evidence_actions.addStretch()
@@ -2584,6 +2585,23 @@ class Workspace(QMainWindow):
         except (OSError, sqlite3.Error, ValueError) as error:
             self.fail(error)
 
+    def run_evidence_entropy(self):
+        item = self.selected_evidence_item()
+        if item is None:
+            return
+        operator = self.require_operator()
+        if not operator:
+            return
+        case_id = self.active_case_id
+        identifier = item.data(0, Qt.ItemDataRole.UserRole)
+        try:
+            self.launch_external([
+                sys.executable, "-m", "vigil.cli", "analysis", "entropy-evidence", case_id, identifier,
+                "--operator", operator, "--db", str(self.database_path),
+            ], "entropy.shannon", case_id=case_id)
+        except (OSError, ValueError) as error:
+            self.fail(error)
+
     def run_inventory_entropy(self):
         from .source_index import list_snapshots
 
@@ -2595,7 +2613,7 @@ class Workspace(QMainWindow):
         if not operator:
             return
         try:
-            snapshots = list_snapshots(self.database_path, case_id)
+            snapshots = list_snapshots(self.database_path, case_id, include_copies=False)
             if not snapshots:
                 self.notify("Aucun inventaire enregistré.", "No saved inventory.")
                 return

@@ -101,7 +101,12 @@ def decode_field(column, value):
             if (isinstance(decoded, dict) and type(decoded.get("sample_bytes")) is int
                     and 0 <= decoded["sample_bytes"] <= 64 * 1024**2
                     and decoded.get("inventory_status") in ("complete", "partial")):
-                return value
+                evidence = decoded.get("evidence_sha256", {})
+                if isinstance(evidence, dict) and len(evidence) <= 64 and all(
+                    re.fullmatch(r"[0-9a-f]{32}", key) and isinstance(digest, str)
+                    and re.fullmatch(r"[0-9a-f]{64}", digest) for key, digest in evidence.items()
+                ):
+                    return value
         elif column == "relative_path":
             raw = base64.b64decode(value, validate=True)
             if raw and base64.b64encode(raw).decode("ascii") == value:

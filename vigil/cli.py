@@ -709,6 +709,34 @@ def analyze_entropy(
             raise typer.Exit({"blocked": 1, "cancelled": 130, "partial": 3}[run["status"]])
 
 
+@analysis.command("entropy-evidence", cls=CompactCommand, help="Verify and measure saved evidence copies.",
+                  epilog="Example: vigil analysis entropy-evidence CASE_ID EVIDENCE_ID --operator Analyst")
+def analyze_evidence_entropy(
+    case_id: Annotated[str, typer.Argument(help="Case identifier.")],
+    evidence_ids: Annotated[list[str], typer.Argument(help="One or more evidence identifiers.")],
+    operator: Annotated[str, typer.Option(help="Operator name.")],
+    sample_bytes: Annotated[int, typer.Option(help="Prefix bytes per copy, or 0 for a full measurement.")] = workflows.CHUNK,
+    db: DatabaseOption = None,
+):
+    from . import dev_mode
+    from .progress import LiveActivity
+
+    with command():
+        if dev_mode.active():
+            raise ValueError(dev_mode.BLOCKED)
+        interactive = sys.stderr.isatty() and OUTPUT_MODE.get() != "json"
+        with LiveActivity("Entropy", quiet_success=True) if interactive else nullcontext() as activity:
+            run = workflows.run_evidence_entropy(
+                db or storage.default_database(), case_id, evidence_ids, operator,
+                sample_bytes=sample_bytes,
+                progress=(lambda done, total: activity.update(f"{done}/{total} files", done))
+                if activity is not None else None,
+            )
+        emit(run, "analysis.workflow")
+        if run["status"] in ("cancelled", "partial"):
+            raise typer.Exit(130 if run["status"] == "cancelled" else 3)
+
+
 @analysis.command("runs", cls=CompactCommand, help="List persisted workflow runs in a case.",
                   epilog="Example: vigil analysis runs CASE_ID")
 def workflow_runs(case_id: Annotated[str, typer.Argument(help="Case identifier.")], db: DatabaseOption = None):

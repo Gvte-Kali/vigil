@@ -154,3 +154,39 @@ class EntropyWorkflowTest(unittest.TestCase):
                                    "--path-base64", path, status=3)
         finding, = changed["findings"]
         self.assertEqual((finding["state"], finding["value"], finding["bytes_read"]), ("changed", None, 0))
+
+    def test_evidence_entropy_uses_verified_copy_and_roundtrips(self):
+        original = self.root / "folder" / "uniform"
+        record = storage.register_file(self.state, self.case, original, "Analyst")
+        original.unlink()
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()), \
+             patch.object(workflows.device_manager, "status", side_effect=AssertionError("mount access")):
+            run = self.run_cli("entropy-evidence", self.case, record["id"], "--operator", "Analyst",
+                               "--sample-bytes", "256")
+        finding, = run["findings"]
+        self.assertEqual((finding["value"], finding["bytes_read"]), (8, 256))
+        self.assertEqual(finding["evidence_sha256"], record["sha256"])
+        archive = export_case(self.state, self.case, "Analyst", self.root)
+        restored = import_archive(self.state, archive.archive, "Reviewer")
+        imported = workflows.show_run(self.state, restored["case_id"], run["id"])
+        self.assertEqual(imported["findings"], run["findings"])
+
+    def test_evidence_entropy_rejects_tampering_outside_sample_and_missing_copy(self):
+        original = self.root / "folder" / "uniform"
+        record = storage.register_file(self.state, self.case, original, "Analyst")
+        copy = storage.evidence_copy_path(self.state, self.case, record["id"])
+        copy.chmod(0o600)
+        copy.write_bytes(original.read_bytes()[:-1] + b"\0")
+        copy.chmod(0o400)
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()):
+            changed = self.run_cli("entropy-evidence", self.case, record["id"], "--operator",
+                                   "Analyst", "--sample-bytes", "1", status=3)
+            copy.unlink()
+            missing = self.run_cli("entropy-evidence", self.case, record["id"], "--operator",
+                                   "Analyst", status=3)
+            with self.assertRaisesRegex(ValueError, "another case"):
+                workflows.run_evidence_entropy(self.state, self.other, [record["id"]], "Analyst")
+        self.assertEqual(changed["findings"][0]["state"], "changed")
+        self.assertIsNone(changed["findings"][0]["value"])
+        self.assertEqual(missing["findings"][0]["state"], "inaccessible")
+        self.assertTrue(original.is_file())

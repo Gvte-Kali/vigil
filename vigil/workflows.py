@@ -1,14 +1,16 @@
 """Run and inspect bounded workflows over the saved case inventory."""
 
 import base64
+import hashlib
 import json
 import math
 import os
+import stat
 from collections import Counter
 from pathlib import Path
 from uuid import uuid4
 
-from . import device_manager, inspection, source_index, storage
+from . import device_manager, evidence_layout, inspection, source_index, storage
 
 
 MAX_FILES = 10_000
@@ -55,10 +57,44 @@ def measure_entropy(file, context, sample_bytes):
         live_mount(context)
         if read != target or before != after:
             return ("changed", read, None, "file changed during measurement")
-        if not read:
-            return ("empty", 0, None, None)
-        value = -sum((count / read) * math.log2(count / read) for count in counts.values())
-        return ("measured", read, max(0.0, value), None)
+        return entropy_finding(counts, read)
+
+
+def entropy_finding(counts, read):
+    if not read:
+        return ("empty", 0, None, None)
+    value = -sum((count / read) * math.log2(count / read) for count in counts.values())
+    return ("measured", read, min(8.0, max(0.0, value)), None)
+
+
+def measure_copy(custody, relative, expected_size, expected_digest, sample_bytes):
+    """Hash the whole copy and measure the selected bytes from the same descriptor."""
+    with evidence_layout.copy_parent(custody, relative) as (parent, name):
+        flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(name, flags, dir_fd=parent), "rb", buffering=0) as stream:
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode) or stat.S_IMODE(before.st_mode) != 0o400:
+                raise ValueError("invalid local evidence copy")
+            if before.st_size != expected_size:
+                return ("changed", 0, None, "evidence copy size does not match custody record")
+            digest, counts = hashlib.sha256(), Counter()
+            remaining = expected_size
+            measured = min(expected_size, sample_bytes) if sample_bytes else expected_size
+            while remaining:
+                block = stream.read(min(CHUNK, remaining))
+                if not block:
+                    break
+                digest.update(block)
+                prefix = min(len(block), max(0, measured - (expected_size - remaining)))
+                counts.update(block[:prefix])
+                remaining -= len(block)
+            after = os.fstat(stream.fileno())
+            current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if (remaining or digest.hexdigest() != expected_digest
+                    or storage.file_identity(before) != storage.file_identity(after)
+                    or storage.file_identity(before) != storage.file_identity(current)):
+                return ("changed", 0, None, "evidence copy does not match custody record")
+            return entropy_finding(counts, measured)
 
 
 def select_files(connection, key, *, partition, prefix, paths):
@@ -120,7 +156,6 @@ def run_entropy(state, case_id, source_id, snapshot_id, operator, *, sample_byte
 
 def _run_entropy(state, key, operator, sample_bytes, partition, prefix, paths, progress):
     case_id, source_id, snapshot_id = key
-    run_id = uuid4().hex
     session = source_index.mount_session()
     with storage.database(state) as connection:
         storage.require_active_case(connection, case_id)
@@ -135,23 +170,87 @@ def _run_entropy(state, key, operator, sample_bytes, partition, prefix, paths, p
             "prefix_base64": base64.b64encode(prefix).decode() if prefix is not None else None,
             "paths_base64": [base64.b64encode(path).decode() for path in paths],
         })
-        if len(parameters) > 8192:
-            raise ValueError("explicit path selection exceeds the stored workflow parameter limit")
-        connection.execute(
-            """INSERT INTO workflow_runs VALUES (?, ?, ?, ?, 'entropy.shannon', 1, ?, ?, NULL,
-                                                  'running', ?, ?, NULL)""",
-            (case_id, run_id, source_id, snapshot_id, operator, storage.utc_now(), len(files), parameters),
+        run_id = start_run(connection, key, operator, len(files), parameters)
+    blocked = any(file["partition_id"] not in bindings for file in files) or not bindings
+    return execute_run(
+        state, key, operator, run_id, files, coverage, progress,
+        lambda file: measure_entropy(file, bindings[file["partition_id"]], sample_bytes),
+        blocked="no live mount binding for this saved inventory" if blocked else None,
+    )
+
+
+def run_evidence_entropy(state, case_id, evidence_ids, operator, *, sample_bytes=CHUNK, progress=None):
+    if not 0 <= sample_bytes <= MAX_SAMPLE:
+        raise ValueError("invalid entropy sample size")
+    identifiers = tuple(dict.fromkeys(evidence_ids))
+    if not 1 <= len(identifiers) <= 64:
+        raise ValueError("select between 1 and 64 evidence copies")
+    source_id, snapshot_id, partition_id = (uuid4().hex for _ in range(3))
+    key = case_id, source_id, snapshot_id
+    copies = {}
+    files = []
+    with device_manager.device_lease(shared=True):
+        with storage.database(state) as connection:
+            storage.require_active_case(connection, case_id)
+            custody = storage.case_storage_directory(state, case_id, connection=connection)
+            for identifier in identifiers:
+                row = connection.execute(
+                    """SELECT e.size, e.sha256, c.relative_path FROM evidence e LEFT JOIN evidence_copies c
+                       ON c.evidence_id = e.id AND c.case_id = e.case_id
+                       WHERE e.case_id = ? AND e.id = ?""", (case_id, identifier),
+                ).fetchone()
+                if row is None:
+                    raise ValueError("evidence belongs to another case or is unavailable")
+                raw = identifier.encode("ascii")
+                relative = row["relative_path"] or evidence_layout.legacy_path(identifier)
+                copies[raw] = (relative, row["size"], row["sha256"])
+                files.append({"partition_id": partition_id, "relative_path": raw, "size": row["size"]})
+            parameters = json.dumps({
+                "sample_bytes": sample_bytes, "inventory_status": "complete",
+                "evidence_sha256": {raw.decode("ascii"): item[2] for raw, item in copies.items()},
+            })
+            now = storage.utc_now()
+            connection.execute("INSERT INTO sources VALUES (?, ?, 'evidence_copy', ?)", (case_id, source_id, now))
+            connection.execute("INSERT INTO index_snapshots VALUES (?, ?, ?, 2, 'complete', ?, NULL)", (*key, now))
+            connection.execute(
+                "INSERT INTO source_partitions (case_id, source_id, id) VALUES (?, ?, ?)",
+                (case_id, source_id, partition_id),
+            )
+            connection.execute("INSERT INTO index_snapshot_partitions VALUES (?, ?, ?, ?)", (*key, partition_id))
+            connection.executemany("INSERT INTO indexed_files VALUES (?, ?, ?, ?, ?, ?, NULL)", (
+                (*key, partition_id, file["relative_path"], file["size"]) for file in files
+            ))
+            run_id = start_run(connection, key, operator, len(files), parameters)
+        return execute_run(
+            state, key, operator, run_id, files, "complete", progress,
+            lambda file: measure_copy(custody, *copies[file["relative_path"]], sample_bytes),
         )
-        storage.audit(connection, operator, case_id, "workflow.start", {"run_id": run_id})
+
+
+def start_run(connection, key, operator, count, parameters):
+    if len(parameters) > 8192:
+        raise ValueError("selection exceeds the stored workflow parameter limit")
+    case_id, source_id, snapshot_id = key
+    run_id = uuid4().hex
+    connection.execute(
+        """INSERT INTO workflow_runs VALUES (?, ?, ?, ?, 'entropy.shannon', 1, ?, ?, NULL,
+                                              'running', ?, ?, NULL)""",
+        (case_id, run_id, source_id, snapshot_id, operator, storage.utc_now(), count, parameters),
+    )
+    storage.audit(connection, operator, case_id, "workflow.start", {"run_id": run_id})
+    return run_id
+
+
+def execute_run(state, key, operator, run_id, files, coverage, progress, measure, *, blocked=None):
+    case_id, source_id, snapshot_id = key
     result, diagnostic = ("partial" if coverage == "partial" else "completed"), None
     try:
-        # Imported archives and old inventories have no locally authenticated binding.
-        if any(file["partition_id"] not in bindings for file in files) or not bindings:
-            result, diagnostic = "blocked", "no live mount binding for this saved inventory"
+        if blocked:
+            result, diagnostic = "blocked", blocked
         else:
             for index, file in enumerate(files, 1):
                 try:
-                    finding = measure_entropy(file, bindings[file["partition_id"]], sample_bytes)
+                    finding = measure(file)
                 except (OSError, ValueError) as error:
                     finding = ("inaccessible", 0, None, str(error))
                 with storage.database(state) as connection:
@@ -208,6 +307,9 @@ def show_run(state, case_id, run_id):
             finding["path_base64"] = base64.b64encode(raw).decode("ascii")
             finding["path"] = display_path(raw)
             finding["unit"] = "bits/byte"
+            evidence_digest = run["parameters"].get("evidence_sha256", {}).get(os.fsdecode(raw))
+            if evidence_digest is not None:
+                finding["evidence_sha256"] = evidence_digest
             run["findings"].append(finding)
         run["qualifications"] = []
         for event in connection.execute(

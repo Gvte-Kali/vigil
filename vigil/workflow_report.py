@@ -55,6 +55,8 @@ def create_report(state, case_id, run_id, directory, *, language=None, interface
     for finding in run["findings"]:
         path = f'{finding["partition_id"]}/{finding["path"]}'
         explanation = finding["state"]
+        if finding.get("evidence_sha256"):
+            path += f' · SHA-256 {finding["evidence_sha256"]}'
         if finding["diagnostic"]:
             explanation += f': {finding["diagnostic"]}'
         rows.append([
