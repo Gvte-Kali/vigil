@@ -1,9 +1,12 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from contextlib import contextmanager
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
-from vigil.desktop_integration import checked_descriptor, graphical_user, prepare_view, reveal_in_file_manager
+from vigil.desktop_integration import checked_descriptor, graphical_user, prepare_view, reveal_in_file_manager, synthetic_execute_bits, dispatch_viewing_copy
 
 
 class DesktopIntegrationTest(unittest.TestCase):
@@ -46,3 +49,59 @@ class DesktopIntegrationTest(unittest.TestCase):
         with patch("vigil.desktop_integration.os.geteuid", return_value=0), \
                 patch.dict("os.environ", {"WAYLAND_DISPLAY": "fixture"}):
             self.assertFalse(graphical_user())
+
+
+    def test_synthetic_bits_require_verified_fat_readonly_noexec_mount(self):
+        row = {"mount_id": 42, "mountpoint": "/investigation/usb",
+               "filesystem": "vfat", "mode": ["ro", "noexec"]}
+        flags = os.ST_RDONLY | os.ST_NOEXEC
+        with patch("vigil.desktop_integration.mount_records", return_value=[row]), \
+             patch("vigil.desktop_integration.os.fstatvfs", return_value=SimpleNamespace(f_flag=flags)):
+            self.assertTrue(synthetic_execute_bits(123, ("/investigation/usb", 42)))
+            self.assertFalse(synthetic_execute_bits(123, ("/investigation/usb", 43)))
+            self.assertFalse(synthetic_execute_bits(123, None))
+            row["filesystem"] = "ext4"
+            self.assertFalse(synthetic_execute_bits(123, ("/investigation/usb", 42)))
+            row["filesystem"] = "exfat"
+            row["mode"] = ["ro"]
+            self.assertFalse(synthetic_execute_bits(123, ("/investigation/usb", 42)))
+        with patch("vigil.desktop_integration.os.fstatvfs", return_value=SimpleNamespace(f_flag=os.ST_RDONLY)):
+            self.assertFalse(synthetic_execute_bits(123, ("/investigation/usb", 42)))
+
+    def test_fat_document_copy_does_not_allow_executable_content(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "note.txt"
+            source.write_bytes(b"synthetic text")
+            source.chmod(0o755)
+            state = root / "cases.sqlite"
+            with self.assertRaisesRegex(ValueError, "executable"):
+                prepare_view(state, source, source.name, scope=root)
+
+            @contextmanager
+            def descriptor(*args, **kwargs):
+                fd = os.open(source, os.O_RDONLY)
+                try:
+                    yield fd
+                finally:
+                    os.close(fd)
+
+            with patch("vigil.desktop_integration.checked_descriptor", descriptor), \
+                 patch("vigil.desktop_integration.synthetic_execute_bits", return_value=True):
+                copy = prepare_view(state, source, source.name, mount=("/investigation/usb", 42))
+                self.assertEqual(copy.read_bytes(), b"synthetic text")
+                self.assertEqual(copy.stat().st_mode & 0o777, 0o400)
+                source.write_bytes(b"MZsynthetic")
+                with self.assertRaisesRegex(ValueError, "Executable content"):
+                    prepare_view(state, source, source.name, mount=("/investigation/usb", 42))
+                with self.assertRaises(ValueError):
+                    prepare_view(state, source, "payload.exe", mount=("/investigation/usb", 42))
+
+    def test_default_viewer_receives_absolute_local_path_not_uri(self):
+        path = Path("/tmp/viewing-copies/view-fixture/note & spaces.txt")
+        process = Mock()
+        process.wait.return_value = 0
+        with patch("vigil.desktop_integration.shutil.which", return_value="/usr/bin/xdg-open"), \
+             patch("vigil.desktop_integration.subprocess.Popen", return_value=process) as launch:
+            dispatch_viewing_copy(path)
+        self.assertEqual(launch.call_args.args[0], ["/usr/bin/xdg-open", str(path)])
