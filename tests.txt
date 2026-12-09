@@ -1651,3 +1651,11 @@ Programme fixe testé par subprocess hors namespaces dans la suite ;
 transport simulé dans les autres tests. Aucun test local exécuté, CI
 à confirmer. Plafond 64 Mio pilote différent du parcours intégral
 historique ; aucune approbation production ni bascule CLI/GUI.
+
+9 décembre 2026 — M3.5 correction de validation du manifeste
+CI 48335333677 sur 34c7156 : failure, import test_module_shannon.
+ScalarField.unit attend une chaîne, non un dictionnaire de traductions.
+Correction 78765c8 : bit/B, libellés FR/EN conservés ; test 455d143.
+Les suites workflows (17), module_contract (27), module_sandbox (8)
+ont réussi avant l'échec d'import. Nouvelle CI à confirmer ; aucun test
+local exécuté. Optimisation du flux Shannon différée jusqu'à CI verte.
