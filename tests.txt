@@ -1588,3 +1588,14 @@ Lancement isolé simulé dans ces nouveaux tests ; aucune exécution locale
 ni recette physique de ce transport à ce stade. CI à confirmer.
 Échéance superviseur contrôlée entre traitements, pas une interruption
 asynchrone du résolveur. Aucun moteur de production approuvé.
+
+9 décembre 2026 — M3.4 deuxième lot, validation CI
+Antivirus regression 48328722615 réussie sur dab0a15.
+
+9 décembre 2026 — M3.4 troisième lot, orchestration
+Service 7df7113, diagnostic de plan 4d99c58, test 5b2e1f2.
+Test ajouté : refus avant création si une étape est indisponible,
+ordre des moteurs, arrêt sur échec de la deuxième étape, troisième
+non lancée, premier résultat conservé, état global et diagnostic.
+Budgets cumulés de plan implémentés ; adaptateurs simulés uniquement.
+Aucun test local exécuté, CI à confirmer. Identités et arrêt réel ouverts.
