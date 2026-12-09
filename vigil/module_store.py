@@ -1,6 +1,7 @@
 """Core writer for validated module runs and bounded result batches."""
 
 import json
+import re
 from itertools import islice
 from uuid import uuid4
 
@@ -60,7 +61,7 @@ def result_rows(manifest, scope, items):
         )
 
 
-def append_results(state, case_id, run_id, findings):
+def append_results(state, case_id, run_id, findings, *, verified_input=None, operator=None):
     batch = list(islice(findings, BATCH_LIMIT + 1))
     if not 1 <= len(batch) <= BATCH_LIMIT:
         raise ValueError("invalid result batch size")
@@ -78,10 +79,25 @@ def append_results(state, case_id, run_id, findings):
             "SELECT COALESCE(max(position),0) FROM module_results WHERE case_id = ? AND run_id = ?",
             (case_id, run_id),
         ).fetchone()[0]
+        if verified_input is not None:
+            if (not isinstance(verified_input, dict) or set(verified_input) != {"reference", "identity", "size"}
+                    or not isinstance(verified_input["identity"], str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", verified_input["identity"])
+                    or verified_input["reference"] not in scope.references
+                    or type(verified_input["size"]) is not int or not 0 <= verified_input["size"] < 2**63
+                    or not operator):
+                raise ValueError("invalid verified input record")
+            if any(Finding.model_validate(item).target != verified_input["reference"] for item in batch):
+                raise ValueError("verified input differs from findings")
         rows = result_rows(manifest, scope, batch)
         connection.executemany("INSERT INTO module_results VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
             (case_id, run_id, number, *row) for number, row in enumerate(rows, position + 1)
         ))
+        if verified_input is not None:
+            storage.audit(connection, operator, case_id, "module.input.verified", {
+                "run_id": run_id, **verified_input, "first_position": position + 1,
+                "last_position": position + len(batch),
+            })
     return len(batch)
 
 
