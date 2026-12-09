@@ -869,6 +869,21 @@ def module_results(case_id: str, run_id: str, after: int = 0, limit: int = 100, 
              "analysis.module-results")
 
 
+@analysis.command("reconcile-artifacts", cls=CompactCommand, help="Inspect interrupted artifact publications; optionally repair verified references.",
+                  epilog="Example: vigil analysis reconcile-artifacts CASE_ID RUN_ID --operator Analyst --repair")
+def reconcile_artifacts(case_id: str, run_id: str, operator: str = typer.Option(""),
+                        repair: bool = typer.Option(False, help="Restore only committed, verified artifacts."),
+                        db: DatabaseOption = None):
+    from .module_artifacts import inspect_artifacts
+
+    with command():
+        result = inspect_artifacts(db or storage.default_database(), case_id, run_id,
+                                   operator=operator, repair=repair)
+        emit(result, "analysis.artifacts")
+        if not result["clean"]:
+            raise typer.Exit(3)
+
+
 @analysis.command("qualify-result", cls=CompactCommand, help="Record a qualification for one saved module result.",
                   epilog="Example: vigil analysis qualify-result CASE_ID RUN_ID 1 Reviewed --operator Analyst")
 def qualify_module_result(case_id: str, run_id: str, position: int, assessment: str,
