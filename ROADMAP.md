@@ -151,6 +151,7 @@ Les manifestes (schéma/API 1) décrivent le lancement historique, avec des dép
 - [x] Parcours automatisé complet de l’inventaire au PDF, de la qualification à l’archive et au réimport. Une archive n’établit aucune nouvelle liaison de lecture avec le support. Tests sous fixture et vérification de disponibilité de l’identifiant de montage du noyau Cloud.
 - Validation du lot sur 37afbcf : 404 réussis sur 408, quatre anomalies préexistantes, aucun ignoré. Jobs antivirus et localisation réussis sur fbbbc05, CLI et shell réussis sur 37afbcf.
 - [x] Sélection directe des copies probatoires avec `vigil analysis entropy-evidence CASE_ID EVIDENCE_ID ... --operator NOM` et le bouton Qt « Entropie de la copie ». Mesurer depuis le descripteur utilisé pour vérifier le SHA-256 intégral, même en mode préfixe. Conserver le SHA-256 de référence dans le résultat et l’archive. Limite de 64 copies par exécution.
+- Validation des copies probatoires sur 9bc4c74 : workflows 8/8, lancement Qt vérifié hors écran, SHA-256 présent dans le PDF et jobs antivirus, shell et CLI réussis.
 - [ ] Recetter le pilote avec l’utilisateur sur support réel avant généralisation. Compléter le plan multi-étapes. Le pilote a un plafond de 10 000 fichiers par exécution, 256 chemins explicites et 64 Mio par préfixe ; le fichier entier se demande explicitement.
 - [ ] Intégrer ensuite l’antivirus existant sans régression de ses profils, verdicts, montages et rapports ; conserver les parcours historiques jusqu’à parité.
 

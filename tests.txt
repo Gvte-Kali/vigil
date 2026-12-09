@@ -1306,3 +1306,6 @@ absente ou une preuve d’une autre affaire. Le résultat et son
 empreinte de référence survivent au réimport. Compilation Python
 et git diff --check réussis. Parcours Qt ajouté, recette graphique
 et sur support physique encore ouvertes.
+Complément sur 9bc4c74 : migration 4/4, lancement depuis la sélection Qt
+vérifié hors écran et SHA-256 extrait du PDF. CI réussie : antivirus
+48282927992, shell 48282928046 et aide CLI 48282928132.
