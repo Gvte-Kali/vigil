@@ -37,7 +37,7 @@ class ExecutionBudget:
 
 
 def execute(state, case_id, operator, manifest, scope, parameters, provenance,
-            *, catalogue, resolve, dispatch, plan_step=None, plan_budget=None):
+            *, catalogue, resolve, dispatch, plan_step=None, plan_budget=None, input_context=None, inventory_partial=False):
     """Run a bounded series of resolved inputs under a shared device lease.
 
     The resolver is a trusted Core context manager factory, not a worker
@@ -55,8 +55,8 @@ def execute(state, case_id, operator, manifest, scope, parameters, provenance,
     module_store.validate_run(manifest, scope, parameters, provenance)
     with device_manager.device_lease(shared=True):
         run = module_store.start_run(state, case_id, operator, manifest, scope,
-                                     parameters, provenance, plan_step=plan_step)
-        status, diagnostic = "completed", None
+                                     parameters, provenance, plan_step=plan_step, input_context=input_context)
+        status, diagnostic = ("partial", "inventory incomplete") if inventory_partial else ("completed", None)
         deadline = time.monotonic() + MAX_RUN_SECONDS
         remaining = MAX_RESULT_BYTES
         try:
