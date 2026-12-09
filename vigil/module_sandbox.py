@@ -70,6 +70,12 @@ def sandbox_command(bwrap):
 
 def run_probe(data, hidden_path):
     """Run a bounded diagnostic with no evidence, no production engine."""
+    output = _run_fixed(data, PROBE, (str(hidden_path),))
+    return validate_probe(output, data)
+
+
+def _run_fixed(data, code, arguments=()):
+    """Private launcher for reviewed Core-owned code only."""
     if type(data) is not bytes or len(data) > MAX_INPUT:
         raise ValueError("invalid probe input budget")
     if os.geteuid() == 0:
@@ -77,7 +83,7 @@ def run_probe(data, hidden_path):
     bwrap = shutil.which("bwrap", path="/usr/bin:/bin")
     if not bwrap or not Path(PYTHON).is_file():
         raise ValueError("Bubblewrap or system Python unavailable")
-    args = sandbox_command(bwrap) + ["--", PYTHON, "-I", "-B", "-c", PROBE, str(hidden_path)]
+    args = sandbox_command(bwrap) + ["--", PYTHON, "-I", "-B", "-c", code, *arguments]
     # Resource limits apply to the launcher and all descendants. prlimit is
     # a trusted system executable; no preexec_fn in a multithreaded GUI.
     prlimit = shutil.which("prlimit", path="/usr/bin:/bin")
@@ -99,6 +105,10 @@ def run_probe(data, hidden_path):
                 except ProcessLookupError:
                     pass
                 proc.wait()
+    return output
+
+
+def validate_probe(output, data):
     result = json.loads(output)
     import hashlib
     checks = ("home_hidden", "case_hidden", "host_path_hidden", "system_readonly",
@@ -155,3 +165,21 @@ def bounded_exchange(proc, data):
     if status:
         raise ValueError("sandbox failed: " + output["stderr"].decode("utf-8", "replace")[:2000])
     return bytes(output["stdout"])
+
+
+# Fixed transport fixture; not a production module or arbitrary code loader.
+TRANSPORT = r"""
+import json, sys
+data = sys.stdin.buffer.read(1048577)
+if len(data) > 1048576:
+    raise ValueError("input limit")
+print(json.dumps({"size": len(data)}))
+"""
+
+
+def run_transport_fixture(data):
+    result = json.loads(_run_fixed(data, TRANSPORT))
+    if (not isinstance(result, dict) or set(result) != {"size"}
+            or type(result["size"]) is not int or result["size"] != len(data)):
+        raise ValueError("invalid isolated transport response")
+    return result["size"]
