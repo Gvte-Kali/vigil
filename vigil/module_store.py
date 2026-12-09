@@ -126,6 +126,25 @@ def finish_run(state, case_id, run_id, operator, status, *, diagnostic=None):
         raise ValueError("invalid run diagnostic")
     with storage.database(state) as connection:
         storage.require_active_case(connection, case_id)
+        if status == "completed":
+            run = connection.execute("SELECT scope FROM module_runs WHERE case_id=? AND id=? AND state='running'",
+                                     (case_id, run_id)).fetchone()
+            if run is not None and json.loads(run[0]).get("representation") == "registry_v1":
+                scope = RegistryScope.model_validate_json(run[0])
+                if module_run_inputs.descriptor(connection, case_id, run_id) != {
+                        "count": scope.count, "sha256": scope.sha256}:
+                    raise ValueError("normalized registry differs from frozen scope")
+                covered = connection.execute(
+                    """SELECT COUNT(DISTINCT r.target) FROM module_results r
+                       JOIN module_run_inputs i ON i.case_id=r.case_id AND i.run_id=r.run_id
+                            AND i.reference=r.target
+                       WHERE r.case_id=? AND r.run_id=?""", (case_id, run_id)).fetchone()[0]
+                incomplete = connection.execute(
+                    """SELECT 1 FROM module_results WHERE case_id=? AND run_id=?
+                       AND (kind IN ('error','unavailable','partial') OR total IS NULL OR examined<>total)
+                       LIMIT 1""", (case_id, run_id)).fetchone()
+                if covered != scope.count or incomplete:
+                    raise ValueError("normalized run has incomplete coverage")
         result = connection.execute(
             """UPDATE module_runs SET state = ?, ended_at = ?
                WHERE case_id = ? AND id = ? AND state = 'running'""",
