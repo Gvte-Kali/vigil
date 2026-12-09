@@ -189,3 +189,55 @@ def create_case_pdf(state, case_id, directory, *, evidence_id=None, language=Non
     stream = io.BytesIO()
     SimpleDocTemplate(stream, title=title).build(story)
     return publish_pdf(stream, directory, f'{"evidence" if selected else "case"}-{uuid4().hex}.pdf')
+
+
+def create_plan_pdf(state, case_id, plan, directory, *, interface=None):
+    """Consolidate all persisted steps of one finished plan, including partial runs."""
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import Paragraph, SimpleDocTemplate
+    language = resolve_language({"report_language": get_report_language()}, interface=interface)
+    def tr(fr, en):
+        return fr if language == "fr" else en
+    styles = getSampleStyleSheet()
+    story = []
+    def add(value, style="BodyText"):
+        story.append(Paragraph(escape(str(value)), styles[style]))
+    with storage.database(state) as connection:
+        case = storage.require_active_case(connection, case_id)
+        events = case_events(connection, case_id, limit=None)
+        records = []
+        for event in events:
+            if event["action"] != "workflow.plan.finish":
+                continue
+            details = json.loads(event["details"])
+            if details.get("id") == plan:
+                records.append(details)
+        if len(records) != 1:
+            raise ValueError("unknown or ambiguous finished workflow plan")
+        result = records[0]
+        runs = [workflows.show_run(state, case_id, step["run_id"], connection=connection)
+                for step in result["steps"]]
+        name = case["name"]
+    title = tr("Vigil - Rapport consolidé de workflow", "Vigil - Consolidated workflow report")
+    add(title, "Title")
+    add(f'{name} · {case_id} · {plan}')
+    add(f'{result["preset_id"]} · v{result["revision"]} · {result["status"]}')
+    add(tr("Étapes enregistrées uniquement ; une étape absente ne constitue pas un résultat négatif.",
+           "Persisted steps only; a missing step is not a negative finding."))
+    for index, run in enumerate(runs, 1):
+        add(f'{index} · {run["engine"]} v{run["engine_version"]} · {run["status"]}', "Heading2")
+        add(f'{run["id"]} · {run["operator"]} · {run["started_at"]} / {run["ended_at"]}')
+        add(f'{run["source_id"]} / {run["snapshot_id"]} · SHA-256 {run["inventory_sha256"] or "—"}')
+        add(f'{tr("Paramètres", "Parameters")}: {run["parameters"]}')
+        add(f'{tr("Fichiers prévus", "Planned files")}: {run["planned"]} · {run["diagnostic"] or "—"}')
+        for item in run["findings"]:
+            value = "—" if item["value"] is None else f'{item["value"]:.5f} {item["unit"]}'
+            add(f'{item["partition_id"]}/{item["path"]} · {item["state"]} · '
+                f'{item["bytes_read"]}/{item["size"]} B · {value} · {item["diagnostic"] or "—"}')
+        for item in run["qualifications"]:
+            add(f'{item["time"]} · {item["operator"]} · {item["assessment"]}')
+    add(tr("Une entropie élevée ne prouve ni chiffrement ni malveillance.",
+           "High entropy does not prove encryption or maliciousness."))
+    stream = io.BytesIO()
+    SimpleDocTemplate(stream, title=title).build(story)
+    return publish_pdf(stream, directory, f"workflow-{plan}.pdf")
