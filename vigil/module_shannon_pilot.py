@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from itertools import islice
 
-from . import module_inputs, module_shannon, module_supervisor, storage, workflows, device_manager, module_store, source_index
+from . import module_inputs, module_shannon, module_supervisor, storage, workflows, device_manager, module_store, source_index, module_inventory
 from .module_catalogue import Approval, Catalogue, manifest_digest
 
 MAX_READ = 1024**3
@@ -157,3 +157,82 @@ def _empty_inventory(state, case_id, operator, source_id, snapshot_id, partition
     diagnostic = "no indexed files in selected scope" if status == "completed" else "inventory incomplete; no indexed files"
     module_store.finish_run(state, case_id, run, operator, status, diagnostic=diagnostic)
     return {"id": run, "state": status, "diagnostic": diagnostic}
+
+
+def run_large_inventory(state, case_id, operator, source_id, snapshot_id, *, sample_bytes,
+                        partition=None, prefix=None, max_read=MAX_READ):
+    """Analyze a nonempty saved inventory in one normalized pilot run.
+
+    Selection and registry freezing share one transaction. File bytes are
+    opened only later by the verified live resolver. Empty inventories use
+    the existing run_inventory entry point.
+    """
+    for identifier in (case_id, source_id, snapshot_id):
+        module_inputs.check_id(identifier)
+    if partition is not None:
+        module_inputs.check_id(partition)
+    if prefix is not None:
+        module_inputs.check_path(prefix)
+    budget = _budget(max_read)
+    manifest = module_shannon.MANIFEST
+    catalogue = Catalogue([Approval(manifest.id, manifest.version, manifest_digest(manifest),
+                                    "shannon_pilot", frozenset(manifest.capabilities))])
+    provenance = {"method": "shannon_stream_v2",
+                  "signatures": {"worker": hashlib.sha256(module_shannon.STREAM_HISTOGRAM.encode()).hexdigest()}}
+    kind = "directory" if prefix is not None else "partition" if partition is not None else "snapshot"
+
+    def snapshot_status(connection):
+        row = connection.execute(
+            "SELECT status FROM index_snapshots WHERE case_id=? AND source_id=? AND id=?",
+            (case_id, source_id, snapshot_id)).fetchone()
+        if row is None or row[0] not in ("complete", "partial"):
+            raise ValueError("no usable index snapshot in this case")
+        return row[0]
+
+    def reference_for(part, path):
+        return module_inputs.identity(["indexed-reference-v1", case_id, source_id,
+                                       snapshot_id, part, base64.b64encode(path).decode()])
+
+    with device_manager.device_lease(shared=True):
+        with storage.database(state) as connection:
+            storage.require_active_case(connection, case_id)
+            coverage = snapshot_status(connection)
+
+        def entries(connection):
+            if snapshot_status(connection) != coverage:
+                raise ValueError("inventory status changed before freeze")
+            for page in module_inventory.pages(connection, case_id, source_id, snapshot_id,
+                                               partition=partition, prefix=prefix):
+                for row in page:
+                    if time.monotonic() >= budget.deadline:
+                        raise TimeoutError("inventory selection deadline exceeded")
+                    part, path = row["partition_id"], row["relative_path"]
+                    module_inputs.check_id(part)
+                    module_inputs.check_path(path)
+                    yield reference_for(part, path), {
+                        "kind": "indexed", "source_id": source_id, "snapshot_id": snapshot_id,
+                        "partition_id": part, "path_base64": base64.b64encode(path).decode(),
+                        "inventory_status": coverage,
+                    }
+
+        @contextmanager
+        def resolve(reference, context):
+            if (context.get("kind") != "indexed" or context.get("source_id") != source_id
+                    or context.get("snapshot_id") != snapshot_id or context.get("inventory_status") != coverage):
+                raise ValueError("frozen input differs from selected inventory")
+            part = context["partition_id"]
+            path = base64.b64decode(context["path_base64"], validate=True)
+            module_inputs.check_id(part)
+            module_inputs.check_path(path)
+            if (reference != reference_for(part, path)
+                    or (partition is not None and partition != part)
+                    or (prefix is not None and not path.startswith(prefix+b"/"))):
+                raise ValueError("frozen input differs from selected scope")
+            with module_inputs.open_indexed_input(state, case_id, source_id, snapshot_id, part, path) as item:
+                yield replace(item, reference=reference)
+
+        return module_supervisor.execute_registry(
+            state, case_id, operator, manifest, kind, {"sample_bytes": sample_bytes}, provenance,
+            catalogue=catalogue, entries=entries, resolve=resolve,
+            dispatch=module_shannon.ShannonPilot(budget), inventory_partial=coverage == "partial",
+            deadline=budget.deadline)
