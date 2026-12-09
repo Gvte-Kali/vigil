@@ -42,12 +42,13 @@ print(json.dumps({
     "case_hidden": not os.path.exists("/case"),
     "host_path_hidden": not os.path.exists(sys.argv[1]),
     "system_readonly": denied(lambda: os.open("/usr/vigil-probe", os.O_WRONLY | os.O_CREAT, 0o600)),
-    "network_isolated": os.listdir("/sys/class/net") == [] if os.path.isdir("/sys/class/net") else
-        set(socket.if_nameindex()[i][1] for i in range(len(socket.if_nameindex()))) <= {"lo"},
+    "network_isolated": {name for _, name in socket.if_nameindex()} <= {"lo"},
     "external_connect_denied": denied(connect),
     "environment_clean": "VIGIL_STATE_DIR" not in os.environ,
     "no_host_descriptors": all(int(fd) <= 2 or not os.path.exists("/proc/self/fd/" + fd)
                                for fd in os.listdir("/proc/self/fd")),
+    "no_effective_caps": any(line.split()[1] == "0000000000000000"
+                             for line in open("/proc/self/status") if line.startswith("CapEff:")),
 }))
 """
 
@@ -98,7 +99,15 @@ def run_probe(data, hidden_path):
                 except ProcessLookupError:
                     pass
                 proc.wait()
-    return json.loads(output)
+    result = json.loads(output)
+    import hashlib
+    checks = ("home_hidden", "case_hidden", "host_path_hidden", "system_readonly",
+              "network_isolated", "external_connect_denied", "environment_clean",
+              "no_host_descriptors", "no_effective_caps")
+    if (not isinstance(result, dict) or result.get("sha256") != hashlib.sha256(data).hexdigest()
+            or result.get("size") != len(data) or any(result.get(key) is not True for key in checks)):
+        raise ValueError("sandbox probe failed: " + repr(result)[:2000])
+    return result
 
 
 def bounded_exchange(proc, data):
