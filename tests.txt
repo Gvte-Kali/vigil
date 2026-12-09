@@ -1751,3 +1751,13 @@ Tests ajoutés : 300 entrées, constat, aller-retour archive, refus ancien
 format, contexte altéré, entrée manquante, doublon et cible hors registre.
 Aucun test local exécuté ; CI à confirmer. Registre non activé en analyse,
 plans normalisés non supportés, budget archive 32 Mio inchangé.
+
+9 décembre 2026 — M3.5 neuvième lot, validation CI
+Antivirus regression 48342261739 réussie sur 79c75e5.
+
+9 décembre 2026 — M3.5 dixième lot, writer normalisé
+Writer 169be39, tests ad5d837. Création atomique run/registre, rollback
+sur doublon, 300 entrées, rejet lot mixte cible étrangère, contexte
+paginé et empreinte, refus écriture terminale. Aucun test local exécuté ;
+CI à confirmer. Superviseur, couverture globale et activation Shannon
+restent ouverts ; provenance historique normalisée à préciser.
