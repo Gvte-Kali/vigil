@@ -1693,3 +1693,14 @@ répertoire, propagation partielle, refus explicite de sélection vide ou
 >256 fichiers. Sélection simulée, copie de fixture avec transport simulé.
 Aucun test local exécuté ; CI à confirmer. Grands inventaires et lecture
 générique des métadonnées restent ouverts ; aucune bascule production.
+
+9 décembre 2026 — M3.5 quatrième lot, validation CI
+Antivirus regression 48338154572 réussie sur a297f49.
+
+9 décembre 2026 — M3.5 cinquième lot, consultation hors ligne et vide
+Lecture 6c10094, manifeste add01cb, pilote b8ea113, tests 0aa0228.
+Contexte descriptif historique, aller-retour archive, refus sans binding,
+run vide complet ou partiel sans mesure. Sélection et transport simulés,
+stockage et archive de fixture. Aucun test local exécuté ; CI à confirmer.
+Pagination, contexte global pour run vide, recette physique et benchmark
+restent ouverts. Aucun changement de schéma ni bascule production.
