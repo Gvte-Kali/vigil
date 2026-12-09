@@ -58,3 +58,44 @@ def page(connection, case_id, run_id, *, after=0, limit=PAGE_SIZE):
                 """SELECT position,reference,context FROM module_run_inputs
                    WHERE case_id=? AND run_id=? AND position>? ORDER BY position LIMIT ?""",
                 (case_id, run_id, after, limit))]
+
+
+def descriptor(connection, case_id, run_id):
+    """Fingerprint the exact ordered registry, independently of case/run IDs."""
+    import hashlib
+    digest = hashlib.sha256()
+    count = 0
+    after = 0
+    remaining = MAX_CONTEXT_BYTES
+    while True:
+        rows = page(connection, case_id, run_id, after=after)
+        if not rows:
+            break
+        for row in rows:
+            count += 1
+            if row["position"] != count:
+                raise ValueError("non-contiguous input registry")
+            encoded = json.dumps(row["context"], ensure_ascii=True, allow_nan=False,
+                                 separators=(",", ":"), sort_keys=True).encode()
+            reference = row["reference"].encode()
+            if not isinstance(row["context"], dict) or len(encoded) > 65536:
+                raise ValueError("invalid input description")
+            remaining -= len(encoded) + len(reference)
+            if remaining < 0:
+                raise ValueError("input registry metadata budget exceeded")
+            # Length prefixes prevent concatenation ambiguity.
+            for part in (reference, encoded):
+                digest.update(len(part).to_bytes(8, "big"))
+                digest.update(part)
+        after = rows[-1]["position"]
+    if not count:
+        raise ValueError("empty normalized input registry")
+    return {"count": count, "sha256": digest.hexdigest()}
+
+
+def contains(connection, case_id, run_id, reference):
+    """Case-scoped indexed membership; not an authorization to open a file."""
+    return connection.execute(
+        """SELECT 1 FROM module_run_inputs WHERE case_id=? AND run_id=? AND reference=?""",
+        (case_id, run_id, reference)
+    ).fetchone() is not None
