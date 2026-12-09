@@ -205,3 +205,63 @@ class ShannonPilotTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "relative"):
             module_shannon_pilot.run_indexed(None, "a"*32, "Analyst", "b"*32, "c"*32,
                                              [("d"*32, b"../file")], sample_bytes=0)
+
+
+    def test_inventory_selection_propagates_partial_and_refuses_truncation(self):
+        from contextlib import nullcontext
+        from vigil import device_manager, module_shannon_pilot
+
+        selected = [{"partition_id": "d"*32, "relative_path": b"folder/file"}]
+        with patch.object(device_manager, "device_lease", return_value=nullcontext()), \
+             patch.object(module_shannon_pilot.storage, "database", return_value=nullcontext(None)), \
+             patch.object(module_shannon_pilot.storage, "require_active_case"), \
+             patch.object(module_shannon_pilot.workflows, "select_files",
+                          return_value=(selected, "partial")) as select, \
+             patch.object(module_shannon_pilot, "run_indexed", return_value={"state": "partial"}) as run:
+            result = module_shannon_pilot.run_inventory(None, "a"*32, "Analyst", "b"*32, "c"*32,
+                                                        sample_bytes=0, prefix=b"folder")
+            self.assertEqual(result["state"], "partial")
+            self.assertEqual(select.call_args.kwargs["prefix"], b"folder")
+            self.assertTrue(run.call_args.kwargs["inventory_partial"])
+            self.assertEqual(run.call_args.args[5], [("d"*32, b"folder/file")])
+            select.return_value = (selected*257, "complete")
+            with self.assertRaisesRegex(ValueError, "1 to 256"):
+                module_shannon_pilot.run_inventory(None, "a"*32, "Analyst", "b"*32, "c"*32, sample_bytes=0)
+            self.assertEqual(run.call_count, 1)
+            select.return_value = ([], "complete")
+            with self.assertRaisesRegex(ValueError, "1 to 256"):
+                module_shannon_pilot.run_inventory(None, "a"*32, "Analyst", "b"*32, "c"*32, sample_bytes=0)
+
+    def test_input_context_and_partial_state_persisted(self):
+        from contextlib import nullcontext
+        from pathlib import Path
+        from vigil import device_manager, module_shannon_pilot, module_store, storage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            path = root / "uniform"
+            path.write_bytes(b"abc")
+            record = storage.register_file(state, case, path, "Analyst")
+            def worker(read, total, deadline):
+                counter = collections.Counter(read(total, 0))
+                return [counter[i] for i in range(256)]
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()), \
+                 patch("vigil.module_catalogue.shutil.which", return_value="/usr/bin/fixture"), \
+                 patch.object(module_shannon, "stream_histogram", side_effect=worker):
+                result = module_shannon_pilot.run_copies(state, case, "Analyst", [record["id"]], sample_bytes=0)
+            self.assertEqual(result["state"], "completed", result)
+            page = module_store.list_results(state, case, result["id"])
+            reference = page["results"][0]["target"]
+            with storage.database(state) as connection:
+                row = connection.execute(
+                    "SELECT details FROM audit WHERE case_id=? AND action='module.run.inputs'", (case,)
+                ).fetchone()
+            self.assertEqual(json.loads(row[0]), {"run_id": result["id"], "inputs": {
+                reference: {"kind": "evidence", "evidence_id": record["id"]}}})
+            with self.assertRaisesRegex(ValueError, "differs from scope"):
+                module_store.start_run(state, case, "Analyst", module_shannon.MANIFEST,
+                    {"kind": "evidence", "references": ["fixture"]}, {"sample_bytes": 0},
+                    {"method": "test"}, input_context={})
