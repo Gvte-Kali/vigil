@@ -1714,3 +1714,14 @@ Service d377a6d, tests 1191731, CI 8eb3172. Tests SQLite synthétiques :
 binaires et partition/affaire étrangères, sélection vide. Aucun test
 local exécuté ; CI à confirmer. Pas encore de raccordement exécution
 >256 références, ni de migration de schéma ou d'archive.
+
+9 décembre 2026 — M3.5 sixième lot, validation CI
+Antivirus regression 48339487907 réussie sur 8eb3172.
+
+9 décembre 2026 — M3.5 septième lot, registre normalisé
+DDL a9b53dc, migration v14 1fd822d, test migration 8cf82d5,
+service 84b0516, tests bc26ea0, CI 9188edb. Tests ajoutés : conservation
+run v13, intégrité/FK, 10 000 références, pages 128, doublon après premier
+lot avec rollback, isolement affaire, refus de réécriture. Aucun test local
+exécuté ; CI à confirmer. Registre non activé, contrat/archives à adapter
+avant toute utilisation réelle. Sauvegarde avant migration v14.
