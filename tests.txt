@@ -1638,3 +1638,16 @@ récupération du plan abandonné, résultats préservés, troisième étape abs
 états completed/interrupted, contrôle intégrité et FK. Verrou simulé lors
 de la récupération. Aucun test local exécuté ; CI à confirmer. Ce complément
 ne teste pas un worker encore actif lors de la mort du Core.
+
+9 décembre 2026 — M3.4 complément récupération, validation CI
+Antivirus regression 48334659774 réussie sur 42e5713. Socle M3.4 validé
+avec limites documentées ; démarrage M3.5.
+
+9 décembre 2026 — M3.5 premier lot Shannon v2
+Pilote 0376a38, tests c9cf919, CI 34c7156. Cas ajoutés : fichier vide,
+entropie nulle, distribution uniforme, deux symboles, échantillon choisi,
+agrégation multi-blocs, réponse invalide, plafond lecture intégrale.
+Programme fixe testé par subprocess hors namespaces dans la suite ;
+transport simulé dans les autres tests. Aucun test local exécuté, CI
+à confirmer. Plafond 64 Mio pilote différent du parcours intégral
+historique ; aucune approbation production ni bascule CLI/GUI.
