@@ -178,6 +178,33 @@ def list_results(state, case_id, run_id, *, after=0, limit=100):
                     "operator": provenance.get("operator", event["name"]),
                     "timestamp": event["timestamp"], "assessment": detail["assessment"],
                 })
+        # Presentation only: archived descriptions are never live read grants.
+        contexts = []
+        for event in connection.execute(
+            """SELECT audit.details, archive_events.provenance FROM audit
+               LEFT JOIN archive_events USING(sequence)
+               WHERE audit.case_id=? AND audit.action='module.run.inputs'
+               ORDER BY audit.sequence""", (case_id,),
+        ):
+            try:
+                detail = json.loads(event["details"])
+                if not isinstance(detail, dict) or detail.get("run_id") != run_id:
+                    continue
+                inputs = detail.get("inputs")
+                if (not isinstance(inputs, dict)
+                        or set(inputs) != set(details["scope"]["references"])
+                        or any(not isinstance(value, dict) for value in inputs.values())
+                        or len(json.dumps(inputs, ensure_ascii=True, allow_nan=False).encode()) > 65536):
+                    continue
+                contexts.append((inputs, event["provenance"] is not None))
+                if len(contexts) > 1:
+                    break
+            except (ValueError, TypeError, RecursionError):
+                continue
+        inputs, historical = contexts[0] if len(contexts) == 1 else ({}, None)
+        for row in results:
+            row["input_context"] = inputs.get(row["target"])
+            row["input_context_historical"] = historical if row["input_context"] is not None else None
         return {"run": details, "results": results}
 
 
