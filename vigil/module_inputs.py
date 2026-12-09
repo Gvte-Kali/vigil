@@ -5,6 +5,7 @@ import json
 import os
 import re
 import stat
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +26,24 @@ def check_path(raw):
     if (not isinstance(raw, bytes) or len(raw) > 16384 or b"\0" in raw
             or any(part in (b"", b".", b"..") for part in raw.split(b"/"))):
         raise ValueError("invalid relative input path")
+
+
+@dataclass
+class ReadBudget:
+    """Shared Core-owned byte allowance; charge before each read."""
+    remaining: int
+    deadline: float
+
+    def read(self, descriptor, count, offset):
+        if time.monotonic() >= self.deadline:
+            raise TimeoutError("input read deadline exceeded")
+        if type(count) is not int or count < 0 or count > self.remaining:
+            raise ValueError("cumulative read budget exceeded")
+        self.remaining -= count
+        block = os.pread(descriptor, count, offset)
+        if time.monotonic() >= self.deadline:
+            raise TimeoutError("input read deadline exceeded")
+        return block
 
 
 @dataclass(frozen=True)
@@ -103,7 +122,7 @@ def open_indexed_input(state, case_id, source_id, snapshot_id, partition_id, rel
 
 
 @contextmanager
-def open_copy_input(state, case_id, evidence_id, *, max_bytes):
+def open_copy_input(state, case_id, evidence_id, *, max_bytes, budget=None):
     """Hash a registered immutable copy before and after use, on the same fd."""
     check_id(case_id)
     check_id(evidence_id)
@@ -133,11 +152,13 @@ def open_copy_input(state, case_id, evidence_id, *, max_bytes):
                     raise ValueError("invalid read-only evidence copy")
                 fingerprint = storage.file_identity(before)
 
+                read = budget.read if budget is not None else os.pread
+
                 def verify():
                     sha = hashlib.sha256()
                     offset = 0
                     while offset < size:
-                        block = os.pread(fd, min(CHUNK, size-offset), offset)
+                        block = read(fd, min(CHUNK, size-offset), offset)
                         if not block:
                             raise ValueError("evidence copy ended early")
                         sha.update(block)
