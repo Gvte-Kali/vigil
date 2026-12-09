@@ -273,3 +273,36 @@ class EntropyWorkflowTest(unittest.TestCase):
                                            "--db", str(self.state)])
             self.assertEqual(result.exit_code, 0, result.output)
             self.assertEqual(len(json.loads(result.stdout)["matches"]), expected)
+
+
+    def test_global_workflow_freezes_revision_and_consolidates_steps(self):
+        from vigil import workflow_presets
+        from pypdf import PdfReader
+
+        document = {"version": 1, "name": "Reusable", "directory": "folder", "steps": [
+            {"engine": "entropy.shannon", "sample_bytes": 4},
+            {"engine": "entropy.shannon", "sample_bytes": 256},
+        ]}
+        first = workflow_presets.save_global_preset(self.state, "Analyst", json.dumps(document))
+        self.assertEqual(workflow_presets.list_presets(self.state, self.case), [])
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()), \
+             patch.object(workflows.device_manager, "status", return_value=[self.mount]), \
+             patch.object(workflows.inspection, "open_evidence_path", side_effect=self.open_fixture):
+            plan = self.run_cli("run-preset", self.case, first["id"], "1", *self.key[1:],
+                                "--operator", "Analyst", "--global-preset", "--consolidated")
+        self.assertEqual(plan["status"], "completed")
+        self.assertEqual(len(plan["steps"]), 2)
+        pdf = Path(plan["report"])
+        self.assertTrue(pdf.is_file())
+        text = " ".join(page.extract_text() for page in PdfReader(pdf).pages)
+        for step in plan["steps"]:
+            self.assertIn(step["run_id"], text)
+        self.assertEqual(workflow_presets.list_presets(self.state, self.case), [first])
+        document["name"] = "Updated"
+        second = workflow_presets.save_global_preset(self.state, "Analyst", json.dumps(document),
+                                                       identifier=first["id"], revision=1)
+        self.assertEqual(second["revision"], 2)
+        self.assertEqual(workflow_presets.list_presets(self.state, self.case), [first])
+        self.assertEqual(workflow_presets.list_presets(self.state, self.other), [])
+        self.assertEqual(workflow_presets.attach_global_preset(self.state, self.other, "Analyst",
+                                                              first["id"], 2), second)
