@@ -103,6 +103,18 @@ class InputScope(ContractModel):
     )
 
 
+class RegistryScope(ContractModel):
+    """Compact persisted descriptor; registry rows must be checked separately.
+
+    Deliberately separate from InputScope until the portable archive format
+    supports the full registry. Never treat a digest as a live access grant.
+    """
+    kind: ScopeKind
+    representation: Literal["registry_v1"] = "registry_v1"
+    count: Annotated[int, Field(ge=1, le=10000)]
+    sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
 class Coverage(ContractModel):
     examined: Count
     total: Count | None = None
