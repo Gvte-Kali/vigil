@@ -22,6 +22,14 @@
 - Conserver exactement deux profils antivirus (Standard et Approfondi) et les cinq statuts globaux. Ne pas réintroduire le Centre des tâches GUI. Vigil Kiosk reste un chantier séparé après stabilisation USB/AV ; ses privilèges et son service système ne doivent pas modifier la politique Analyst.
 - Privilégier XDG, la détection des dépendances et les adaptateurs système. Cibler Debian, Ubuntu, Kali, Parrot, Fedora, Arch et openSUSE. Limiter les privilèges aux opérations qui en ont besoin et éviter tout daemon permanent.
 
+## Architecture modulaire — décision du 9 décembre 2026
+
+- Les lots M1–M10 de ROADMAP.md sont l'ordre de travail prioritaire au sein de R1–R7. Ne pas poursuivre les autres moteurs avant validation du socle, des interfaces et des pilotes. Codex peut traiter les choix réversibles et tests techniques de manière autonome ; solliciter l'utilisateur pour arbitrages structurants, recettes physiques et UX, ou incompatibilité majeure.
+- SQLite est la source de vérité des résultats. Les moteurs passent exclusivement par les contrats et services Core ; aucun accès SQL arbitraire, aucun PDF direct, aucun JSON intermédiaire obligatoire. JSON versionné facultatif pour payload spécifique, échange et export. Séparer exécutions, constats, qualifications, artefacts et sélections de rapports. Préserver les données historiques et leurs schémas de lecture ; sauvegardes et migrations testées.
+- Catalogue global de modules approuvés et workflows versionnés, compatible avec les affaires antérieures ; présentation déclarative et repli générique sans moteur installé. Pas de modification spécifique du Core, de la GUI, du PDF ni du schéma par moteur conforme.
+- Configuration > Workflows : édition globale ; Affaire > Workflows : exécution ; Affaire > Résultats : consultation, historique, qualification et sélection. Rapports personnalisés, complets et par workflow depuis les résultats persistés, sans réanalyse. Dédupliquer les exécutions comparables selon la politique M4, jamais les sources ou périmètres distincts ; conserver les tentatives partielles et l'historique. Figer la sélection et la provenance de chaque rapport.
+- Préserver toutes les garanties forensiques. Une API Python n'est pas en elle-même une isolation ; définir et tester les limites de confiance, les contrôles d'accès, l'absence de réseau implicite et les budgets de ressources. Aucun retrait historique avant remplacement validé. TUI gelée jusqu'à la fin.
+
 ## Docker et Podman
 
 - Reporter intégralement Docker et Podman à la dernière phase de `ROADMAP.md`, après validation de la cohérence GUI/CLI, des protections forensiques et de la release native multi-Linux.
