@@ -849,6 +849,16 @@ def workflow_runs(case_id: Annotated[str, typer.Argument(help="Case identifier."
         emit(workflows.list_runs(db or storage.default_database(), case_id), "analysis.runs")
 
 
+@analysis.command("module-results", cls=CompactCommand, help="Read a page of persisted module results.",
+                  epilog="Example: vigil --json analysis module-results CASE_ID RUN_ID --limit 20")
+def module_results(case_id: str, run_id: str, after: int = 0, limit: int = 100, db: DatabaseOption = None):
+    from .module_store import list_results
+
+    with command():
+        emit(list_results(db or storage.default_database(), case_id, run_id, after=after, limit=limit),
+             "analysis.module-results")
+
+
 @analysis.command("show-run", cls=CompactCommand, help="Read a persisted workflow and its findings.",
                   epilog="Example: vigil analysis show-run CASE_ID RUN_ID")
 def workflow_result(case_id: Annotated[str, typer.Argument(help="Case identifier.")],

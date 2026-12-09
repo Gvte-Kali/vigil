@@ -59,7 +59,7 @@ class ModuleContractTest(unittest.TestCase):
             from vigil.database_backup import copy_database
 
             restored = path.with_name("restored.sqlite")
-            self.assertEqual(copy_database(path, restored, restore=True)["schema_version"], 9)
+            self.assertEqual(copy_database(path, restored, restore=True)["schema_version"], 10)
             with sqlite3.connect(path) as connection:
                 self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 8)
             self.assertEqual(workflow_presets.list_global_presets(restored), [
@@ -69,7 +69,7 @@ class ModuleContractTest(unittest.TestCase):
                 {"id": "fixture", "revision": 1, "preset": preset},
             ])
             with sqlite3.connect(path) as connection:
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 9)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 10)
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
@@ -95,7 +95,7 @@ class ModuleContractTest(unittest.TestCase):
                 connection.execute("INSERT INTO cases VALUES ('later', 'Later', NULL, NULL, 'date')")
                 connection.commit()
                 copy_database(state, backup)
-                self.assertEqual(copy_database(backup, restored, restore=True)["schema_version"], 9)
+                self.assertEqual(copy_database(backup, restored, restore=True)["schema_version"], 10)
             with storage.database(restored) as connection:
                 self.assertEqual(storage.require_active_case(connection, first)["name"], "Fixture")
                 self.assertEqual(storage.require_active_case(connection, "later")["name"], "Later")
@@ -115,3 +115,102 @@ class ModuleContractTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "foreign_key_check"):
                 copy_database(state, target, restore=True)
             self.assertFalse(target.exists())
+
+    def test_generic_batches_scope_and_archive_roundtrip(self):
+        from vigil import module_archive, module_store
+        from vigil.case_export import export_case
+        from vigil.case_import import import_archive
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            state = directory / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+                other = storage.create_case(connection, "Other", "Analyst")
+            manifest = self.manifest()
+            run = module_store.start_run(state, case, "Analyst", manifest,
+                                         {"kind": "source", "references": ["source-1"]}, {},
+                                         {"method": "synthetic"})
+            finding = {
+                "schema_id": "example", "target": "source-1", "kind": "measurement",
+                "coverage": {"examined": 1, "total": 1}, "fields": {"value": 0},
+            }
+            with self.assertRaisesRegex(ValueError, "authorized scope"):
+                module_store.append_results(state, case, run, [finding, dict(finding, target="other")])
+            self.assertEqual(module_store.list_results(state, case, run)["results"], [])
+            with self.assertRaisesRegex(ValueError, "not writable"):
+                module_store.append_results(state, other, run, [finding])
+            with self.assertRaisesRegex(ValueError, "batch size"):
+                module_store.append_results(state, case, run, [finding] * 129)
+            module_store.append_results(state, case, run, [finding, finding])
+            with self.assertRaisesRegex(ValueError, "unfinished"):
+                export_case(state, case, "Analyst", directory)
+            module_store.finish_run(state, case, run, "Analyst", "completed")
+            with self.assertRaisesRegex(ValueError, "not writable"):
+                module_store.append_results(state, case, run, [finding])
+            expected = module_store.list_results(state, case, run, after=1, limit=1)
+            self.assertEqual(expected["results"][0]["position"], 2)
+            exported = export_case(state, case, "Analyst", directory)
+            restored = import_archive(state, exported.archive, "Analyst")
+            self.assertEqual(restored["schema_version"], 6)
+            self.assertNotEqual(case, restored["case_id"])
+            restored_results = module_store.list_results(state, restored["case_id"], run, after=1, limit=1)
+            self.assertEqual(restored_results["run"]["manifest"], expected["run"]["manifest"])
+            actual = restored_results["results"][0]
+            self.assertEqual(actual["case_id"], restored["case_id"])
+            self.assertEqual(actual["payload"], {"value": 0})
+            from typer.testing import CliRunner
+            from vigil.cli import app
+
+            result = CliRunner().invoke(app, ["--json", "analysis", "module-results", restored["case_id"],
+                                              run, "--db", str(state), "--after", "1", "--limit", "1"])
+            self.assertEqual(result.exit_code, 0, result.output)
+            self.assertEqual(json.loads(result.stdout), restored_results)
+            with storage.database(state) as connection:
+                graph = module_archive.export_graph(connection, case, limit=1_000_000)
+            graph[0]["results"][0]["schema_version"] = 2
+            with self.assertRaisesRegex(ValueError, "schema version"):
+                module_archive.restore_graph(graph)
+
+    def test_v9_migration_preserves_existing_case(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cases.sqlite"
+            with sqlite3.connect(path) as connection:
+                for statement in (*storage.SCHEMA_V6, *storage.SOURCE_INDEX_DDL,
+                                  *storage.WORKFLOW_DDL, storage.GLOBAL_WORKFLOW_PRESETS_DDL):
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA application_id = {storage.APPLICATION_ID}")
+                connection.execute("PRAGMA user_version = 9")
+                connection.execute("INSERT INTO cases VALUES ('fixture', 'Old', NULL, NULL, 'date')")
+            with storage.database(path) as connection:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 10)
+                self.assertEqual(storage.require_active_case(connection, "fixture")["name"], "Old")
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_runs").fetchone()[0], 0)
+
+    def test_concurrent_batches_allocate_distinct_positions(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        from vigil import module_store
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            run = module_store.start_run(state, case, "Analyst", self.manifest(),
+                                         {"kind": "source", "references": ["source-1"]}, {},
+                                         {"method": "synthetic"})
+            barrier = Barrier(2)
+
+            def write(value):
+                finding = {"schema_id": "example", "target": "source-1", "kind": "measurement",
+                           "coverage": {"examined": 1}, "fields": {"value": value}}
+                barrier.wait(timeout=5)
+                return module_store.append_results(state, case, run, [finding] * 16)
+
+            with ThreadPoolExecutor(2) as pool:
+                self.assertEqual(list(pool.map(write, (0, 1))), [16, 16])
+            rows = module_store.list_results(state, case, run)["results"]
+            self.assertEqual([row["position"] for row in rows], list(range(1, 33)))
+            self.assertEqual(sorted(row["payload"]["value"] for row in rows), [0] * 16 + [1] * 16)

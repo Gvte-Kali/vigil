@@ -16,7 +16,9 @@ from . import evidence_layout
 from .inspection import investigation_mounts, list_evidence_directory, open_evidence_path
 
 ANTIVIRUS_CASE_NAME = "Scan antivirus"
-SCHEMA_VERSION = 9
+from .module_schema import DDL as MODULE_DDL
+
+SCHEMA_VERSION = 10
 APPLICATION_ID = 0x5649474C
 DELETED_CASES_DDL = """CREATE TABLE deleted_cases (
     case_id TEXT PRIMARY KEY REFERENCES cases(id), deleted_at TEXT NOT NULL
@@ -178,7 +180,7 @@ GLOBAL_WORKFLOW_PRESETS_DDL = """CREATE TABLE IF NOT EXISTS global_workflow_pres
     operator TEXT NOT NULL, created_at TEXT NOT NULL, document TEXT NOT NULL,
     PRIMARY KEY (id, revision)
 )"""
-SCHEMA = (*SCHEMA_V6, *SOURCE_INDEX_DDL, *WORKFLOW_DDL, GLOBAL_WORKFLOW_PRESETS_DDL)
+SCHEMA = (*SCHEMA_V6, *SOURCE_INDEX_DDL, *WORKFLOW_DDL, GLOBAL_WORKFLOW_PRESETS_DDL, *MODULE_DDL)
 
 
 def default_database():
@@ -238,6 +240,9 @@ def database(path):
                         connection.execute(statement)
                 if version < 9:
                     connection.execute(GLOBAL_WORKFLOW_PRESETS_DDL)
+                if version < 10:
+                    for statement in MODULE_DDL:
+                        connection.execute(statement)
                 connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             elif app_id != APPLICATION_ID or version != SCHEMA_VERSION:
                 raise ValueError("unsupported Vigil database or schema version")
@@ -279,6 +284,10 @@ def require_active_case(connection, case_id):
 
 
 def require_no_running_workflow(connection, case_id):
+    if connection.execute(
+        "SELECT 1 FROM module_runs WHERE case_id = ? AND state = 'running'", (case_id,),
+    ).fetchone():
+        raise ValueError("case has an unfinished module run")
     if connection.execute(
         "SELECT 1 FROM workflow_runs WHERE case_id = ? AND status = 'running'", (case_id,),
     ).fetchone():

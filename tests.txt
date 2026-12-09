@@ -1403,3 +1403,13 @@ Contrôle CLI bout en bout : créer une affaire, sauvegarder, restaurer
 vers un nouveau chemin, lister et retrouver le même identifiant.
 CI sur 1a52d9a : antivirus 48310888591, CLI 48310888467 et
 shell 48310888655 réussis.
+
+9 décembre 2026 — M2, résultats modulaires génériques et archives v6
+Base fc712ca. Tests locaux : contrat/stockage 9/9, workflows 13/13,
+export 6/6, import 10/10, CLI 17/17 et migration source 4/4.
+Migration v9 vers v10, lots atomiques et concurrents, isolation,
+refus d’écriture après clôture, validation d’archive sur contrat
+figé, réimport avec collision d’affaire et lecture CLI paginée.
+Microbenchmark local sur 10 000 constats en lots de 128 : 0,149 s
+d’écriture, 0,0009 s pour une page, 0,130 s pour produire et valider
+le graphe portable. Base SQLite 2 228 224 octets. Mesure ponctuelle.

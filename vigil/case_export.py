@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from . import archive_index, evidence_layout
+from . import archive_index, evidence_layout, module_archive
 from .case_import import ArchiveLimits, verify_archive
 from .destination import writable_destination
 from .history import case_events
@@ -161,6 +161,7 @@ def export_case(state, case_id, operator, destination, name="affaire"):
                 legacy and destination.is_relative_to(legacy.resolve())):
             raise ValueError("export destination must be outside the case directories")
         index_graph = archive_index.export_index(connection, case_id, limit=ArchiveLimits().metadata)
+        module_graph = module_archive.export_graph(connection, case_id, limit=ArchiveLimits().metadata)
         has_index = any(index_graph.values())
         audit(connection, operator, case_id, "case.export.start", {})
         events = case_events(connection, case_id, limit=None)
@@ -210,15 +211,18 @@ def export_case(state, case_id, operator, destination, name="affaire"):
             except PackageNotFoundError:
                 release = "2.0.0a1"
             document = {
-                "schema_version": 5 if "workflow_runs" in index_graph else (4 if has_index else 3), "vigil_version": release,
+                "schema_version": 6 if module_graph else (5 if "workflow_runs" in index_graph else (4 if has_index else 3)),
+                "vigil_version": release,
                 "coverage": "partial" if missing else "complete",
                 "missing_evidence_count": len(missing), "exported_at": utc_now(), "operator": operator,
                 "case": case, "evidence": evidence, "audit": events, "members": members,
                 "audit_cutoff": events[-1]["sequence"] if events else None,
                 "source_archive": source_archive,
             }
-            if has_index:
+            if has_index or module_graph:
                 document["source_index"] = index_graph
+            if module_graph:
+                document["module_graph"] = module_graph
             metadata = json.dumps(document, ensure_ascii=True, separators=(",", ":")).encode() + b"\n"
             if len(metadata) > ArchiveLimits().metadata:
                 raise ValueError("case archive manifest exceeds byte limit")
@@ -244,6 +248,8 @@ def export_case(state, case_id, operator, destination, name="affaire"):
             snapshot = [(row["id"], row["path"], row["size"], row["sha256"]) for row in evidence]
             if archive_index.export_index(connection, case_id, limit=ArchiveLimits().metadata) != index_graph:
                 raise ValueError("source index changed during export")
+            if module_archive.export_graph(connection, case_id, limit=ArchiveLimits().metadata) != module_graph:
+                raise ValueError("module results changed during export")
             if current != snapshot:
                 raise ValueError("evidence selection changed during export")
             if (collect_results(state, case_id, custody, legacy) != sources

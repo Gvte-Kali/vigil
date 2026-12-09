@@ -137,6 +137,12 @@ def render_result(kind, data, console=None):
         fields(console, "Workflow plan", data, (("id", "Plan"), ("status", "Status")))
         table(console, "Steps", ("Step", "Run", "Status"),
               ((r["step"], r["run_id"], r["status"]) for r in data["steps"]))
+    elif kind == "analysis.module-results":
+        fields(console, "Module run", data["run"], (("id", "Run"), ("module_id", "Module"),
+                                                    ("module_version", "Version"), ("state", "State")))
+        table(console, "Results", ("Position", "Target", "Schema", "Kind", "Payload"),
+              ((r["position"], r["target"], r["schema_id"], r["kind"], r["payload"])
+               for r in data["results"]))
     elif kind == "analysis.runs":
         table(console, "Workflow runs", ("Run", "Engine", "Status", "Planned"),
               ((r["id"], r["engine"], r["status"], r["planned"]) for r in data))

@@ -1,0 +1,29 @@
+"""Additive case-owned storage for module API v2."""
+
+DDL = (
+    """CREATE TABLE module_runs (
+        case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+        id TEXT NOT NULL, module_id TEXT NOT NULL, module_version TEXT NOT NULL,
+        manifest TEXT NOT NULL CHECK (json_valid(manifest)),
+        scope TEXT NOT NULL CHECK (json_valid(scope)),
+        parameters TEXT NOT NULL CHECK (json_valid(parameters)),
+        provenance TEXT NOT NULL CHECK (json_valid(provenance)),
+        started_at TEXT NOT NULL, ended_at TEXT,
+        state TEXT NOT NULL CHECK (state IN ('running','completed','partial','failed','cancelled','interrupted','blocked')),
+        CHECK ((state = 'running') = (ended_at IS NULL)),
+        PRIMARY KEY (case_id, id)
+    )""",
+    """CREATE INDEX module_runs_by_case ON module_runs(case_id, ended_at DESC, id)""",
+    """CREATE TABLE module_results (
+        case_id TEXT NOT NULL, run_id TEXT NOT NULL,
+        position INTEGER NOT NULL CHECK (position > 0),
+        schema_id TEXT NOT NULL, schema_version INTEGER NOT NULL CHECK (schema_version > 0),
+        kind TEXT NOT NULL CHECK (kind IN ('observation','negative','measurement','unavailable','error','partial')),
+        target TEXT NOT NULL, examined INTEGER NOT NULL CHECK (examined >= 0),
+        total INTEGER CHECK (total >= examined),
+        payload TEXT NOT NULL CHECK (json_valid(payload)),
+        diagnostic TEXT CHECK (diagnostic IS NULL OR json_valid(diagnostic)),
+        PRIMARY KEY(case_id, run_id, position),
+        FOREIGN KEY(case_id, run_id) REFERENCES module_runs(case_id, id) ON DELETE CASCADE
+    )""",
+)
