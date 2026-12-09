@@ -54,6 +54,8 @@ def select(rows):
         notice = None
         if latest["id"] != kept["id"]:
             notice = {key: latest[key] for key in ("id", "status", "ended_at", "diagnostic")}
+            if not notice["diagnostic"]:
+                notice["diagnostic"] = latest.get("finding_diagnostic")
         selected.append({**kept, "newer_attempt": notice})
     return sorted(selected, key=ordering, reverse=True)
 
@@ -63,7 +65,10 @@ def case_selection(connection, case_id):
     rows = [dict(row) for row in connection.execute(
         """SELECT w.*, s.kind AS source_kind, i.inventory_sha256,
                   EXISTS(SELECT 1 FROM workflow_findings f
-                         WHERE f.case_id = w.case_id AND f.run_id = w.id) AS has_findings
+                         WHERE f.case_id = w.case_id AND f.run_id = w.id) AS has_findings,
+                  (SELECT f.diagnostic FROM workflow_findings f
+                   WHERE f.case_id = w.case_id AND f.run_id = w.id AND f.diagnostic IS NOT NULL
+                   ORDER BY f.partition_id, f.relative_path LIMIT 1) AS finding_diagnostic
            FROM workflow_runs w
            JOIN sources s ON s.case_id = w.case_id AND s.id = w.source_id
            JOIN index_snapshots i ON i.case_id = w.case_id AND i.source_id = w.source_id AND i.id = w.snapshot_id

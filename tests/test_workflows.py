@@ -324,6 +324,7 @@ class EntropyWorkflowTest(unittest.TestCase):
             self.assertEqual(len(rows), 3)
         self.assertEqual(set(rows), {complete["id"], profile["id"], overlap["id"]})
         self.assertEqual(rows[complete["id"]]["newer_attempt"]["id"], partial["id"])
+        self.assertIn("mount has changed", rows[complete["id"]]["newer_attempt"]["diagnostic"])
         self.assertEqual(len(workflows.list_runs(self.state, self.case)), 4)
 
     def test_selection_uses_utc_ties_and_keeps_distinct_or_unknown_sources(self):
