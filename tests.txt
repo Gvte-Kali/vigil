@@ -1771,3 +1771,10 @@ Cas synthétique 300 cibles, échec après première page, 129 constats
 préservés ; refus completed sans couverture. Aucun test local exécuté ;
 CI à confirmer. Adaptateur Shannon grand inventaire, budgets de lecture
 partagés et recette physique restent ouverts ; plans normalisés non supportés.
+
+9 décembre 2026 — M3.5 onzième lot, correction CI
+CI 48343766922 sur f60b72c : failure, 31/33 tests de contrat OK.
+Fixture archive 1/300 résultats déclarée completed, et manifeste dict
+non validé dans test superviseur. Correction c1df09c : partial et
+Manifest.model_validate. Contrôle de couverture inchangé. Nouvelle CI
+à confirmer ; aucun test local exécuté, adaptateur Shannon différé.
