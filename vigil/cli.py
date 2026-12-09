@@ -651,6 +651,24 @@ def system_doctor():
     doctor_command()
 
 
+@system.command("backup-db", cls=CompactCommand, help="Create and verify a local SQLite backup.",
+                epilog="Example: vigil system backup-db /backups/vigil.sqlite")
+def backup_database(destination: Path, db: DatabaseOption = None):
+    from .database_backup import copy_database
+
+    with command():
+        emit(copy_database(db or storage.default_database(), destination), "system.backup-db")
+
+
+@system.command("restore-db", cls=CompactCommand, help="Verify and restore a backup to a new SQLite file.",
+                epilog="Example: vigil system restore-db /backups/vigil.sqlite /recovery/cases.sqlite")
+def restore_database(source: Path, destination: Path):
+    from .database_backup import copy_database
+
+    with command():
+        emit(copy_database(source, destination, restore=True), "system.restore-db")
+
+
 @system.command("status", cls=CompactCommand, help="Check the current Vigil mount identities and protections.",
                 epilog="Example: vigil --json system status")
 def system_status():

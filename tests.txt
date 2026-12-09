@@ -1394,3 +1394,8 @@ et d’une mesure inconnue, résultat partiel diagnostiqué, migration du
 catalogue global v8 créé à la demande vers v9 avec contrôles SQLite.
 Migration source 4/4, Core 4/4, workflows 13/13 et import 10/10.
 Aucune recette physique réalisée pour ce lot.
+Complément M2 : contrat et base 6/6, CLI 17/17. Sauvegarde SQLite
+avec WAL actif, refus d’écrasement et de références orphelines,
+restauration v8 vers v9 en staging avec source conservée.
+Microbenchmark local sur 10 000 événements d’audit documenté dans
+ROADMAP.md. Le mode de journalisation de production est inchangé.

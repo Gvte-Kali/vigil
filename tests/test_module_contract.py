@@ -56,6 +56,15 @@ class ModuleContractTest(unittest.TestCase):
                 connection.execute("PRAGMA user_version = 8")
                 connection.execute("INSERT INTO global_workflow_presets VALUES ('fixture', 1, 'A', 'date', ?)",
                                    (json.dumps(preset),))
+            from vigil.database_backup import copy_database
+
+            restored = path.with_name("restored.sqlite")
+            self.assertEqual(copy_database(path, restored, restore=True)["schema_version"], 9)
+            with sqlite3.connect(path) as connection:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 8)
+            self.assertEqual(workflow_presets.list_global_presets(restored), [
+                {"id": "fixture", "revision": 1, "preset": preset},
+            ])
             self.assertEqual(workflow_presets.list_global_presets(path), [
                 {"id": "fixture", "revision": 1, "preset": preset},
             ])
@@ -72,3 +81,37 @@ class ModuleContractTest(unittest.TestCase):
             "diagnostic": {"code": "read_limit", "message": "Read limit reached"},
         })
         self.assertEqual(finding.validate_for(module.contract), "{}")
+
+    def test_backup_copies_committed_wal_state_and_refuses_overwrite(self):
+        from vigil.database_backup import copy_database
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            state, backup, restored = (directory / name for name in ("state", "backup", "restored"))
+            with storage.database(state) as connection:
+                first = storage.create_case(connection, "Fixture", "Analyst")
+            with sqlite3.connect(state) as connection:
+                connection.execute("PRAGMA journal_mode = WAL")
+                connection.execute("INSERT INTO cases VALUES ('later', 'Later', NULL, NULL, 'date')")
+                connection.commit()
+                copy_database(state, backup)
+                self.assertEqual(copy_database(backup, restored, restore=True)["schema_version"], 9)
+            with storage.database(restored) as connection:
+                self.assertEqual(storage.require_active_case(connection, first)["name"], "Fixture")
+                self.assertEqual(storage.require_active_case(connection, "later")["name"], "Later")
+            with self.assertRaises(FileExistsError):
+                copy_database(backup, restored, restore=True)
+
+    def test_restore_rejects_foreign_keys_before_publishing(self):
+        from vigil.database_backup import copy_database
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            state, target = directory / "state", directory / "restore"
+            with storage.database(state):
+                pass
+            with sqlite3.connect(state) as connection:
+                connection.execute("INSERT INTO sources VALUES ('nonexistent', 'id', 'block', 'date')")
+            with self.assertRaisesRegex(ValueError, "foreign_key_check"):
+                copy_database(state, target, restore=True)
+            self.assertFalse(target.exists())

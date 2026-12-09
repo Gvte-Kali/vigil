@@ -56,6 +56,7 @@ on:
       - "vigil/archive_index.py"
       - "vigil/workflows.py"
       - "vigil/module_contract.py"
+      - "vigil/database_backup.py"
       - "tests/test_module_contract.py"
       - "vigil/workflow_presets.py"
       - "vigil/workflow_report.py"
