@@ -1741,3 +1741,13 @@ Tests ajoutés : 300 entrées, descripteur/digest, appartenance case/run,
 contrat inline inchangé, altération, trou de positions et export refusé.
 Aucun test local exécuté ; CI à confirmer. Pas d'activation du registre
 avant format portable versionné et raccordement writer/superviseur.
+
+9 décembre 2026 — M3.5 huitième lot, validation CI
+Antivirus regression 48340715640 réussie sur 8edb24b.
+
+9 décembre 2026 — M3.5 neuvième lot, archives normalisées
+Graphe 5acf949, export da52183, import 1e0bac7, tests 79c75e5.
+Tests ajoutés : 300 entrées, constat, aller-retour archive, refus ancien
+format, contexte altéré, entrée manquante, doublon et cible hors registre.
+Aucun test local exécuté ; CI à confirmer. Registre non activé en analyse,
+plans normalisés non supportés, budget archive 32 Mio inchangé.
