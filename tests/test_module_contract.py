@@ -1008,3 +1008,36 @@ os._exit(73)
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
             self.assertEqual(module_store.list_results(state, case, run)["run"]["state"], "completed")
+
+
+    def test_normalized_input_registry_paging_and_atomic_failure(self):
+        import sqlite3
+        from vigil import module_run_inputs, module_store
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            run = module_store.start_run(state, case, "Analyst", self.manifest(),
+                {"kind": "source", "references": ["fixture"]}, {}, {"method": "test"})
+            with self.assertRaises(sqlite3.IntegrityError):
+                with storage.database(state) as connection:
+                    module_run_inputs.freeze(connection, case, run,
+                        ((str(i if i < 129 else 0), {"name": str(i)}) for i in range(130)))
+            with storage.database(state) as connection:
+                self.assertEqual(module_run_inputs.page(connection, case, run), [])
+                self.assertEqual(module_run_inputs.freeze(connection, case, run,
+                    ((str(i), {"name": str(i)}) for i in range(10000))), 10000)
+                self.assertEqual(module_run_inputs.page(connection, "f"*32, run), [])
+                with self.assertRaisesRegex(ValueError, "already frozen"):
+                    module_run_inputs.freeze(connection, case, run, [("extra", {})])
+                actual = []
+                after = 0
+                while True:
+                    page = module_run_inputs.page(connection, case, run, after=after)
+                    if not page:
+                        break
+                    self.assertLessEqual(len(page), 128)
+                    actual.extend(row["reference"] for row in page)
+                    after = page[-1]["position"]
+                self.assertEqual(actual, [str(i) for i in range(10000)])
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
