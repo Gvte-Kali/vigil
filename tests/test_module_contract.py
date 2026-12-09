@@ -446,3 +446,77 @@ class ModuleContractTest(unittest.TestCase):
                                                                repair=True)["repaired"], [])
             with storage.database(state) as connection:
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_artifacts").fetchone()[0], 1)
+
+
+    def test_report_freezes_exact_runs_qualifications_and_workflow_order(self):
+        from vigil import module_plans, module_reports, module_store
+        from vigil.case_export import export_case
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            state = directory / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+                other = storage.create_case(connection, "Other", "Analyst")
+            manifest = self.manifest()
+            scope = {"kind": "source", "references": ["source-1"]}
+            step = {"module_id": manifest["id"], "module_version": manifest["version"], "parameters": {}}
+            plan = module_plans.start_plan(state, case, "Analyst", {
+                "workflow_id": "a" * 32, "revision": 1, "steps": [step, step],
+            }, scope)
+            first = module_store.start_run(state, case, "Analyst", manifest, scope, {},
+                                           {"method": "synthetic"}, plan_step=(plan, 1))
+            finding = {"schema_id": "example", "target": "source-1", "kind": "measurement",
+                       "coverage": {"examined": 1, "total": 1}, "fields": {"value": 7}}
+            module_store.append_results(state, case, first, [finding])
+
+            def freeze(**kwargs):
+                return module_reports.freeze_report(state, case, "Reviewer", renderer_version="1",
+                                                    language="fr", **kwargs)
+
+            with self.assertRaisesRegex(ValueError, "unfinished"):
+                freeze(kind="selected", run_ids=[first])
+            module_store.finish_run(state, case, first, "Analyst", "completed")
+            module_store.qualify_result(state, case, first, 1, "Reviewer", "Initial")
+            report = freeze(kind="selected", run_ids=[first])
+            old = module_reports.read_selection(state, case, report)
+            self.assertEqual(old["items"][0]["qualifications"][0]["assessment"], "Initial")
+            module_store.qualify_result(state, case, first, 1, "Reviewer", "Later")
+            self.assertEqual(module_reports.read_selection(state, case, report), old)
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                freeze(kind="selected", run_ids=[first, first])
+            with self.assertRaisesRegex(ValueError, "unfinished"):
+                freeze(kind="workflow", plan_id=plan)
+            second = module_store.start_run(state, case, "Analyst", manifest, scope, {},
+                                            {"method": "synthetic"}, plan_step=(plan, 2))
+            module_store.finish_run(state, case, second, "Analyst", "completed")
+            module_plans.finish_plan(state, case, plan, "Analyst", "completed")
+            full = module_reports.read_selection(state, case, freeze(kind="workflow", plan_id=plan))
+            self.assertEqual([item["run_id"] for item in full["items"]], [first, second])
+            self.assertEqual(len(full["items"][0]["qualifications"]), 2)
+            with self.assertRaisesRegex(ValueError, "unknown report"):
+                module_reports.read_selection(state, other, report)
+            with self.assertRaisesRegex(ValueError, "unfinished"):
+                module_reports.freeze_report(state, other, "Reviewer", kind="selected", renderer_version="1",
+                                             language="fr", run_ids=[first])
+            with self.assertRaisesRegex(ValueError, "report selections"):
+                export_case(state, case, "Analyst", directory)
+            with storage.database(state) as connection:
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_v12_report_migration_preserves_existing_case(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cases.sqlite"
+            with sqlite3.connect(path) as connection:
+                for statement in (*storage.SCHEMA_V6, *storage.SOURCE_INDEX_DDL,
+                                  *storage.WORKFLOW_DDL, storage.GLOBAL_WORKFLOW_PRESETS_DDL,
+                                  *storage.MODULE_DDL, *storage.PLAN_DDL, *storage.ARTIFACT_DDL):
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA application_id = {storage.APPLICATION_ID}")
+                connection.execute("PRAGMA user_version = 12")
+                connection.execute("INSERT INTO cases VALUES ('fixture', 'Old', NULL, NULL, 'date')")
+            with storage.database(path) as connection:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 13)
+                self.assertEqual(storage.require_active_case(connection, "fixture")["name"], "Old")
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_reports").fetchone()[0], 0)
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
