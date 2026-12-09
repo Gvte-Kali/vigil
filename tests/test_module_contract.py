@@ -1100,7 +1100,7 @@ os._exit(73)
                 scope = RegistryScope(kind="source", **module_run_inputs.descriptor(connection, case, run))
                 connection.execute("UPDATE module_runs SET scope=? WHERE case_id=? AND id=?",
                                    (scope.model_dump_json(), case, run))
-            module_store.finish_run(state, case, run, "Analyst", "completed")
+            module_store.finish_run(state, case, run, "Analyst", "partial")
             with storage.database(state) as connection:
                 graph = module_archive.export_graph(connection, case, limit=32*1024**2)
             self.assertEqual(len(graph[0]["inputs"]), 300)
@@ -1168,7 +1168,8 @@ os._exit(73)
         from unittest.mock import patch
         from vigil import module_supervisor, module_store, module_inputs, device_manager
         from vigil.module_catalogue import Catalogue, Approval, manifest_digest
-        manifest = self.manifest(capabilities=["evidence.read", "results.write"])
+        from vigil.core import Manifest
+        manifest = Manifest.model_validate(self.manifest(capabilities=["evidence.read", "results.write"]))
         catalogue = Catalogue([Approval(manifest.id, manifest.version, manifest_digest(manifest),
                                         "fixture", frozenset(manifest.capabilities))])
         with tempfile.TemporaryDirectory() as tmp:
