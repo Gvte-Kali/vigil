@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from . import archive_index, evidence_layout, module_archive, plan_archive, storage
+from . import archive_index, evidence_layout, module_archive, plan_archive, reference_archive, storage
 
 CHUNK = 1024 * 1024
 HEX = re.compile(r"[0-9a-f]{64}")
@@ -118,7 +118,7 @@ def read_metadata(raw, files):
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise ArchiveError("corrupt", "invalid affaire.json") from error
     require(isinstance(data, dict), "manifest must be an object")
-    require(type(data.get("schema_version")) is int and data["schema_version"] in (2, 3, 4, 5, 6, 7),
+    require(type(data.get("schema_version")) is int and data["schema_version"] in (2, 3, 4, 5, 6, 7, 8),
             "unsupported case archive schema", "incompatible")
     case = data.get("case")
     require(isinstance(case, dict) and valid_id(case.get("id"))
@@ -193,16 +193,23 @@ def read_metadata(raw, files):
                 data["schema_version"] >= 6 and isinstance(index, dict) and "workflow_runs" in index
             )
             archive_index.verify_index(index, with_workflows=with_workflows)
-            if data["schema_version"] == 6 or (data["schema_version"] == 7 and "module_graph" in data):
+            if data["schema_version"] == 6 or (data["schema_version"] >= 7 and "module_graph" in data):
                 module_archive.restore_graph(data.get("module_graph"))
-            if data["schema_version"] == 7:
+            if data["schema_version"] == 7 or (data["schema_version"] == 8 and "module_plans" in data):
                 plan_archive.restore_plans(data.get("module_plans"), data.get("module_graph", []))
+            if data["schema_version"] == 8:
+                reference_archive.restore_references(data.get("module_references"), data.get("module_graph", []),
+                                                     data.get("module_plans", []), files)
         except ValueError as error:
             raise ArchiveError("corrupt", str(error)) from error
     require(data["schema_version"] >= 6 or "module_graph" not in data,
             "module graph requires archive schema 6")
-    require(data["schema_version"] == 7 or "module_plans" not in data,
+    require(data["schema_version"] >= 7 or "module_plans" not in data,
             "module plans require archive schema 7")
+    require(data["schema_version"] == 8 or "module_references" not in data,
+            "module references require archive schema 8")
+    require(data["schema_version"] == 8 or not any(name.startswith(reference_archive.PREFIX) for name in files),
+            "artifact content requires archive schema 8")
     return data, missing
 
 
@@ -342,7 +349,7 @@ def inspect_tar(decoded, limits, stage):
                     if target:
                         target.write(block)
                 if target:
-                    os.fchmod(target.fileno(), 0o400 if name.startswith("preuves/") else 0o600)
+                    os.fchmod(target.fileno(), 0o400 if name.startswith(("preuves/", reference_archive.PREFIX)) else 0o600)
                     target.flush()
                     os.utime(destination, (member.mtime, member.mtime))
                     os.fsync(target.fileno())
@@ -434,8 +441,18 @@ def import_archive(state, source, operator, *, expected_sha256=None, limits=Arch
                 archive_index.restore_index(connection, case_id, data["source_index"])
             if preview.schema_version >= 6 and "module_graph" in data:
                 module_archive.restore_graph(data["module_graph"], connection, case_id)
-            if preview.schema_version == 7:
+            if preview.schema_version >= 7 and "module_plans" in data:
                 plan_archive.restore_plans(data["module_plans"], data.get("module_graph", []), connection, case_id)
+            if preview.schema_version == 8:
+                graph = data["module_references"]
+                files = {}
+                for row in graph["artifacts"]:
+                    member = reference_archive.artifact_member(row)
+                    path = stage / member.removeprefix("resultats/")
+                    size, digest = storage.fingerprint(path)
+                    files[member] = (digest, size)
+                reference_archive.restore_references(graph, data.get("module_graph", []),
+                                                     data.get("module_plans", []), files, connection, case_id)
             evidence_map = restore_evidence(connection, stage, case_id, data["evidence"])
             operator_map = restore_history(connection, case_id, preview, data["audit"], evidence_map=evidence_map)
             receipt = {
