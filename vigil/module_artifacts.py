@@ -28,17 +28,21 @@ def artifact_directory(root, run_id, *, create=False):
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
     fd = os.open("/", flags)
     try:
-        for part in (*root.parts[1:], "module-artifacts", run_id):
+        for index, part in enumerate((*root.parts[1:], "module-artifacts", run_id)):
             if part in ("", ".", ".."):
                 raise ValueError("invalid artifact directory")
-            if create:
+            try:
+                child = os.open(part, flags, dir_fd=fd)
+            except FileNotFoundError:
+                if not create or index < len(root.parts) - 3:
+                    raise
                 writable_destination(Path(f"/proc/self/fd/{fd}").resolve(), fd=fd)
                 try:
                     os.mkdir(part, mode=0o700, dir_fd=fd)
                     os.fsync(fd)
                 except FileExistsError:
                     pass
-            child = os.open(part, flags, dir_fd=fd)
+                child = os.open(part, flags, dir_fd=fd)
             os.close(fd)
             fd = child
         yield fd
