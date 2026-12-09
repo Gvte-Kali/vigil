@@ -1517,3 +1517,14 @@ Antivirus regression 48320214214 réussie sur af2d021.
 M2 validé au niveau automatisé. Recettes physiques R2 encore ouvertes
 (refus EXE et support vide). Précontrôle Bubblewrap proposé avant M3 ;
 aucune recette utilisateur déclarée réussie à ce stade.
+
+9 décembre 2026 — recette utilisateur avant M3, bf57a54, Parrot OS
+Sécurité explorateur 4/4 : support de test, PDF/TXT normal, EXE refusé
+par double-clic et clic droit avec « Use the inert HEX/ASCII viewer for
+this file type / Utilisez l’aperçu inerte HEX/ASCII ». Les deux cases
+initialement non cochées correspondent au refus attendu (code prepare_view).
+Support vide 5/5 : montage rapide, recensement, explorateur, démontage,
+fermeture. Bubblewrap 3/3 : installé, version affichée, unshare-all sans
+sudo réussi ; versions numériques non fournies. Total 12/12 selon retour
+utilisateur et contrôle du comportement prévu. Aucun correctif nécessaire.
+Précontrôle uniquement, pas de validation du confinement du futur worker.
