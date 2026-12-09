@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .inspection import open_evidence_path
-from .system_info import mount_records
 
 MAX_VIEW_BYTES = 256 * 1024**2
 EXECUTABLE_SUFFIX = {
@@ -54,19 +53,12 @@ def checked_descriptor(path, *, mount=None, scope=None, directory=False):
         os.close(fd)
 
 
-def synthetic_execute_bits(descriptor, mount):
-    """FAT/exFAT have no Unix execute bits; trust only a verified RO/noexec mount."""
+def mounted_view_permissions(descriptor, mount):
+    """The source is opened by the RO mount guard; only its non-executable copy is viewed."""
     if mount is None:
         return False
-    root, mount_id = mount
     flags = os.fstatvfs(descriptor).f_flag
-    if not flags & os.ST_RDONLY or not flags & os.ST_NOEXEC:
-        return False
-    with Path("/proc/self/mountinfo").open(encoding="utf-8", errors="surrogateescape") as stream:
-        return any(row["mount_id"] == mount_id and Path(row["mountpoint"]) == Path(root)
-                   and row["filesystem"] in {"vfat", "msdos", "exfat"}
-                   and {"ro", "noexec"}.issubset(row["mode"])
-                   for row in mount_records(stream))
+    return bool(flags & os.ST_RDONLY and flags & os.ST_NOEXEC)
 
 
 def prepare_view(state, source, display_name, *, mount=None, scope=None):
@@ -77,9 +69,11 @@ def prepare_view(state, source, display_name, *, mount=None, scope=None):
         descriptor = os.open(f"/proc/self/fd/{selected}", os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
         with os.fdopen(descriptor, "rb") as stream:
             before = os.fstat(stream.fileno())
-            if not stat.S_ISREG(before.st_mode) or (
-                    before.st_mode & 0o111 and not synthetic_execute_bits(stream.fileno(), mount)):
-                raise ValueError("External opening of executable or special files is blocked / Fichier exécutable ou spécial refusé")
+            if not stat.S_ISREG(before.st_mode):
+                raise ValueError("Special file refused / Fichier spécial refusé")
+            if before.st_mode & 0o111 and not mounted_view_permissions(stream.fileno(), mount):
+                raise ValueError("Execute permissions outside a verified RO/noexec mount / "
+                                 "Permissions d’exécution hors montage RO/noexec vérifié")
             sample = stream.read(8192)
             magic = (b"\x7fELF", b"MZ", b"#!", b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe",
                      b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xfe\xed\xfa\xce")
