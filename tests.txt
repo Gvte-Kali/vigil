@@ -1682,3 +1682,14 @@ et chemin relatif invalide. Aucun test local exécuté ; CI à confirmer.
 Budget pilote 1 Gio et 300 s, catalogue local explicite, pas de CLI/GUI.
 Métadonnées de présentation des références opaques, périmètres globaux,
 parité, benchmark et recette physique restent ouverts.
+
+9 décembre 2026 — M3.5 troisième lot, validation CI
+Antivirus regression 48337020614 réussie sur f14fff7.
+
+9 décembre 2026 — M3.5 quatrième lot, périmètres et références
+Stockage ab3b3eb, superviseur 725b153, pilote aabc7ae, tests a297f49.
+Contexte descriptif borné dans l'audit, sélection inventaire/partition/
+répertoire, propagation partielle, refus explicite de sélection vide ou
+>256 fichiers. Sélection simulée, copie de fixture avec transport simulé.
+Aucun test local exécuté ; CI à confirmer. Grands inventaires et lecture
+générique des métadonnées restent ouverts ; aucune bascule production.
