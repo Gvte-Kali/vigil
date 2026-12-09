@@ -1426,3 +1426,7 @@ distinctes ou ambiguës, égalité en UTC, repli sur résultats précédents
 et conservation du diagnostic. Recette Qt hors écran : résultat
 courant, indication de la tentative récente et historique complet.
 Test bwrap : impossible de configurer uid_map en Cloud (lecture seule).
+Complément 3c16bbe : 15/15 workflows après remontée d’un diagnostic
+de constat. PDF relu sur fixture : dernier résultat complet conservé,
+identifiant de la tentative plus récente et diagnostic visibles.
+CI verte : antivirus 48313426772, aide CLI 48313426775 et shell 48313426675.
