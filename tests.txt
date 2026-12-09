@@ -1547,3 +1547,15 @@ traversée, montage remplacé/RW, archive sans binding local, copie vérifiée
 avant/après, plafond et altération. Montages simulés ; copies de fixture.
 Aucun test local exécuté, CI à confirmer. Jetons non persistés, résolution
 multi-fichiers et intégration au superviseur restent à réaliser.
+
+9 décembre 2026 — M3.2 validation CI
+Antivirus regression 48325906715 réussie sur f070528.
+
+9 décembre 2026 — M3.3 prototype Bubblewrap
+Lanceur d124200, cb39576 ; recette b685fe8 ; tests af16c1b ; CI 55d885a.
+Tests ajoutés : options du confinement, refus root et dépendance absente,
+plafonds entrée/sortie, transport de flux, expiration et échec du processus.
+Aucun test local exécuté ; CI et recette réelle Parrot OS à confirmer.
+Commande depuis dépôt : python3 -m scripts.dev.check_module_sandbox
+sans sudo. Fixture uniquement ; pas de moteur ni données réelles.
+Ne pas assimiler les tests de transport à la validation du confinement.
