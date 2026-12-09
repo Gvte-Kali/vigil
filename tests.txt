@@ -1413,3 +1413,5 @@ figé, réimport avec collision d’affaire et lecture CLI paginée.
 Microbenchmark local sur 10 000 constats en lots de 128 : 0,149 s
 d’écriture, 0,0009 s pour une page, 0,130 s pour produire et valider
 le graphe portable. Base SQLite 2 228 224 octets. Mesure ponctuelle.
+CI verte sur 7699c16 : antivirus 48312014119, aide CLI 48312014178
+et shell interactif 48312014185.
