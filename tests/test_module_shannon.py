@@ -431,9 +431,9 @@ class ShannonPilotTest(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp:
             custody = Path(tmp)
-            (custody/"preuves").mkdir()
+            (custody/"preuves"/"fixture").mkdir(parents=True)
             for name, data in fixtures.items():
-                relative = "preuves/"+name
+                relative = "preuves/fixture/"+name
                 path = custody/relative
                 path.write_bytes(data)
                 path.chmod(0o400)
