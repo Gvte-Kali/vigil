@@ -1499,3 +1499,15 @@ sources non vérifiées et isolation entre affaires. Identités vérifiées
 injectées dans la fixture uniquement ; M3 doit les résoudre et persister.
 Pas de déduplication automatique de références opaques, ni de raccordement
 PDF complet. M2.5/M3 restent ouverts. Aucun test local exécuté ; CI à confirmer.
+
+9 décembre 2026 — validation CI du développement anticipé M4.1
+Antivirus regression 48319590995 réussie sur 5a5076c.
+M4 suspendu jusqu'à validation M2 et M3 conformément à la correction utilisateur.
+
+9 décembre 2026 — M2.5 validation transverse du stockage
+Test af2d021 : plan de trois étapes, 128 constats, artefact SHA-256,
+interruption et récupération, qualifications figées, sauvegarde SQLite,
+restauration v13, export v8, import dans un nouvel environnement,
+contrôle des références et des empreintes, integrity_check et
+foreign_key_check, réexport. Test ajouté, non exécuté localement.
+CI à confirmer avant clôture de M2 ; aucun test physique effectué.
