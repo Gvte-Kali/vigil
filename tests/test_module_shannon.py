@@ -317,3 +317,77 @@ class ShannonPilotTest(unittest.TestCase):
             row2 = module_store.list_results(state, imported, result["id"])["results"][0]
             self.assertEqual(row2["input_context"], row["input_context"])
             self.assertTrue(row2["input_context_historical"])
+
+
+    def test_large_inventory_shared_budget_and_one_run(self):
+        from pathlib import Path
+        from contextlib import contextmanager, nullcontext
+        from vigil import device_manager, module_shannon_pilot, module_store, storage
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            source, snapshot, partition = "b"*32, "c"*32, "d"*32
+            rows = [{"partition_id": partition, "relative_path": f"folder/{i:04}".encode(), "size": 1}
+                    for i in range(300)]
+            path = root / "fixture"
+            path.write_bytes(b"x")
+            @contextmanager
+            def resolve(state_arg, case_arg, source_arg, snapshot_arg, part, path_arg):
+                self.assertEqual((state_arg, case_arg, source_arg, snapshot_arg, part),
+                                 (state, case, source, snapshot, partition))
+                self.assertTrue(path_arg.startswith(b"folder/"))
+                with path.open("rb") as stream:
+                    yield module_inputs.ResolvedInput("verified", 1, stream.fileno(), "a"*64)
+            def worker(read, total, deadline):
+                counts = collections.Counter(read(total, 0))
+                return [counts[i] for i in range(256)]
+            # Real writer, registry, supervisor and descriptor reads; simulated
+            # inventory and mount binding, simulated worker transport.
+            original_database = storage.database
+            with original_database(state) as connection:
+                # Supply snapshot status through a fixture without manufacturing
+                # a live mount binding.
+                connection.execute("CREATE TABLE fixture_snapshot(status TEXT)")
+                connection.execute("INSERT INTO fixture_snapshot VALUES ('complete')")
+            class ConnectionProxy:
+                def __init__(self, connection):
+                    self.connection = connection
+                def execute(self, sql, args=()):
+                    if sql.startswith("SELECT status FROM index_snapshots"):
+                        return self.connection.execute("SELECT status FROM fixture_snapshot")
+                    return self.connection.execute(sql, args)
+                def __getattr__(self, name):
+                    return getattr(self.connection, name)
+            @contextmanager
+            def database(*args, **kwargs):
+                with original_database(*args, **kwargs) as connection:
+                    yield ConnectionProxy(connection)
+            def pages(connection, *args, **kwargs):
+                self.assertEqual(args, (case, source, snapshot))
+                self.assertEqual(kwargs["prefix"], b"folder")
+                yield from (rows[i:i+128] for i in range(0, len(rows), 128))
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()), \
+                 patch.object(storage, "database", side_effect=database), \
+                 patch.object(module_shannon_pilot.module_inventory, "pages", side_effect=pages), \
+                 patch.object(module_inputs, "open_indexed_input", side_effect=resolve), \
+                 patch("vigil.module_catalogue.shutil.which", return_value="/usr/bin/fixture"), \
+                 patch.object(module_shannon, "stream_histogram", side_effect=worker):
+                complete = module_shannon_pilot.run_large_inventory(state, case, "Analyst", source, snapshot,
+                    sample_bytes=0, prefix=b"folder", max_read=300)
+                limited = module_shannon_pilot.run_large_inventory(state, case, "Analyst", source, snapshot,
+                    sample_bytes=0, prefix=b"folder", max_read=129)
+            self.assertEqual(complete["state"], "completed", complete)
+            self.assertEqual(limited["state"], "failed", limited)
+            with original_database(state) as connection:
+                for run, count in ((complete,300), (limited,129)):
+                    self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_results WHERE case_id=? AND run_id=?",
+                                                        (case,run["id"])).fetchone()[0],count)
+                    self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_run_inputs WHERE case_id=? AND run_id=?",
+                                                        (case,run["id"])).fetchone()[0],300)
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_runs").fetchone()[0],2)
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(),[])
+            page = module_store.list_results(state, case, complete["id"], after=299)
+            self.assertEqual(page["results"][0]["payload"]["entropy"],0)
+            self.assertEqual(page["run"]["scope"]["count"],300)
