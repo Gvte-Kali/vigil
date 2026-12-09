@@ -165,3 +165,55 @@ def run_preset(state, case_id, identifier, revision, source_id, snapshot_id, ope
         with storage.database(state) as connection:
             storage.audit(connection, operator, case_id, "workflow.plan.finish", result)
     return result
+
+
+def list_global_presets(state):
+    """Reusable definitions are local configuration, not case evidence."""
+    with storage.database(state) as connection:
+        connection.execute("""CREATE TABLE IF NOT EXISTS global_workflow_presets (
+            id TEXT NOT NULL, revision INTEGER NOT NULL CHECK (revision > 0),
+            operator TEXT NOT NULL, created_at TEXT NOT NULL, document TEXT NOT NULL,
+            PRIMARY KEY (id, revision))""")
+        return [{"id": row["id"], "revision": row["revision"],
+                 "preset": parse_preset(row["document"])}
+                for row in connection.execute("""SELECT * FROM global_workflow_presets
+                    ORDER BY id, revision""")]
+
+
+def save_global_preset(state, operator, text, *, identifier=None, revision=None):
+    document = parse_preset(text)
+    list_global_presets(state)
+    with storage.database(state) as connection:
+        storage.register_operator(connection, operator)
+        if identifier is None:
+            identifier, number = uuid4().hex, 1
+        else:
+            latest = connection.execute(
+                "SELECT max(revision) FROM global_workflow_presets WHERE id = ?", (identifier,)
+            ).fetchone()[0]
+            if latest is None or latest != revision:
+                raise ValueError("preset revision has changed or is unavailable")
+            number = revision + 1
+        connection.execute("INSERT INTO global_workflow_presets VALUES (?, ?, ?, ?, ?)",
+                           (identifier, number, operator, storage.utc_now(),
+                            json.dumps(document, ensure_ascii=False)))
+    return {"id": identifier, "revision": number, "preset": document}
+
+
+def attach_global_preset(state, case_id, operator, identifier, revision):
+    """Freeze a portable definition in the case audit before running it."""
+    row = next((row for row in list_global_presets(state)
+                if row["id"] == identifier and row["revision"] == revision), None)
+    if row is None:
+        raise ValueError("global preset revision is unavailable")
+    with storage.database(state) as connection:
+        versions = _revisions(connection, case_id)
+        # Reuse an identical frozen revision; never overwrite a local definition.
+        existing = versions.get(identifier, {}).get(revision)
+        if existing == row["preset"]:
+            return row
+        if existing is not None:
+            identifier = uuid4().hex
+        event = {"id": identifier, "revision": revision, "preset": row["preset"]}
+        storage.audit(connection, operator, case_id, "workflow.preset.save", event)
+    return event
