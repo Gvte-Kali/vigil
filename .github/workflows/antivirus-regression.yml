@@ -53,6 +53,7 @@ on:
       - "vigil/case_import.py"
       - "vigil/archive_index.py"
       - "vigil/workflows.py"
+      - "vigil/workflow_presets.py"
       - "vigil/workflow_report.py"
       - "vigil/inspection.py"
       - "tests/test_workflows.py"

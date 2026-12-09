@@ -190,3 +190,45 @@ class EntropyWorkflowTest(unittest.TestCase):
         self.assertIsNone(changed["findings"][0]["value"])
         self.assertEqual(missing["findings"][0]["state"], "inaccessible")
         self.assertTrue(original.is_file())
+
+    def test_preset_revision_order_and_archive(self):
+        from vigil import workflow_presets
+
+        document = {"version": 1, "name": "Two passes", "directory": "folder", "steps": [
+            {"engine": "entropy.shannon", "sample_bytes": 4},
+            {"engine": "entropy.shannon", "sample_bytes": 256},
+        ]}
+        path = self.root / "preset.json"
+        path.write_text(json.dumps(document))
+        first = self.run_cli("import-preset", self.case, str(path), "--operator", "Analyst")
+        self.assertEqual(self.run_cli("export-preset", self.case, first["id"], "1"), document)
+        document["steps"].reverse()
+        second = workflow_presets.save_preset(self.state, self.case, "Analyst", json.dumps(document),
+                                              identifier=first["id"], revision=1)
+        self.assertEqual(second["revision"], 2)
+        with self.assertRaisesRegex(ValueError, "revision"):
+            workflow_presets.save_preset(self.state, self.case, "Analyst", json.dumps(document),
+                                         identifier=first["id"], revision=1)
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()), \
+             patch.object(workflows.device_manager, "status", return_value=[self.mount]), \
+             patch.object(workflows.inspection, "open_evidence_path", side_effect=self.open_fixture):
+            plan = self.run_cli("run-preset", self.case, first["id"], "2", *self.key[1:],
+                                "--operator", "Analyst")
+        self.assertEqual(plan["status"], "completed")
+        results = [workflows.show_run(self.state, self.case, step["run_id"]) for step in plan["steps"]]
+        self.assertEqual([run["parameters"]["sample_bytes"] for run in results], [256, 4])
+        archive = export_case(self.state, self.case, "Analyst", self.root)
+        restored = import_archive(self.state, archive.archive, "Reviewer")
+        self.assertEqual(workflow_presets.list_presets(self.state, restored["case_id"]), [second])
+        self.assertEqual([row["size"] for row in source_index.list_indexed_files(
+            self.state, *self.key, min_size=512, max_size=512,
+        )], [512, 512])
+
+    def test_presets_reject_unavailable_engines(self):
+        from vigil import workflow_presets
+
+        with self.assertRaisesRegex(ValueError, "engine unavailable"):
+            workflow_presets.parse_preset(json.dumps({
+                "version": 1, "name": "Unsupported", "directory": None,
+                "steps": [{"engine": "other", "sample_bytes": 1}],
+            }))

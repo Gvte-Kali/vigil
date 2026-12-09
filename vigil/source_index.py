@@ -98,10 +98,20 @@ def list_snapshots(state, case_id, *, include_copies=True):
         )]
 
 
-def list_indexed_files(state, case_id, source_id, snapshot_id, *, limit=100, offset=0):
+def list_indexed_files(state, case_id, source_id, snapshot_id, *, limit=100, offset=0, min_size=None, max_size=None):
     """Read one page of records with bytes preserved and scope enforced."""
     if not 1 <= limit <= 1000 or not 0 <= offset < 2**63:
         raise ValueError("invalid indexed file page")
+    if any(value is not None and not 0 <= value < 2**63 for value in (min_size, max_size)):
+        raise ValueError("invalid size limit")
+    if min_size is not None and max_size is not None and min_size > max_size:
+        raise ValueError("minimum size exceeds maximum size")
+    filters, bounds = [], []
+    for operator, value in ((">=", min_size), ("<=", max_size)):
+        if value is not None:
+            filters.append(f"AND size {operator} ?")
+            bounds.append(value)
+    size_filter = " ".join(filters)
     key = (case_id, source_id, snapshot_id)
     with storage.database(state) as connection:
         storage.require_active_case(connection, case_id)
@@ -110,8 +120,8 @@ def list_indexed_files(state, case_id, source_id, snapshot_id, *, limit=100, off
         ).fetchone() is None:
             raise ValueError("unknown index snapshot in this case")
         return [dict(row) for row in connection.execute(
-            """SELECT partition_id, relative_path, size, mime_type FROM indexed_files
-               WHERE case_id = ? AND source_id = ? AND snapshot_id = ?
+            f"""SELECT partition_id, relative_path, size, mime_type FROM indexed_files
+               WHERE case_id = ? AND source_id = ? AND snapshot_id = ? {size_filter}
                ORDER BY partition_id, relative_path
-               LIMIT ? OFFSET ?""", (*key, limit, offset),
+               LIMIT ? OFFSET ?""", (*key, *bounds, limit, offset),
         )]

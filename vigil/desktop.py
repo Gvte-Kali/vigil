@@ -414,6 +414,7 @@ class Workspace(QMainWindow):
         workflow_actions = QHBoxLayout()
         explorer.addLayout(workflow_actions)
         self.button(workflow_actions, "Résultats de workflows", "Workflow results", self.open_workflow_results)
+        self.button(workflow_actions, "Fichiers inventoriés", "Indexed files", self.open_index_browser)
         workflow_actions.addStretch()
         self.explorer_page = explorer.parentWidget()
 
@@ -464,6 +465,7 @@ class Workspace(QMainWindow):
         workflow_actions = QHBoxLayout()
         modules.addLayout(workflow_actions)
         self.button(workflow_actions, "Entropie de l’inventaire", "Inventory entropy", self.run_inventory_entropy)
+        self.button(workflow_actions, "Plans de workflow", "Workflow plans", self.open_workflow_presets)
         self.button(workflow_actions, "Résultats de workflows", "Workflow results", self.open_workflow_results)
         workflow_actions.addStretch()
         history = self.case_view("Actions et journal", "Actions and history")
@@ -2627,6 +2629,28 @@ class Workspace(QMainWindow):
                     sys.executable, "-m", "vigil.cli", "analysis", "entropy", case_id, row["source_id"],
                     row["snapshot_id"], "--operator", operator, "--db", str(self.database_path),
                 ], "entropy.shannon", case_id=case_id)
+        except (OSError, sqlite3.Error, ValueError) as error:
+            self.fail(error)
+
+    def open_index_browser(self):
+        from .qt_index_browser import IndexBrowser
+
+        if not self.active_case_id:
+            self.notify("Choisissez d’abord une affaire.", "Choose a case first.")
+            return
+        try:
+            IndexBrowser(self, self.active_case_id).exec()
+        except (OSError, sqlite3.Error, ValueError) as error:
+            self.fail(error)
+
+    def open_workflow_presets(self):
+        from .qt_workflow_presets import PresetDialog
+
+        if not self.active_case_id:
+            self.notify("Choisissez d’abord une affaire.", "Choose a case first.")
+            return
+        try:
+            PresetDialog(self, self.active_case_id).exec()
         except (OSError, sqlite3.Error, ValueError) as error:
             self.fail(error)
 

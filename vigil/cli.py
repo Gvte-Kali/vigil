@@ -24,7 +24,7 @@ from typer.core import TyperGroup, TyperCommand, TyperArgument
 from typer.main import get_command
 
 from .report_settings import DocumentLanguage, ReportLanguage, get_report_language, set_report_language
-from . import clamav, device_manager, source_index, storage, workflows
+from . import clamav, device_manager, source_index, storage, workflow_presets, workflows
 from .quick_actions import scan_command
 from .case_export import export_case
 from .case_import import import_archive, verify_archive
@@ -520,11 +520,14 @@ def case_index_files(
     snapshot_id: Annotated[str, typer.Argument(help="Saved inventory identifier.")],
     limit: Annotated[int, typer.Option(min=1, max=1000, help="Maximum rows to return.")] = 100,
     offset: Annotated[int, typer.Option(min=0, help="Start after this many rows.")] = 0,
+    min_size: Annotated[Optional[int], typer.Option(min=0, help="Minimum file size in bytes.")] = None,
+    max_size: Annotated[Optional[int], typer.Option(min=0, help="Maximum file size in bytes.")] = None,
     db: DatabaseOption = None,
 ):
     with command():
         rows = source_index.list_indexed_files(
             db or storage.default_database(), case_id, source_id, snapshot_id, limit=limit, offset=offset,
+            min_size=min_size, max_size=max_size,
         )
         for row in rows:
             path = row.pop("relative_path")
@@ -735,6 +738,55 @@ def analyze_evidence_entropy(
         emit(run, "analysis.workflow")
         if run["status"] in ("cancelled", "partial"):
             raise typer.Exit(130 if run["status"] == "cancelled" else 3)
+
+
+@analysis.command("presets", cls=CompactCommand, help="List current case presets.",
+                  epilog="Example: vigil analysis presets CASE_ID")
+def list_workflow_presets(case_id: str, db: DatabaseOption = None):
+    with command():
+        emit(workflow_presets.list_presets(db or storage.default_database(), case_id), "analysis.presets")
+
+
+@analysis.command("import-preset", cls=CompactCommand, help="Save a portable JSON preset as a case revision.",
+                  epilog="Example: vigil analysis import-preset CASE_ID preset.json --operator Analyst")
+def import_workflow_preset(case_id: str, path: Path, operator: Annotated[str, typer.Option()],
+                           preset_id: Optional[str] = None, revision: Optional[int] = None,
+                           db: DatabaseOption = None):
+    with command():
+        text = json.dumps(workflow_presets.read_portable(path), ensure_ascii=False)
+        emit(workflow_presets.save_preset(
+            db or storage.default_database(), case_id, operator, text, identifier=preset_id, revision=revision,
+        ), "analysis.preset")
+
+
+@analysis.command("export-preset", cls=CompactCommand, help="Write one portable preset revision as JSON.",
+                  epilog="Example: vigil analysis export-preset CASE_ID PRESET_ID 1")
+def export_workflow_preset(case_id: str, preset_id: str, revision: int, db: DatabaseOption = None):
+    with command():
+        document = workflow_presets.get_preset(db or storage.default_database(), case_id, preset_id, revision)
+        typer.echo(json.dumps(document, ensure_ascii=False, indent=2))
+
+
+@analysis.command("run-preset", cls=CompactCommand, help="Run an ordered preset over a saved inventory.",
+                  epilog="Example: vigil analysis run-preset CASE_ID PRESET_ID 1 SOURCE_ID SNAPSHOT_ID --operator Analyst")
+def run_workflow_preset(case_id: str, preset_id: str, revision: int, source_id: str, snapshot_id: str,
+                        operator: Annotated[str, typer.Option()], db: DatabaseOption = None):
+    from . import dev_mode
+    from .progress import LiveActivity
+
+    with command():
+        if dev_mode.active():
+            raise ValueError(dev_mode.BLOCKED)
+        interactive = sys.stderr.isatty() and OUTPUT_MODE.get() != "json"
+        with LiveActivity("Workflow", quiet_success=True) if interactive else nullcontext() as activity:
+            result = workflow_presets.run_preset(
+                db or storage.default_database(), case_id, preset_id, revision, source_id, snapshot_id, operator,
+                progress=(lambda done, total: activity.update(f"{done}/{total} steps", done))
+                if activity is not None else None,
+            )
+        emit(result, "analysis.plan")
+        if result["status"] in ("partial", "blocked", "cancelled"):
+            raise typer.Exit({"partial": 3, "blocked": 1, "cancelled": 130}[result["status"]])
 
 
 @analysis.command("runs", cls=CompactCommand, help="List persisted workflow runs in a case.",

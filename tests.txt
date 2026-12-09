@@ -1309,3 +1309,11 @@ et sur support physique encore ouvertes.
 Complément sur 9bc4c74 : migration 4/4, lancement depuis la sélection Qt
 vérifié hors écran et SHA-256 extrait du PDF. CI réussie : antivirus
 48282927992, shell 48282928046 et aide CLI 48282928132.
+
+9 décembre 2026 — R3–R5, plans ordonnés et filtres d’inventaire
+Base 2746787. Workflows 10/10, CLI 17/17 et import 10/10.
+Les tests couvrent refus d’un moteur indisponible, sélection inclusive
+des tailles, ordre réel de deux étapes, refus d’une révision obsolète
+et conservation des presets après réimport d’affaire. Vérification Qt
+hors écran du filtre et de la sauvegarde, de l’export et de l’import JSON.
+Recette sur support réel et intégration des autres moteurs R4 ouvertes.

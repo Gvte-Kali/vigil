@@ -152,7 +152,8 @@ Les manifestes (schéma/API 1) décrivent le lancement historique, avec des dép
 - Validation du lot sur 37afbcf : 404 réussis sur 408, quatre anomalies préexistantes, aucun ignoré. Jobs antivirus et localisation réussis sur fbbbc05, CLI et shell réussis sur 37afbcf.
 - [x] Sélection directe des copies probatoires avec `vigil analysis entropy-evidence CASE_ID EVIDENCE_ID ... --operator NOM` et le bouton Qt « Entropie de la copie ». Mesurer depuis le descripteur utilisé pour vérifier le SHA-256 intégral, même en mode préfixe. Conserver le SHA-256 de référence dans le résultat et l’archive. Limite de 64 copies par exécution.
 - Validation des copies probatoires sur 9bc4c74 : workflows 8/8, lancement Qt vérifié hors écran, SHA-256 présent dans le PDF et jobs antivirus, shell et CLI réussis.
-- [ ] Recetter le pilote avec l’utilisateur sur support réel avant généralisation. Compléter le plan multi-étapes. Le pilote a un plafond de 10 000 fichiers par exécution, 256 chemins explicites et 64 Mio par préfixe ; le fichier entier se demande explicitement.
+- [x] Plan ordonné sur inventaire pour le pilote Shannon, avec révision figée, références aux exécutions et états audités.
+- [ ] Recetter le pilote avec l’utilisateur sur support réel avant généralisation. Le pilote a un plafond de 10 000 fichiers par exécution, 256 chemins explicites et 64 Mio par préfixe ; le fichier entier se demande explicitement.
 - [ ] Intégrer ensuite l’antivirus existant sans régression de ses profils, verdicts, montages et rapports ; conserver les parcours historiques jusqu’à parité.
 
 Rejouer les tests du pilote avec `python -m unittest discover -s tests -p test_workflows.py -v`.
@@ -163,14 +164,22 @@ avec `vigil analysis report-run CASE_ID RUN_ID DOSSIER`.
 
 ### R4 — Migration des moteurs historiques
 
-- [ ] Mutualiser cryptographie/archives/formats, documents, multimédia ; exposer gros fichiers via filtres ; conserver entropie utilisable seule ou composée.
+- [x] Filtrer les fichiers inventoriés par taille inclusive, dans l’explorateur Qt et avec les options CLI `cases index-files --min-size/--max-size`.
+- [ ] Mutualiser cryptographie, archives, formats, documents et multimédia ; conserver l’entropie utilisable seule ou composée.
 - [ ] Retirer les seuls points d’entrée de recensement devenus redondants après validation de la couverture, sans supprimer l’indexation ni les données historiques.
 - [ ] Recette de chaque moteur, puis workflows prédéfinis ; aucun retrait avant remplacement testé.
 
 ### R5 — Workflows personnalisables et UX
 
-- [ ] Éditeur : sélection, ordre, paramètres, périmètre, validation des dépendances, presets versionnés, sauvegarde/import/export.
-- [ ] Espaces Workflows/Résultats/Rapports liés à l’affaire ; GUI Qt puis accès CLI sur le même Core, sans évolution de la TUI ; FR/EN, accessibilité et moteur graphique existant.
+- [x] Premier parcours Qt/CLI de plans versionnés et portables, avec édition JSON, sélection de l’inventaire au lancement, périmètre par dossier, ordre des étapes Shannon et taille de préfixe. Import/export JSON et conservation des révisions dans l’archive de l’affaire. Les moteurs non intégrés sont refusés.
+- [ ] Étendre l’éditeur aux autres moteurs et dépendances une fois leurs intégrations validées.
+- [x] Plans, résultats et PDF du pilote accessibles depuis l’affaire Qt, et accès CLI sur le même Core. L’activation d’un plan laisse chaque étape consultable dans les résultats et le lien plan–étape dans l’audit.
+- [ ] Recetter le parcours sur poste réel et étendre les vues aux moteurs intégrés en R4.
+
+Le schéma JSON v1 expose `version`, `name`, `directory` (relatif ou `null`)
+et une liste ordonnée `steps` composée d’objets `engine` et `sample_bytes`.
+Utiliser `vigil analysis import-preset`, `export-preset`, `presets` et `run-preset`
+ou le dialogue Qt « Plans de workflow ». Les rapports restent accessibles depuis les résultats.
 
 ### R6 — Rapports consolidés
 
