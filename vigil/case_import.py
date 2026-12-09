@@ -118,7 +118,7 @@ def read_metadata(raw, files):
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise ArchiveError("corrupt", "invalid affaire.json") from error
     require(isinstance(data, dict), "manifest must be an object")
-    require(type(data.get("schema_version")) is int and data["schema_version"] in (2, 3, 4, 5, 6, 7, 8),
+    require(type(data.get("schema_version")) is int and data["schema_version"] in (2, 3, 4, 5, 6, 7, 8, 9),
             "unsupported case archive schema", "incompatible")
     case = data.get("case")
     require(isinstance(case, dict) and valid_id(case.get("id"))
@@ -194,10 +194,10 @@ def read_metadata(raw, files):
             )
             archive_index.verify_index(index, with_workflows=with_workflows)
             if data["schema_version"] == 6 or (data["schema_version"] >= 7 and "module_graph" in data):
-                module_archive.restore_graph(data.get("module_graph"))
-            if data["schema_version"] == 7 or (data["schema_version"] == 8 and "module_plans" in data):
+                module_archive.restore_graph(data.get("module_graph"), allow_registry=data["schema_version"] == 9)
+            if data["schema_version"] == 7 or (data["schema_version"] >= 8 and "module_plans" in data):
                 plan_archive.restore_plans(data.get("module_plans"), data.get("module_graph", []))
-            if data["schema_version"] == 8:
+            if data["schema_version"] == 8 or (data["schema_version"] == 9 and "module_references" in data):
                 reference_archive.restore_references(data.get("module_references"), data.get("module_graph", []),
                                                      data.get("module_plans", []), files)
         except ValueError as error:
@@ -206,10 +206,16 @@ def read_metadata(raw, files):
             "module graph requires archive schema 6")
     require(data["schema_version"] >= 7 or "module_plans" not in data,
             "module plans require archive schema 7")
-    require(data["schema_version"] == 8 or "module_references" not in data,
+    require(data["schema_version"] >= 8 or "module_references" not in data,
             "module references require archive schema 8")
-    require(data["schema_version"] == 8 or not any(name.startswith(reference_archive.PREFIX) for name in files),
+    require(data["schema_version"] >= 8 or not any(name.startswith(reference_archive.PREFIX) for name in files),
             "artifact content requires archive schema 8")
+    if data["schema_version"] == 9:
+        require(isinstance(data.get("module_graph"), list) and any(
+            isinstance(run, dict) and "inputs" in run for run in data["module_graph"]),
+            "archive schema 9 requires normalized inputs")
+        require("module_references" in data or not any(name.startswith(reference_archive.PREFIX) for name in files),
+                "artifact content requires module references")
     return data, missing
 
 
@@ -440,10 +446,11 @@ def import_archive(state, source, operator, *, expected_sha256=None, limits=Arch
             if preview.schema_version >= 4:
                 archive_index.restore_index(connection, case_id, data["source_index"])
             if preview.schema_version >= 6 and "module_graph" in data:
-                module_archive.restore_graph(data["module_graph"], connection, case_id)
+                module_archive.restore_graph(data["module_graph"], connection, case_id,
+                                             allow_registry=preview.schema_version == 9)
             if preview.schema_version >= 7 and "module_plans" in data:
                 plan_archive.restore_plans(data["module_plans"], data.get("module_graph", []), connection, case_id)
-            if preview.schema_version == 8:
+            if preview.schema_version == 8 or (preview.schema_version == 9 and "module_references" in data):
                 graph = data["module_references"]
                 files = {}
                 for row in graph["artifacts"]:
