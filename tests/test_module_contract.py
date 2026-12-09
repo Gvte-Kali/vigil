@@ -696,3 +696,79 @@ class ModuleContractTest(unittest.TestCase):
             which.assert_called_once_with("fixture-tool", path="/usr/bin:/bin")
         with self.assertRaisesRegex(ValueError, "approval denied"):
             Catalogue().require_approved(manifest)
+
+
+    def test_supervisor_commits_only_revalidated_inputs_and_recovers_standalone(self):
+        from contextlib import contextmanager, nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from vigil import device_manager, module_store, module_supervisor
+        from vigil.module_catalogue import Approval, Catalogue, manifest_digest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            manifest = Manifest.model_validate(self.manifest(capabilities=["evidence.read", "results.write"]))
+            catalogue = Catalogue([Approval(manifest.id, manifest.version, manifest_digest(manifest),
+                                            "synthetic_test", frozenset(manifest.capabilities))])
+            scope = {"kind": "source", "references": ["first", "second"]}
+            provenance = {"method": "synthetic"}
+            @contextmanager
+            def resolve(reference):
+                yield SimpleNamespace(reference=reference)
+                if reference == "second":
+                    raise ValueError("input changed during analysis")
+            def dispatch(engine, item, parameters):
+                self.assertEqual(engine, "synthetic_test")
+                return [{"schema_id": "example", "target": item.reference, "kind": "measurement",
+                         "coverage": {"examined": 1, "total": 1}, "fields": {"value": 7}}]
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()):
+                result = module_supervisor.execute(state, case, "Analyst", manifest, scope, {}, provenance,
+                                                   catalogue=catalogue, resolve=resolve, dispatch=dispatch)
+                self.assertEqual(result["state"], "failed")
+                self.assertEqual(result["diagnostic"], "input changed during analysis")
+                rows = module_store.list_results(state, case, result["id"])
+                self.assertEqual([row["target"] for row in rows["results"]], ["first"])
+                with self.assertRaisesRegex(ValueError, "approval denied"):
+                    module_supervisor.execute(state, case, "Analyst", manifest, scope, {}, provenance,
+                                              catalogue=Catalogue(), resolve=resolve, dispatch=dispatch)
+                run = module_store.start_run(state, case, "Analyst", manifest, scope, {}, provenance)
+                module_store.append_results(state, case, run, dispatch("synthetic_test", SimpleNamespace(reference="first"), {}))
+                with self.assertRaisesRegex(ValueError, "confirm"):
+                    module_supervisor.recover_standalone(state, case, run, "Reviewer")
+                self.assertEqual(module_supervisor.recover_standalone(state, case, run, "Reviewer",
+                                                                       worker_stopped=True)["state"], "interrupted")
+                self.assertEqual(len(module_store.list_results(state, case, run)["results"]), 1)
+                with self.assertRaisesRegex(ValueError, "no unfinished"):
+                    module_supervisor.recover_standalone(state, case, run, "Reviewer", worker_stopped=True)
+
+    def test_supervisor_rejects_foreign_worker_results_and_handles_cancel(self):
+        from contextlib import contextmanager, nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from vigil import device_manager, module_store, module_supervisor
+        from vigil.module_catalogue import Approval, Catalogue, manifest_digest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            manifest = Manifest.model_validate(self.manifest(capabilities=["evidence.read", "results.write"]))
+            catalogue = Catalogue([Approval(manifest.id, manifest.version, manifest_digest(manifest),
+                                            "synthetic_test", frozenset(manifest.capabilities))])
+            @contextmanager
+            def resolve(reference):
+                yield SimpleNamespace(reference=reference)
+            def foreign(engine, item, parameters):
+                return [{"schema_id": "example", "target": "other", "kind": "measurement",
+                         "coverage": {"examined": 1, "total": 1}, "fields": {"value": 7}}]
+            def cancel(engine, item, parameters):
+                raise KeyboardInterrupt
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()):
+                for dispatch, expected in ((foreign, "failed"), (cancel, "cancelled")):
+                    result = module_supervisor.execute(state, case, "Analyst", manifest,
+                        {"kind": "source", "references": ["first", "other"]}, {}, {"method": "synthetic"},
+                        catalogue=catalogue, resolve=resolve, dispatch=dispatch)
+                    self.assertEqual(result["state"], expected)
+                    self.assertEqual(module_store.list_results(state, case, result["id"])["results"], [])
