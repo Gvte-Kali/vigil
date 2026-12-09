@@ -661,3 +661,38 @@ class ModuleContractTest(unittest.TestCase):
                 self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
             self.assertTrue(export_case(imported_db, owner, "Reviewer", directory, name="roundtrip").archive.is_file())
+
+
+    def test_module_catalogue_requires_exact_trusted_approval(self):
+        from unittest.mock import patch
+        from vigil.module_catalogue import Approval, Catalogue, manifest_digest
+
+        manifest = Manifest.model_validate(self.manifest())
+        self.assertEqual(Catalogue().evaluate(manifest)["reason"], "not_approved")
+        approval = Approval(manifest.id, manifest.version, manifest_digest(manifest),
+                            "synthetic_test", frozenset({"results.write"}))
+        catalogue = Catalogue([approval])
+        self.assertEqual(catalogue.require_approved(manifest), "synthetic_test")
+        changed = Manifest.model_validate(self.manifest(name="Changed"))
+        self.assertEqual(catalogue.evaluate(changed)["reason"], "manifest_changed")
+        changed = Manifest.model_validate(self.manifest(version="1.0.1"))
+        self.assertEqual(catalogue.evaluate(changed)["reason"], "not_approved")
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            Catalogue([approval, approval])
+        with self.assertRaisesRegex(ValueError, "invalid module approval"):
+            Approval(manifest.id, manifest.version, manifest_digest(manifest),
+                     "../engine", frozenset({"results.write"}))
+        changed = Manifest.model_validate(self.manifest(capabilities=["results.write", "evidence.read"]))
+        wrong = Approval(changed.id, changed.version, manifest_digest(changed),
+                         "synthetic_test", frozenset({"results.write"}))
+        self.assertEqual(Catalogue([wrong]).evaluate(changed)["reason"], "capability_mismatch")
+        dependent = Manifest.model_validate(self.manifest(dependencies=["fixture-tool"]))
+        policy = Approval(dependent.id, dependent.version, manifest_digest(dependent),
+                          "synthetic_test", frozenset({"results.write"}))
+        with patch("vigil.module_catalogue.shutil.which", return_value=None) as which:
+            result = Catalogue([policy]).evaluate(dependent)
+            self.assertEqual(result["reason"], "missing_dependencies")
+            self.assertEqual(result["missing_dependencies"], ["fixture-tool"])
+            which.assert_called_once_with("fixture-tool", path="/usr/bin:/bin")
+        with self.assertRaisesRegex(ValueError, "approval denied"):
+            Catalogue().require_approved(manifest)
