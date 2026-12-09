@@ -5,6 +5,7 @@ No public production adapter is registered yet. Adapters must return only
 after the worker has been reaped (including on failure or cancellation).
 """
 from itertools import islice
+from dataclasses import dataclass
 import time
 
 from . import device_manager, module_store, module_plans, storage
@@ -14,10 +15,28 @@ from .module_contract import InputScope, Provenance
 MAX_INPUTS = 256
 MAX_RESULT_BYTES = 16 * 1024**2
 MAX_RUN_SECONDS = 300
+MAX_PLAN_SECONDS = 900
+MAX_PLAN_RESULT_BYTES = 64 * 1024**2
+
+
+@dataclass
+class ExecutionBudget:
+    deadline: float
+    remaining: int
+
+    def check(self):
+        if time.monotonic() >= self.deadline:
+            raise TimeoutError("workflow exceeded elapsed-time budget")
+
+    def consume(self, size):
+        self.check()
+        if size > self.remaining:
+            raise ValueError("workflow exceeded cumulative result budget")
+        self.remaining -= size
 
 
 def execute(state, case_id, operator, manifest, scope, parameters, provenance,
-            *, catalogue, resolve, dispatch, plan_step=None):
+            *, catalogue, resolve, dispatch, plan_step=None, plan_budget=None):
     """Run a bounded series of resolved inputs under a shared device lease.
 
     The resolver is a trusted Core context manager factory, not a worker
@@ -41,6 +60,8 @@ def execute(state, case_id, operator, manifest, scope, parameters, provenance,
         remaining = MAX_RESULT_BYTES
         try:
             for reference in scope.references:
+                if plan_budget is not None:
+                    plan_budget.check()
                 if time.monotonic() >= deadline:
                     raise TimeoutError("module run exceeded elapsed-time budget")
                 with resolve(reference) as item:
@@ -58,9 +79,12 @@ def execute(state, case_id, operator, manifest, scope, parameters, provenance,
                 # Revalidation on context exit must succeed before publishing.
                 if time.monotonic() >= deadline:
                     raise TimeoutError("module run exceeded elapsed-time budget")
-                remaining -= sum(len(value.model_dump_json().encode()) for value in findings)
+                size = sum(len(value.model_dump_json().encode()) for value in findings)
+                remaining -= size
                 if remaining < 0:
                     raise ValueError("module run exceeded cumulative result budget")
+                if plan_budget is not None:
+                    plan_budget.consume(size)
                 module_store.append_results(state, case_id, run, findings)
                 if any(value.kind in ("error", "unavailable", "partial")
                        or value.coverage.total is None or value.coverage.examined != value.coverage.total
@@ -95,3 +119,53 @@ def recover_standalone(state, case_id, run_id, operator, *, worker_stopped=False
             "run_id": run_id, "state": "interrupted", "reason": "worker stopped before finalization",
         })
     return {"id": run_id, "state": "interrupted"}
+
+
+def execute_plan(state, case_id, operator, definition, scope, *, catalogue,
+                 manifests, provenances, resolve, dispatch):
+    """Preflight every frozen step and retain the lease until plan finalization.
+
+    Manifests, provenance and adapters are supplied by the trusted Core, not
+    the worker or archive. Failure to finalize storage propagates; recovery
+    must explicitly inspect an unfinished plan rather than invent a status.
+    """
+    definition = module_plans.PlanDefinition.model_validate(definition)
+    module_plans.freeze(definition)
+    scope = InputScope.model_validate(scope)
+    if len(set(scope.references)) != len(scope.references):
+        raise ValueError("invalid input scope")
+    prepared = []
+    for step in definition.steps:
+        key = (step.module_id, step.module_version)
+        if key not in manifests or key not in provenances:
+            raise ValueError("workflow module or provenance unavailable")
+        manifest = Manifest.model_validate(manifests[key])
+        provenance = Provenance.model_validate(provenances[key])
+        if (manifest.id, manifest.version) != key:
+            raise ValueError("workflow manifest differs from frozen step")
+        catalogue.require_approved(manifest)
+        if "evidence.read" not in manifest.capabilities:
+            raise ValueError("input execution requires evidence.read capability")
+        module_store.validate_run(manifest, scope, step.parameters, provenance)
+        prepared.append((manifest, dict(step.parameters), provenance))
+    with device_manager.device_lease(shared=True):
+        plan = module_plans.start_plan(state, case_id, operator, definition, scope)
+        budget = ExecutionBudget(time.monotonic() + MAX_PLAN_SECONDS, MAX_PLAN_RESULT_BYTES)
+        status, diagnostic, runs = "completed", None, []
+        for position, (manifest, parameters, provenance) in enumerate(prepared, 1):
+            try:
+                budget.check()
+            except TimeoutError as error:
+                status, diagnostic = "failed", str(error)
+                break
+            result = execute(state, case_id, operator, manifest, scope, parameters, provenance,
+                             catalogue=catalogue, resolve=resolve, dispatch=dispatch,
+                             plan_step=(plan, position), plan_budget=budget)
+            runs.append(result)
+            if result["state"] not in ("completed", "partial"):
+                status, diagnostic = result["state"], result["diagnostic"]
+                break
+            if result["state"] == "partial":
+                status = "partial"
+        module_plans.finish_plan(state, case_id, plan, operator, status, diagnostic=diagnostic)
+        return {"id": plan, "state": status, "diagnostic": diagnostic, "runs": runs}
