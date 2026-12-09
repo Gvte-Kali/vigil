@@ -1761,3 +1761,13 @@ sur doublon, 300 entrées, rejet lot mixte cible étrangère, contexte
 paginé et empreinte, refus écriture terminale. Aucun test local exécuté ;
 CI à confirmer. Superviseur, couverture globale et activation Shannon
 restent ouverts ; provenance historique normalisée à préciser.
+
+9 décembre 2026 — M3.5 dixième lot, validation CI
+Antivirus regression 48342668773 réussie sur ad5d837.
+
+9 décembre 2026 — M3.5 onzième lot, superviseur normalisé
+Superviseur 1a61894, correction 7db4cc9, couverture 3795d03, tests f60b72c.
+Cas synthétique 300 cibles, échec après première page, 129 constats
+préservés ; refus completed sans couverture. Aucun test local exécuté ;
+CI à confirmer. Adaptateur Shannon grand inventaire, budgets de lecture
+partagés et recette physique restent ouverts ; plans normalisés non supportés.
