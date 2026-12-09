@@ -1599,3 +1599,14 @@ ordre des moteurs, arrêt sur échec de la deuxième étape, troisième
 non lancée, premier résultat conservé, état global et diagnostic.
 Budgets cumulés de plan implémentés ; adaptateurs simulés uniquement.
 Aucun test local exécuté, CI à confirmer. Identités et arrêt réel ouverts.
+
+9 décembre 2026 — M3.4 troisième lot, validation CI
+Antivirus regression 48329402770 réussie sur 5b2e1f2.
+
+9 décembre 2026 — M3.4 quatrième lot, identité des entrées
+Stockage atomique 183f2f2, superviseur 9c10855, tests 53bb45a.
+Tests ajoutés : identité locale après revalidation, absence de publication
+sur entrée modifiée, provenance historique à l’import, rollback des constats
+si audit échoue. Identités synthétiques injectées par adaptateur Core de test.
+Aucun test local exécuté ; CI à confirmer. Pas de migration SQLite.
+Les budgets de lecture et la recette réelle du transport/arrêt restent ouverts.
