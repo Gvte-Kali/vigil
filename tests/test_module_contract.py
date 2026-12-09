@@ -1161,3 +1161,45 @@ os._exit(73)
             module_store.finish_run(state, case, run, "Analyst", "partial")
             with self.assertRaises(ValueError):
                 module_store.append_results(state, case, run, [finding("ref-1")])
+
+
+    def test_registry_supervisor_crosses_page_and_preserves_partial_failure(self):
+        from contextlib import contextmanager, nullcontext
+        from unittest.mock import patch
+        from vigil import module_supervisor, module_store, module_inputs, device_manager
+        from vigil.module_catalogue import Catalogue, Approval, manifest_digest
+        manifest = self.manifest(capabilities=["evidence.read", "results.write"])
+        catalogue = Catalogue([Approval(manifest.id, manifest.version, manifest_digest(manifest),
+                                        "fixture", frozenset(manifest.capabilities))])
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            seen = []
+            @contextmanager
+            def resolve(reference, context):
+                self.assertEqual(context["name"], reference)
+                yield module_inputs.ResolvedInput(reference, 1, -1, "a"*64)
+            def dispatch(engine, item, params):
+                seen.append(item.reference)
+                if item.reference == "ref-129":
+                    raise ValueError("fixture failure after first page")
+                return [{"schema_id": "example", "target": item.reference, "kind": "measurement",
+                         "coverage": {"examined": 1, "total": 1}, "fields": {"value": 7}}]
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()):
+                result = module_supervisor.execute_registry(state, case, "Analyst", manifest,
+                    "source", {}, {"method": "test"}, catalogue=catalogue,
+                    entries=((f"ref-{i}", {"name": f"ref-{i}"}) for i in range(300)),
+                    resolve=resolve, dispatch=dispatch)
+            self.assertEqual(result["state"], "failed", result)
+            self.assertEqual(len(seen), 130)
+            with storage.database(state) as connection:
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_results WHERE run_id=?",
+                                                   (result["id"],)).fetchone()[0], 129)
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_run_inputs WHERE run_id=?",
+                                                   (result["id"],)).fetchone()[0], 300)
+            run = module_store.start_registry_run(state, case, "Analyst", manifest, "source",
+                {}, {"method": "test"}, [("one", {}), ("two", {})])
+            with self.assertRaisesRegex(ValueError, "incomplete coverage"):
+                module_store.finish_run(state, case, run, "Analyst", "completed")
+            module_store.finish_run(state, case, run, "Analyst", "partial")
