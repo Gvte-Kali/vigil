@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .inspection import open_evidence_path
+from .system_info import mount_records
 
 MAX_VIEW_BYTES = 256 * 1024**2
 EXECUTABLE_SUFFIX = {
@@ -53,6 +54,21 @@ def checked_descriptor(path, *, mount=None, scope=None, directory=False):
         os.close(fd)
 
 
+def synthetic_execute_bits(descriptor, mount):
+    """FAT/exFAT have no Unix execute bits; trust only a verified RO/noexec mount."""
+    if mount is None:
+        return False
+    root, mount_id = mount
+    flags = os.fstatvfs(descriptor).f_flag
+    if not flags & os.ST_RDONLY or not flags & os.ST_NOEXEC:
+        return False
+    with Path("/proc/self/mountinfo").open(encoding="utf-8", errors="surrogateescape") as stream:
+        return any(row["mount_id"] == mount_id and Path(row["mountpoint"]) == Path(root)
+                   and row["filesystem"] in {"vfat", "msdos", "exfat"}
+                   and {"ro", "noexec"}.issubset(row["mode"])
+                   for row in mount_records(stream))
+
+
 def prepare_view(state, source, display_name, *, mount=None, scope=None):
     suffix = Path(display_name).suffix.casefold()
     if suffix in EXECUTABLE_SUFFIX or suffix not in DOCUMENT_SUFFIX:
@@ -61,7 +77,8 @@ def prepare_view(state, source, display_name, *, mount=None, scope=None):
         descriptor = os.open(f"/proc/self/fd/{selected}", os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
         with os.fdopen(descriptor, "rb") as stream:
             before = os.fstat(stream.fileno())
-            if not stat.S_ISREG(before.st_mode) or before.st_mode & 0o111:
+            if not stat.S_ISREG(before.st_mode) or (
+                    before.st_mode & 0o111 and not synthetic_execute_bits(stream.fileno(), mount)):
                 raise ValueError("External opening of executable or special files is blocked / Fichier exécutable ou spécial refusé")
             sample = stream.read(8192)
             magic = (b"\x7fELF", b"MZ", b"#!", b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe",
@@ -108,7 +125,7 @@ def dispatch_viewing_copy(path):
     opener = shutil.which("xdg-open")
     if opener is None:
         raise ValueError("xdg-open est introuvable / xdg-open is unavailable")
-    process = subprocess.Popen([opener, path.as_uri()], start_new_session=True,
+    process = subprocess.Popen([opener, str(path.absolute())], start_new_session=True,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
     try:
