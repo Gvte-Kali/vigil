@@ -27,6 +27,8 @@ on:
       - "vigil/entity.py"
       - "tests/test_report_settings.py"
       - "vigil/desktop.py"
+      - "vigil/desktop_integration.py"
+      - "tests/test_desktop_integration.py"
       - "vigil/tui.py"
       - "vigil/quick_actions.py"
       - "vigil/adapters.py"
@@ -123,6 +125,7 @@ jobs:
           grep -Fq 'desktop,security' /tmp/vigil-native-plan.txt
       - name: Test antivirus enhancements and reporting
         run: |
+          python -m unittest discover -s tests -p test_desktop_integration.py -v
           python -m unittest discover -s tests -p test_av_enrichment.py -v
           python -m unittest discover -s tests -p test_case_actions.py -v
           python -m unittest discover -s tests -p test_census_partial.py -v
