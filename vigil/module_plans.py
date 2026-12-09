@@ -103,3 +103,50 @@ def finish_plan(state, case_id, plan_id, operator, status):
         connection.execute("UPDATE module_plans SET state = ?, ended_at = ? WHERE case_id = ? AND id = ?",
                            (status, storage.utc_now(), case_id, plan_id))
         storage.audit(connection, operator, case_id, "module.plan.finish", {"plan_id": plan_id, "state": status})
+
+
+def recover_plan(state, case_id, plan_id, operator, *, worker_stopped=False):
+    """Explicit recovery, not a liveness detector or a restart.
+
+    Only use after the supervisor or operator has established that the worker
+    has stopped. Future production executors must hold the same device lease
+    throughout execution, including finalization.
+    """
+    from . import device_manager
+
+    if worker_stopped is not True:
+        raise ValueError("confirm that the plan worker has stopped before recovery")
+    with device_manager.device_lease(), storage.database(state) as connection:
+        storage.require_active_case(connection, case_id)
+        plan = connection.execute(
+            "SELECT state FROM module_plans WHERE case_id = ? AND id = ?", (case_id, plan_id)
+        ).fetchone()
+        if plan is None or plan["state"] != "running":
+            raise ValueError("no unfinished module plan with that identifier")
+        running = [row[0] for row in connection.execute(
+            """SELECT r.id FROM module_plan_steps s JOIN module_runs r
+               ON r.case_id = s.case_id AND r.id = s.run_id
+               WHERE s.case_id = ? AND s.plan_id = ? AND r.state = 'running'
+               ORDER BY s.position""", (case_id, plan_id),
+        )]
+        ended = storage.utc_now()
+        for run_id in running:
+            connection.execute(
+                """UPDATE module_runs SET state = 'interrupted', ended_at = ?
+                   WHERE case_id = ? AND id = ? AND state = 'running'""",
+                (ended, case_id, run_id),
+            )
+            storage.audit(connection, operator, case_id, "module.run.recover", {
+                "run_id": run_id, "plan_id": plan_id, "state": "interrupted",
+                "reason": "worker stopped before finalization",
+            })
+        connection.execute(
+            """UPDATE module_plans SET state = 'interrupted', ended_at = ?
+               WHERE case_id = ? AND id = ? AND state = 'running'""",
+            (ended, case_id, plan_id),
+        )
+        storage.audit(connection, operator, case_id, "module.plan.recover", {
+            "plan_id": plan_id, "state": "interrupted", "interrupted_runs": running,
+            "reason": "worker stopped before finalization",
+        })
+    return {"id": plan_id, "state": "interrupted", "interrupted_runs": running}
