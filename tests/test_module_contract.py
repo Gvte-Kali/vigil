@@ -331,3 +331,67 @@ class ModuleContractTest(unittest.TestCase):
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
             self.assertEqual(module_store.list_results(state, restored["case_id"], second)["results"][0]["payload"],
                              {"value": 7})
+
+
+    def test_artifact_integrity_budget_and_case_scope(self):
+        import io
+        from vigil import module_artifacts, module_store
+        from vigil.case_export import export_case
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            state = directory / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+                other = storage.create_case(connection, "Other", "Analyst")
+            run = module_store.start_run(state, case, "Analyst", self.manifest(),
+                                         {"kind": "source", "references": ["source-1"]}, {},
+                                         {"method": "synthetic"})
+            with self.assertRaisesRegex(ValueError, "byte budget"):
+                module_artifacts.publish_artifact(state, case, run, "Analyst", "Fixture",
+                                                  io.BytesIO(b"abc"), max_bytes=2)
+            artifact = module_artifacts.publish_artifact(state, case, run, "Analyst", "Fixture",
+                                                         io.BytesIO(b"abc"), max_bytes=3)
+            root = storage.case_storage_directory(state, case)
+            path = root / artifact["relative_path"]
+            self.assertEqual(path.read_bytes(), b"abc")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o400)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+            self.assertEqual(module_artifacts.verify_artifact(state, case, artifact["id"]), artifact)
+            with self.assertRaisesRegex(ValueError, "unknown artifact"):
+                module_artifacts.verify_artifact(state, other, artifact["id"])
+            module_store.finish_run(state, case, run, "Analyst", "completed")
+            with self.assertRaisesRegex(ValueError, "not writable"):
+                module_artifacts.publish_artifact(state, case, run, "Analyst", "Late",
+                                                  io.BytesIO(b"abc"), max_bytes=3)
+            with self.assertRaisesRegex(ValueError, "artifact references"):
+                export_case(state, case, "Analyst", directory)
+            path.chmod(0o600)
+            path.write_bytes(b"xyz")
+            path.chmod(0o400)
+            with self.assertRaisesRegex(ValueError, "integrity"):
+                module_artifacts.verify_artifact(state, case, artifact["id"])
+            path.unlink()
+            path.symlink_to(state)
+            with self.assertRaises(OSError):
+                module_artifacts.verify_artifact(state, case, artifact["id"])
+            with storage.database(state) as connection:
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_artifacts").fetchone()[0], 1)
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_v11_artifact_migration_preserves_existing_tables(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cases.sqlite"
+            with sqlite3.connect(path) as connection:
+                for statement in (*storage.SCHEMA_V6, *storage.SOURCE_INDEX_DDL,
+                                  *storage.WORKFLOW_DDL, storage.GLOBAL_WORKFLOW_PRESETS_DDL,
+                                  *storage.MODULE_DDL, *storage.PLAN_DDL):
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA application_id = {storage.APPLICATION_ID}")
+                connection.execute("PRAGMA user_version = 11")
+                connection.execute("INSERT INTO cases VALUES ('fixture', 'Old', NULL, NULL, 'date')")
+            with storage.database(path) as connection:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 12)
+                self.assertEqual(storage.require_active_case(connection, "fixture")["name"], "Old")
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_artifacts").fetchone()[0], 0)
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
