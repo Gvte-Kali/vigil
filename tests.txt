@@ -1536,3 +1536,14 @@ clé moteur invalide, doublon d'approbation et dépendance manquante.
 Aucun moteur exécuté ou approuvé en production ; aucun test local
 exécuté, CI à confirmer. Le confinement et la résolution de l'identité
 des sources restent à réaliser dans les lots suivants.
+
+9 décembre 2026 — M3.1 validation CI
+Antivirus regression 48324799257 réussie sur 5af153f.
+
+9 décembre 2026 — M3.2 résolution des entrées
+Services 59cd47a et 047d707, tests f69faa9, CI f070528.
+Couverture ajoutée : descripteur RO, stabilité d'identité, refus inter-affaire,
+traversée, montage remplacé/RW, archive sans binding local, copie vérifiée
+avant/après, plafond et altération. Montages simulés ; copies de fixture.
+Aucun test local exécuté, CI à confirmer. Jetons non persistés, résolution
+multi-fichiers et intégration au superviseur restent à réaliser.
