@@ -348,3 +348,70 @@ class EntropyWorkflowTest(unittest.TestCase):
         chosen, = select([partial, failed])
         self.assertEqual(chosen["id"], "e")
         self.assertEqual(chosen["newer_attempt"]["diagnostic"], "read error")
+
+
+    def test_generic_indexed_input_requires_live_binding_and_readonly_descriptor(self):
+        from types import SimpleNamespace
+        from vigil import module_inputs
+
+        with storage.database(self.state) as connection:
+            partition = connection.execute(
+                "SELECT partition_id FROM index_snapshot_partitions WHERE case_id=? AND source_id=? AND snapshot_id=?",
+                self.key).fetchone()[0]
+        args = (*self.key, partition, b"folder/uniform")
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()), \
+             patch.object(workflows.device_manager, "status", return_value=[self.mount]), \
+             patch.object(workflows.inspection, "open_evidence_path", side_effect=self.open_fixture), \
+             patch.object(module_inputs.os, "fstatvfs", return_value=SimpleNamespace(f_flag=os.ST_RDONLY)):
+            with module_inputs.open_indexed_input(self.state, *args) as item:
+                self.assertEqual(os.read(item.descriptor, 256), bytes(range(256)))
+                with self.assertRaises(OSError):
+                    os.write(item.descriptor, b"x")
+                token = item.identity
+            with module_inputs.open_indexed_input(self.state, *args) as again:
+                self.assertEqual(again.identity, token)
+            with self.assertRaisesRegex(ValueError, "no verified local"):
+                with module_inputs.open_indexed_input(self.state, self.other, *args[1:]):
+                    self.fail("foreign input opened")
+            with self.assertRaisesRegex(ValueError, "invalid relative"):
+                with module_inputs.open_indexed_input(self.state, *args[:-1], b"../secret"):
+                    self.fail("traversal opened")
+            with patch.object(workflows.inspection, "unique_mount_id", return_value=444):
+                with self.assertRaisesRegex(ValueError, "mount instance changed"):
+                    with module_inputs.open_indexed_input(self.state, *args):
+                        self.fail("changed mount opened")
+            with patch.object(module_inputs.os, "fstatvfs", return_value=SimpleNamespace(f_flag=0)):
+                with self.assertRaisesRegex(ValueError, "read-only mount"):
+                    with module_inputs.open_indexed_input(self.state, *args):
+                        self.fail("writable input opened")
+            exported = export_case(self.state, self.case, "Analyst", self.root)
+            imported = import_archive(self.state, exported.archive, "Reviewer")
+            with self.assertRaisesRegex(ValueError, "no verified local"):
+                with module_inputs.open_indexed_input(self.state, imported["case_id"], *args[1:]):
+                    self.fail("archived inventory authorized a live read")
+
+    def test_generic_evidence_copy_verifies_hash_before_and_after_read(self):
+        from vigil import module_inputs
+
+        original = self.root / "folder" / "uniform"
+        record = storage.register_file(self.state, self.case, original, "Analyst")
+        path = storage.evidence_copy_path(self.state, self.case, record["id"])
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()):
+            with module_inputs.open_copy_input(self.state, self.case, record["id"], max_bytes=512) as item:
+                self.assertEqual(os.read(item.descriptor, 512), bytes(range(256)) * 2)
+                with self.assertRaises(OSError):
+                    os.write(item.descriptor, b"x")
+            with self.assertRaisesRegex(ValueError, "budget"):
+                with module_inputs.open_copy_input(self.state, self.case, record["id"], max_bytes=511):
+                    self.fail("oversized input opened")
+            with self.assertRaisesRegex(ValueError, "unknown evidence"):
+                with module_inputs.open_copy_input(self.state, self.other, record["id"], max_bytes=512):
+                    self.fail("foreign evidence opened")
+            with self.assertRaisesRegex(ValueError, "integrity"):
+                with module_inputs.open_copy_input(self.state, self.case, record["id"], max_bytes=512):
+                    path.chmod(0o600)
+                    path.write_bytes(b"X" * 512)
+                    path.chmod(0o400)
+            with self.assertRaisesRegex(ValueError, "integrity"):
+                with module_inputs.open_copy_input(self.state, self.case, record["id"], max_bytes=512):
+                    self.fail("tampered copy opened")
