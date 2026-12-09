@@ -58,6 +58,7 @@ on:
       - "vigil/module_contract.py"
       - "vigil/module_schema.py"
       - "vigil/module_artifacts.py"
+      - "vigil/module_reports.py"
       - "vigil/module_plans.py"
       - "vigil/workflow_selection.py"
       - "vigil/plan_archive.py"
