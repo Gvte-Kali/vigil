@@ -1528,3 +1528,11 @@ fermeture. Bubblewrap 3/3 : installé, version affichée, unshare-all sans
 sudo réussi ; versions numériques non fournies. Total 12/12 selon retour
 utilisateur et contrôle du comportement prévu. Aucun correctif nécessaire.
 Précontrôle uniquement, pas de validation du confinement du futur worker.
+
+9 décembre 2026 — M3.1, catalogue approuvé
+Service 643b16c, test 157da46, CI 5af153f. Cas ajoutés : refus par
+ défaut, approbation exacte, modification manifeste/version, capacités,
+clé moteur invalide, doublon d'approbation et dépendance manquante.
+Aucun moteur exécuté ou approuvé en production ; aucun test local
+exécuté, CI à confirmer. Le confinement et la résolution de l'identité
+des sources restent à réaliser dans les lots suivants.
