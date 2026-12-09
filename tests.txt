@@ -1333,3 +1333,25 @@ Import du module Qt vérifié hors écran. Le test de montage isolé
 reste indisponible : /proc/self/uid_map est en lecture seule.
 CI verte sur cc7d8ba : antivirus 48285407059, CLI 48285407100
 et shell 48285407129.
+
+9 décembre 2026 — recette utilisateur R2, lot 1, de2204c
+Parrot OS, noyau 7.0.9+parrot7-amd64.
+[x] Démarrage après migration SQLite v8.
+[x] Anciennes affaires accessibles.
+[x] Création et ouverture d’une nouvelle affaire.
+[x] Montage rapide d’une clé USB de test.
+[x] Protection RO effective.
+[x] Recensement automatique.
+[x] Fichiers recensés dans l’explorateur.
+[x] Filtres de taille minimale et maximale.
+[ ] Montage et recensement d’un support vide (non validé, pas d’échec déclaré).
+Bilan : 8/9. Anomalie supplémentaire : ouverture des fichiers avec
+l’application système indisponible. Le code d’ouverture était identique
+à main ; cause exacte sur Parrot non établie.
+Correctif 945e37b : ne pas confondre les bits d’exécution synthétiques
+FAT/exFAT avec les permissions POSIX sur montage vérifié RO/noexec ;
+transmettre le chemin local de la copie à xdg-open. Copie 0400, refus
+des extensions et signatures exécutables et garde RO maintenus.
+Tests ajoutés fb33c94 : contrôle des montages, copie et refus du contenu
+exécutable, argument xdg-open. Tests non exécutés lors de cette intervention ;
+CI et nouvelle recette utilisateur à confirmer.
