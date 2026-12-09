@@ -148,6 +148,13 @@ def render_result(kind, data, console=None):
         if data["qualifications"]:
             table(console, "Qualifications", ("Operator", "Assessment", "Evidence"),
                   ((r["operator"], r["assessment"], r["evidence_id"]) for r in data["qualifications"]))
+    elif kind == "cases.timeline":
+        table(console, "Case timeline", ("Time", "Operator", "Action", "Details"),
+              ((r["timestamp"], r["operator"], r["action"], r["details"]) for r in data))
+    elif kind == "cases.match-sha256":
+        fields(console, "Indicator scope", data, (("scope", "Scope"),))
+        table(console, "SHA-256 matches", ("Evidence ID", "Path", "SHA-256"),
+              ((r["id"], r["path"], r["sha256"]) for r in data["matches"]))
     elif kind == "cases.snapshots":
         table(console, "Saved inventories", ("Snapshot", "Source", "Status", "Created"),
               ((r["snapshot_id"], r["source_id"], r["status"], r["created_at"]) for r in data))

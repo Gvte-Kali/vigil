@@ -233,3 +233,43 @@ class EntropyWorkflowTest(unittest.TestCase):
                 "version": 1, "name": "Unsupported", "directory": None,
                 "steps": [{"engine": "other", "sample_bytes": 1}],
             }))
+
+    def test_offline_case_and_evidence_reports_after_reimport(self):
+        from pypdf import PdfReader
+
+        original = self.root / "folder" / "uniform"
+        record = storage.register_file(self.state, self.case, original, "Analyst")
+        unrelated = storage.register_file(self.state, self.case, self.root / "folder" / "constant", "Analyst")
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()):
+            run = workflows.run_evidence_entropy(self.state, self.case, [record["id"]], "Analyst")
+        archive = export_case(self.state, self.case, "Analyst", self.root)
+        restored = import_archive(self.state, archive.archive, "Reviewer")
+        case = restored["case_id"]
+        with storage.database(self.state) as connection:
+            restored_id = connection.execute(
+                "SELECT id FROM evidence WHERE case_id = ? AND sha256 = ?", (case, record["sha256"]),
+            ).fetchone()[0]
+        for extra in ([], ["--evidence-id", restored_id]):
+            result = self.cli.invoke(app, ["--json", "reports", "case-pdf", case, str(self.root),
+                                           "--db", str(self.state), *extra])
+            self.assertEqual(result.exit_code, 0, result.output)
+            text = "".join("".join(page.extract_text().split()) for page in
+                           PdfReader(json.loads(result.stdout)["pdf"]).pages)
+            self.assertIn(record["sha256"], text)
+            self.assertIn(run["id"], text)
+            self.assertEqual(unrelated["sha256"] in text, not extra)
+
+    def test_timeline_and_hash_matching_remain_case_scoped(self):
+        record = storage.register_file(self.state, self.case, self.root / "folder" / "uniform", "Analyst")
+        with storage.database(self.state) as connection:
+            storage.audit(connection, "Analyst", self.case, "fixture.earlier", {})
+            connection.execute("UPDATE audit SET timestamp = ? WHERE action = 'fixture.earlier'",
+                               ("2024-01-01T04:30:00+05:00",))
+        result = self.cli.invoke(app, ["--json", "cases", "timeline", self.case, "--db", str(self.state)])
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(json.loads(result.stdout)[0]["action"], "fixture.earlier")
+        for case, expected in ((self.case, 1), (self.other, 0)):
+            result = self.cli.invoke(app, ["--json", "cases", "match-sha256", case, record["sha256"].upper(),
+                                           "--db", str(self.state)])
+            self.assertEqual(result.exit_code, 0, result.output)
+            self.assertEqual(len(json.loads(result.stdout)["matches"]), expected)

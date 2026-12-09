@@ -438,6 +438,7 @@ class Workspace(QMainWindow):
         self.button(evidence_actions, "Ouvrir le fichier", "Open file", self.open_evidence_preview)
         self.button(evidence_actions, "Ouvrir le dossier", "Open folder", self.open_evidence_folder)
         self.button(evidence_actions, "Entropie de la copie", "Copy entropy", self.run_evidence_entropy)
+        self.button(evidence_actions, "Fiche PDF", "Evidence PDF", self.export_evidence_pdf)
         self.button(evidence_actions, "Supprimer la preuve", "Delete evidence", self.delete_selected_evidence)
         self.button(evidence_actions, "Inspecter une image RAW", "Inspect a RAW image", self.inspect_image)
         evidence_actions.addStretch()
@@ -480,6 +481,7 @@ class Workspace(QMainWindow):
         actions = QHBoxLayout()
         history.addLayout(actions)
         self.button(actions, "Actualiser le journal", "Refresh history", self.reset_history)
+        self.button(actions, "Chronologie", "Timeline", self.open_case_timeline)
         self.button(actions, "Afficher les événements précédents", "Load earlier events",
                     self.load_history)
         self.more_history = self.buttons[-1]
@@ -490,6 +492,11 @@ class Workspace(QMainWindow):
         self.history_page = history.parentWidget()
         reports = self.case_view("Rapports PDF", "PDF reports")
         self.pdf_reports_page = reports.parentWidget()
+        consolidated_actions = QHBoxLayout()
+        reports.addLayout(consolidated_actions)
+        self.button(consolidated_actions, "Générer le rapport d’affaire", "Generate case report",
+                    lambda: self.export_consolidated_pdf())
+        consolidated_actions.addStretch()
         self.pdf_reports = QTableWidget(0, 3)
         self.pdf_reports.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.pdf_reports.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -2059,6 +2066,52 @@ class Workspace(QMainWindow):
         else:
             self.notify("Archive et empreinte SHA-256 enregistrées.",
                         "Archive and SHA-256 checksum saved.", str(result.archive))
+
+    def open_case_timeline(self):
+        from .case_review import timeline
+
+        case_id = self.active_case_id
+        if not case_id:
+            self.notify("Choisissez une affaire.", "Choose a case.")
+            return
+
+        def show(events):
+            dialog = QDialog(self)
+            dialog.setWindowTitle(self.tr_pair("Chronologie de l’affaire", "Case timeline"))
+            dialog.resize(780, 500)
+            layout = QVBoxLayout(dialog)
+            view = QPlainTextEdit(readOnly=True)
+            view.setPlainText("\n".join(
+                f'{event["timestamp"]} · {event["operator"]} · {event["action"]} · {event["details"]}'
+                for event in events
+            ))
+            layout.addWidget(view)
+            dialog.exec()
+
+        self.run_task(lambda: timeline(self.database_path, case_id), show)
+
+    def export_evidence_pdf(self):
+        item = self.selected_evidence_item()
+        if item is not None:
+            self.export_consolidated_pdf(item.data(0, Qt.ItemDataRole.UserRole))
+
+    def export_consolidated_pdf(self, evidence_id=None):
+        from .workflow_report import create_case_pdf
+
+        case_id = self.active_case_id
+        if not case_id:
+            self.notify("Choisissez une affaire.", "Choose a case.")
+            return
+        folder = QFileDialog.getExistingDirectory(
+            self, self.tr_pair("Choisir la destination du PDF", "Choose a PDF destination"),
+        )
+        if folder:
+            language = self.language
+            self.run_task(
+                lambda: create_case_pdf(self.database_path, case_id, Path(folder),
+                                        evidence_id=evidence_id, interface=language),
+                lambda path: self.notify("Rapport PDF enregistré.", "PDF report saved.", str(path)),
+            )
 
     def export_case_report(self):
         case_id = self.active_case_id

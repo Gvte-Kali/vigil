@@ -184,12 +184,14 @@ ou le dialogue Qt « Plans de workflow ». Les rapports restent accessibles depu
 
 ### R6 — Rapports consolidés
 
-- [ ] Générer PDF de workflow, fiche de preuve et rapport final d’affaire depuis les résultats persistés, sans relancer les analyses ; provenance, méthodologie, couverture, limites, intégrité, observations et audit.
-- [ ] Tester régénération, export complet, réimport, compatibilité historique et restitution hors ligne.
+- [x] Générer les PDF du workflow Shannon, la fiche de preuve et le rapport d’affaire depuis l’état persisté, sans rouvrir les sources. Provenance, couverture, tailles, empreintes, diagnostics, qualifications et journal. CLI `reports case-pdf`, avec `--evidence-id` pour la fiche ; accès Qt dans Rapports PDF et Preuves.
+- [ ] Étendre le rapport consolidé aux résultats structurés des autres moteurs dès leur intégration et vérifier la couverture sur des affaires réelles.
+- [x] Sur fixtures, exporter et réimporter une affaire, régénérer les PDF hors montage, vérifier la restitution du constat et de l’empreinte, ainsi que l’exclusion d’une preuve non liée dans la fiche. Les tests d’import/export historiques restent dans leurs suites dédiées.
 
 ### R7 — Extensions et clôture de la refonte
 
-- [ ] Ajouter progressivement chronologie, traces système, récupération et IOC selon pertinence et périmètre validés ; tests forensiques par lot.
+- [x] Premier lot hors ligne : chronologie des événements persistés par heure enregistrée et recherche d’IOC SHA-256 exacte dans les métadonnées des preuves enregistrées. Les entrées dont l’heure est inexploitable sont conservées en fin de chronologie. CLI `cases timeline` et `cases match-sha256`, accès Qt au journal chronologique.
+- [ ] Étendre la chronologie aux traces système et intégrer la récupération et les autres types d’IOC après validation du périmètre et des protections. La recherche SHA-256 actuelle ne lit ni le support ni les fichiers hors preuves enregistrées.
 - [ ] Recette transversale Parrot, CI, cohérence GUI/CLI, documentation FR/EN et validation utilisateur de la refonte avant reprise des autres chantiers.
 
 ## P0. Clôturer les chantiers en cours (différé hors refonte)

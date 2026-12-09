@@ -7,6 +7,7 @@ import math
 import os
 import stat
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
 from uuid import uuid4
 
@@ -282,8 +283,8 @@ def execute_run(state, key, operator, run_id, files, coverage, progress, measure
     return show_run(state, case_id, run_id)
 
 
-def show_run(state, case_id, run_id):
-    with storage.database(state) as connection:
+def show_run(state, case_id, run_id, *, connection=None):
+    with (storage.database(state) if connection is None else nullcontext(connection)) as connection:
         storage.require_active_case(connection, case_id)
         row = connection.execute(
             """SELECT w.*, s.inventory_sha256 FROM workflow_runs w

@@ -55,6 +55,7 @@ on:
       - "vigil/workflows.py"
       - "vigil/workflow_presets.py"
       - "vigil/workflow_report.py"
+      - "vigil/case_review.py"
       - "vigil/inspection.py"
       - "tests/test_workflows.py"
       - "scripts/analyse/vigil_census_mount_guard.py"

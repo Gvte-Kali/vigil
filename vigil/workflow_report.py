@@ -1,12 +1,14 @@
 """Render a PDF from the saved evidence workflow, without opening the source."""
 
 import io
+import json
 import os
 from pathlib import Path
 from uuid import uuid4
 from xml.sax.saxutils import escape
 
-from . import workflows
+from . import storage, workflows
+from .history import case_events
 from .destination import writable_destination
 from .report_settings import get_report_language, resolve_language
 
@@ -77,8 +79,11 @@ def create_report(state, case_id, run_id, directory, *, language=None, interface
 
     stream = io.BytesIO()
     SimpleDocTemplate(stream, title=title).build(story)
+    return publish_pdf(stream, directory, f"entropy-{run_id}.pdf")
+
+
+def publish_pdf(stream, directory, name):
     directory = writable_destination(directory).path
-    name = f"entropy-{run_id}.pdf"
     temp = f".vigil-report-{uuid4().hex}"
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -95,3 +100,92 @@ def create_report(state, case_id, run_id, directory, *, language=None, interface
     finally:
         os.close(fd)
     return Path(directory) / name
+
+
+def create_case_pdf(state, case_id, directory, *, evidence_id=None, language=None, interface=None):
+    """Report persisted case data and findings without reading any evidence source."""
+    try:
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import Paragraph, SimpleDocTemplate
+    except ImportError as error:
+        raise ValueError("PDF generation requires ReportLab") from error
+
+    language = resolve_language({"report_language": get_report_language()}, explicit=language, interface=interface)
+    styles = getSampleStyleSheet()
+
+    def tr(fr, en):
+        return fr if language == "fr" else en
+
+    with storage.database(state) as connection:
+        case = dict(storage.require_active_case(connection, case_id))
+        evidence = [dict(row) for row in connection.execute(
+            "SELECT id, path, size, sha256 FROM evidence WHERE case_id = ? ORDER BY id", (case_id,),
+        )]
+        events = case_events(connection, case_id, limit=None)
+        runs = [row[0] for row in connection.execute(
+            """SELECT id FROM workflow_runs WHERE case_id = ? AND status <> 'running'
+               ORDER BY started_at, id""", (case_id,),
+        )]
+        saved_runs = [workflows.show_run(state, case_id, run_id, connection=connection) for run_id in runs]
+
+    selected = None
+    if evidence_id is not None:
+        selected = next((row for row in evidence if row["id"] == evidence_id), None)
+        if selected is None:
+            raise ValueError("unknown evidence in this case")
+        evidence = [selected]
+    story = []
+
+    def add(value, style="BodyText"):
+        story.append(Paragraph(escape(str(value)), styles[style]))
+
+    title = (tr("Vigil - Fiche de preuve", "Vigil - Evidence record") if selected else
+             tr("Vigil - Rapport d’affaire", "Vigil - Case report"))
+    add(title, "Title")
+    add(f'{case["name"]} · {case_id}')
+    add(tr("Données persistées uniquement. Les exécutions en cours sont exclues.",
+           "Persisted data only. Running workflows are excluded."))
+    if selected:
+        add(tr("Constats associés par SHA-256 et taille. Qualifications liées par identifiant de preuve.",
+               "Findings matched by SHA-256 and size. Qualifications linked by evidence ID."))
+    add(tr("Preuves enregistrées", "Registered evidence"), "Heading2")
+    for row in evidence:
+        add(f'{row["id"]} · {row["path"]} · {row["size"]} B · SHA-256 {row["sha256"]}')
+    add(tr("Exécutions et constats enregistrés", "Saved runs and findings"), "Heading2")
+    for run in saved_runs:
+        findings = run["findings"]
+        if selected:
+            findings = [item for item in findings if
+                        item.get("evidence_sha256") == selected["sha256"] and item["size"] == selected["size"]]
+            if not findings and not any(item["evidence_id"] == evidence_id for item in run["qualifications"]):
+                continue
+        add(f'{run["id"]} · {run["engine"]} v{run["engine_version"]} · {run["status"]}', "Heading3")
+        add(f'{run["operator"]} · {run["started_at"]} · {run["ended_at"]}')
+        add(f'{run["source_id"]} / {run["snapshot_id"]} · SHA-256 {run["inventory_sha256"] or "—"}')
+        add(f'{tr("Fichiers prévus", "Planned files")} {run["planned"]} · {run["diagnostic"] or "—"}')
+        add(f'{tr("Couverture", "Coverage")} {run["parameters"]["inventory_status"]} · '
+            f'{tr("Octets de préfixe (0 = entier)", "Prefix bytes (0 = full)")} {run["parameters"]["sample_bytes"]}')
+        for item in findings:
+            value = "—" if item["value"] is None else f'{item["value"]:.5f} {item["unit"]}'
+            add(f'{item["path"]} · {item["state"]} · {item["bytes_read"]}/{item["size"]} B · {value}'
+                f' · {item["diagnostic"] or "—"}')
+        for item in run["qualifications"]:
+            if not selected or item["evidence_id"] == evidence_id:
+                add(f'{item["time"]} · {item["operator"]} · {item["assessment"]}')
+    add(tr("Journal de l’affaire", "Case audit"), "Heading2")
+    for event in events:
+        if selected:
+            try:
+                details = json.loads(event["details"])
+            except (ValueError, RecursionError):
+                continue
+            if (not isinstance(details, dict)
+                    or evidence_id not in (details.get("evidence_id"),
+                                           event.get("provenance", {}).get("workflow_evidence_id"))):
+                continue
+        add(f'{event["timestamp"]} · {event["operator"]} · {event["action"]} · {event["details"]}')
+        if event.get("provenance"):
+            add(f'{tr("Provenance", "Provenance")} · {event["provenance"]}')
+    stream = io.BytesIO()
+    SimpleDocTemplate(stream, title=title).build(story)
+    return publish_pdf(stream, directory, f'{"evidence" if selected else "case"}-{uuid4().hex}.pdf')

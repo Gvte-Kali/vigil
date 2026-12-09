@@ -1322,3 +1322,12 @@ Complément : historique des révisions visible dans Qt et via
 parcours CLI du test de plan. Workflows 10/10 et CLI 17/17.
 CI du lot final 20a66ec réussie : antivirus 48284121614,
 shell 48284121715 et aide CLI 48284121751.
+
+9 décembre 2026 — R6 et premier lot hors ligne R7
+Base 5fc7c7a. Workflows 12/12, CLI 17/17, import 10/10 et export
+6/6. Les nouveaux tests régénèrent le rapport d’affaire et la fiche
+de preuve après réimport, contrôlent les informations PDF et
+l’isolation entre preuves et affaires. Chronologie vérifiée avec un
+décalage de fuseau et correspondance SHA-256 insensible à la casse.
+Import du module Qt vérifié hors écran. Le test de montage isolé
+reste indisponible : /proc/self/uid_map est en lecture seule.

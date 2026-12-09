@@ -539,6 +539,24 @@ def case_index_files(
         emit(rows, "cases.index-files")
 
 
+@cases.command("timeline", cls=CompactCommand, help="List persisted case events in chronological order.",
+               epilog="Example: vigil --json cases timeline CASE_ID")
+def case_timeline(case_id: str, db: DatabaseOption = None):
+    from .case_review import timeline
+
+    with command():
+        emit(timeline(db or storage.default_database(), case_id), "cases.timeline")
+
+
+@cases.command("match-sha256", cls=CompactCommand, help="Match SHA-256 indicators against registered evidence.",
+               epilog="Example: vigil cases match-sha256 CASE_ID SHA256")
+def case_hash_indicators(case_id: str, digests: list[str], db: DatabaseOption = None):
+    from .case_review import find_evidence_hashes
+
+    with command():
+        emit(find_evidence_hashes(db or storage.default_database(), case_id, digests), "cases.match-sha256")
+
+
 @cases.command("verify-archive", cls=CompactCommand, help="Verify an exported case archive.",
                   epilog="Example: vigil cases verify-archive case.tar.gz")
 def verify_case_archive(path: Annotated[Path, typer.Argument(help="Input file or directory path.")]):
@@ -913,6 +931,18 @@ def list_case_reports(case_id: Annotated[str, typer.Argument(help="Case identifi
             case = storage.require_active_case(connection, case_id)
         emit([{"path": str(path), "kind": pdf_analysis_kind(path)}
               for path in case_pdf_reports(state, case_id, case["legacy_path"])], "reports.list")
+
+
+@reports.command("case-pdf", cls=CompactCommand, help="Generate an offline case or evidence PDF.",
+                 epilog="Example: vigil reports case-pdf CASE_ID /reports --evidence-id EVIDENCE_ID")
+def report_case_pdf(case_id: str, destination: Path, evidence_id: Optional[str] = None,
+                    report_language: Optional[DocumentLanguage] = None, db: DatabaseOption = None):
+    from .workflow_report import create_case_pdf
+
+    with command():
+        result = create_case_pdf(db or storage.default_database(), case_id, destination,
+                                 evidence_id=evidence_id, language=report_language)
+        emit({"pdf": str(result)}, "reports.case-pdf")
 
 
 @reports.command("export-audit", cls=CompactCommand, help="Export a case audit snapshot with a SHA-256 manifest.",
