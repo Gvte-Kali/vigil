@@ -413,7 +413,6 @@ class Workspace(QMainWindow):
         explorer.addWidget(self.explorer)
         workflow_actions = QHBoxLayout()
         explorer.addLayout(workflow_actions)
-        self.button(workflow_actions, "Résultats de workflows", "Workflow results", self.open_workflow_results)
         self.button(workflow_actions, "Fichiers inventoriés", "Indexed files", self.open_index_browser)
         workflow_actions.addStretch()
         self.explorer_page = explorer.parentWidget()
@@ -444,15 +443,21 @@ class Workspace(QMainWindow):
         evidence_actions.addStretch()
 
 
-        modules = self.case_view("Analyses", "Analyses")
+        modules = self.case_view("Workflows", "Workflows")
+        self.workflow_page = modules.parentWidget()
         self.analysis_hint = QLabel()
         self.analysis_hint.setWordWrap(True)
         self.bind(
             self.analysis_hint.setText,
-            "Sélectionnez un module pour analyser les supports montés en lecture seule dans /investigation.",
-            "Select a module to analyse read-only mounts under /investigation.",
+            "Choisissez un workflow enregistré et un inventaire de l’affaire. Un PDF consolidé sera généré.",
+            "Choose a saved workflow and case inventory. A consolidated PDF will be generated.",
         )
         modules.addWidget(self.analysis_hint)
+        self.workflow_choice = QComboBox()
+        modules.addWidget(self.workflow_choice)
+        self.button(modules, "Exécuter le workflow", "Run workflow", self.run_configured_workflow, primary=True)
+        self.button(modules, "Résultats de workflows", "Workflow results", self.open_workflow_results)
+        self.section_heading(modules, "Modules historiques (transition)", "Legacy modules (transition)")
         self.modules = QListWidget()
         modules.addWidget(self.modules)
         self.modules.itemActivated.connect(lambda _: self.run_selected_analysis())
@@ -466,7 +471,7 @@ class Workspace(QMainWindow):
         workflow_actions = QHBoxLayout()
         modules.addLayout(workflow_actions)
         self.button(workflow_actions, "Entropie de l’inventaire", "Inventory entropy", self.run_inventory_entropy)
-        self.button(workflow_actions, "Plans de workflow", "Workflow plans", self.open_workflow_presets)
+        self.button(workflow_actions, "Plans propres à l’affaire (historiques)", "Case-specific plans (legacy)", self.open_workflow_presets)
         self.button(workflow_actions, "Résultats de workflows", "Workflow results", self.open_workflow_results)
         workflow_actions.addStretch()
         history = self.case_view("Actions et journal", "Actions and history")
@@ -586,6 +591,11 @@ class Workspace(QMainWindow):
         entity_page = self.workspace_tab(self.configuration_tabs, self.configuration_pages, "Entité", "Entity")
         self.entity_panel = EntityPanel(data_directory(), self.tr_pair)
         entity_page.addWidget(self.entity_panel)
+        from .qt_workflow_presets import GlobalWorkflowPanel
+        workflow_config = self.workspace_tab(self.configuration_tabs, self.configuration_pages, "Workflows", "Workflows")
+        self.global_workflows = GlobalWorkflowPanel(self)
+        workflow_config.addWidget(self.global_workflows)
+        self.refresh_workflow_choices()
         system = self.workspace_tab(self.configuration_tabs, self.configuration_pages, "Système", "System")
         self.section_heading(system, "Terminal par défaut", "Default terminal")
         self.terminal_status = QLabel()
@@ -1110,6 +1120,8 @@ class Workspace(QMainWindow):
     def open_case_view(self, index):
         if index >= 0:
             self.case_pages.setCurrentIndex(index)
+            if self.case_pages.currentWidget() is self.workflow_page:
+                self.refresh_workflow_choices()
             if self.case_pages.currentWidget() is self.history_page:
                 self.reset_history()
             if self.case_pages.currentWidget() is self.pdf_reports_page:
@@ -1238,6 +1250,7 @@ class Workspace(QMainWindow):
             self.manage_operator_button.setText(self.operator.currentText())
         self.case_toolbar.setFixedHeight(self.case_header.sizeHint().height() + 16)
         self.refresh_diagnostics()
+        self.refresh_workflow_choices()
         self.refresh_pdf_reports()
         self.system_panel.render()
         self.refresh_hotplug_status()
@@ -2655,6 +2668,47 @@ class Workspace(QMainWindow):
                 "--operator", operator, "--db", str(self.database_path),
             ], "entropy.shannon", case_id=case_id)
         except (OSError, ValueError) as error:
+            self.fail(error)
+
+    def refresh_workflow_choices(self):
+        from .workflow_presets import list_global_presets
+        previous = self.workflow_choice.currentData()
+        self.workflow_choice.clear()
+        self.workflow_choice.addItem(self.tr_pair("Choisir un workflow", "Choose a workflow"), None)
+        latest = {}
+        for row in list_global_presets(self.database_path):
+            latest[row["id"]] = row
+        for row in latest.values():
+            self.workflow_choice.addItem(f'{row["preset"]["name"]} · v{row["revision"]}', row)
+            if previous and previous["id"] == row["id"]:
+                self.workflow_choice.setCurrentIndex(self.workflow_choice.count() - 1)
+
+    def run_configured_workflow(self):
+        from .source_index import list_snapshots
+        case_id = self.active_case_id
+        row = self.workflow_choice.currentData()
+        if not case_id or not row:
+            self.notify("Choisissez une affaire et un workflow.", "Choose a case and a workflow.")
+            return
+        operator = self.require_operator()
+        if not operator:
+            return
+        try:
+            snapshots = list_snapshots(self.database_path, case_id, include_copies=False)
+            if not snapshots:
+                self.notify("Aucun inventaire enregistré.", "No saved inventory.")
+                return
+            labels = [f'{item["created_at"]} · {item["status"]} · {item["snapshot_id"]}' for item in snapshots]
+            label, ok = QInputDialog.getItem(self, "Vigil", self.tr_pair("Inventaire", "Inventory"), labels, 0, False)
+            if not ok:
+                return
+            item = snapshots[labels.index(label)]
+            self.launch_external([
+                sys.executable, "-m", "vigil.cli", "analysis", "run-preset", case_id, row["id"],
+                str(row["revision"]), item["source_id"], item["snapshot_id"],
+                "--global-preset", "--consolidated", "--operator", operator, "--db", str(self.database_path),
+            ], "workflow.plan", case_id=case_id)
+        except (OSError, sqlite3.Error, ValueError) as error:
             self.fail(error)
 
     def run_inventory_entropy(self):
