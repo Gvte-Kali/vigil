@@ -1670,3 +1670,15 @@ réponse invalide, demande 65 Mio simulée sans troncature, mathématiques.
 Aucun test local exécuté ; CI à confirmer. Pas de mesure de performance,
 ni de recette physique du flux continu, ni de bascule production.
 Lecture intégrale bornée par budget et échéance, échantillon <=64 Mio.
+
+9 décembre 2026 — M3.5 deuxième lot, validation CI
+Antivirus regression 48336372991 réussie sur b9b99c5.
+
+9 décembre 2026 — M3.5 troisième lot, intégration du pilote
+Service eb6ce38, tests 1f62592, CI f14fff7. Copie probatoire réelle de
+fixture, transport simulé, résultat/identité persistés, identifiant absent,
+doublon, budget insuffisant pour revalidation finale, clés indexées simulées
+et chemin relatif invalide. Aucun test local exécuté ; CI à confirmer.
+Budget pilote 1 Gio et 300 s, catalogue local explicite, pas de CLI/GUI.
+Métadonnées de présentation des références opaques, périmètres globaux,
+parité, benchmark et recette physique restent ouverts.
