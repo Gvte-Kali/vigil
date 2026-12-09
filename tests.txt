@@ -1511,3 +1511,9 @@ restauration v13, export v8, import dans un nouvel environnement,
 contrôle des références et des empreintes, integrity_check et
 foreign_key_check, réexport. Test ajouté, non exécuté localement.
 CI à confirmer avant clôture de M2 ; aucun test physique effectué.
+
+9 décembre 2026 — M2.5 validation CI
+Antivirus regression 48320214214 réussie sur af2d021.
+M2 validé au niveau automatisé. Recettes physiques R2 encore ouvertes
+(refus EXE et support vide). Précontrôle Bubblewrap proposé avant M3 ;
+aucune recette utilisateur déclarée réussie à ce stade.
