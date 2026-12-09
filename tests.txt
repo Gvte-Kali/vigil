@@ -1559,3 +1559,19 @@ Aucun test local exécuté ; CI et recette réelle Parrot OS à confirmer.
 Commande depuis dépôt : python3 -m scripts.dev.check_module_sandbox
 sans sudo. Fixture uniquement ; pas de moteur ni données réelles.
 Ne pas assimiler les tests de transport à la validation du confinement.
+
+9 décembre 2026 — validation M3.3
+CI antivirus 48326682306 réussie sur 55d885a.
+Recette utilisateur Parrot OS 061ec60, sans sudo : 9/9 booléens vrais,
+code retour 0, taille 18 octets, SHA-256
+347c0f8cef7c5ce8f1c2f1ed1fef055e9ce71a983c0201babfb795270a566cd7.
+Prototype uniquement, aucun moteur de production ni preuve réelle.
+
+9 décembre 2026 — M3.4 premier lot superviseur
+Service 1bea2d9, diagnostic audit 868410b, tests 210da36, CI 4115524.
+Tests ajoutés : rejet de résultats hors cible, contrôle après lecture,
+conservation de constats déjà validés, annulation, approbation obligatoire,
+récupération autonome explicite et refus de répétition. Adaptateurs de test
+uniquement ; aucun worker réel lancé, aucun test local exécuté.
+CI à confirmer. Liaison sandbox, plans, identités et budgets cumulés
+restent ouverts avant clôture M3.4.
