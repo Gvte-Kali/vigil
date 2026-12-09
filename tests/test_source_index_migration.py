@@ -39,7 +39,7 @@ class SourceIndexMigrationTest(unittest.TestCase):
     def test_v6_keeps_every_legacy_table_and_row(self):
         original = self.create_v6()
         with storage.database(self.path) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 10)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 11)
             self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
             for table, rows in original.items():
                 with self.subTest(table=table):
@@ -57,7 +57,7 @@ class SourceIndexMigrationTest(unittest.TestCase):
             connection.execute("INSERT INTO sources VALUES ('c', 's', 'block', 'date')")
             connection.execute("INSERT INTO index_snapshots VALUES ('c', 's', 'i', 2, 'complete', 'date', NULL)")
         with storage.database(self.path) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 10)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 11)
             self.assertEqual(connection.execute("SELECT id FROM index_snapshots").fetchone()[0], "i")
             self.assertEqual(connection.execute("SELECT count(*) FROM local_index_mounts").fetchone()[0], 0)
 

@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from . import archive_index, evidence_layout, module_archive, storage
+from . import archive_index, evidence_layout, module_archive, plan_archive, storage
 
 CHUNK = 1024 * 1024
 HEX = re.compile(r"[0-9a-f]{64}")
@@ -118,7 +118,7 @@ def read_metadata(raw, files):
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise ArchiveError("corrupt", "invalid affaire.json") from error
     require(isinstance(data, dict), "manifest must be an object")
-    require(type(data.get("schema_version")) is int and data["schema_version"] in (2, 3, 4, 5, 6),
+    require(type(data.get("schema_version")) is int and data["schema_version"] in (2, 3, 4, 5, 6, 7),
             "unsupported case archive schema", "incompatible")
     case = data.get("case")
     require(isinstance(case, dict) and valid_id(case.get("id"))
@@ -190,15 +190,19 @@ def read_metadata(raw, files):
         try:
             index = data.get("source_index")
             with_workflows = data["schema_version"] == 5 or (
-                data["schema_version"] == 6 and isinstance(index, dict) and "workflow_runs" in index
+                data["schema_version"] >= 6 and isinstance(index, dict) and "workflow_runs" in index
             )
             archive_index.verify_index(index, with_workflows=with_workflows)
-            if data["schema_version"] == 6:
+            if data["schema_version"] == 6 or (data["schema_version"] == 7 and "module_graph" in data):
                 module_archive.restore_graph(data.get("module_graph"))
+            if data["schema_version"] == 7:
+                plan_archive.restore_plans(data.get("module_plans"), data.get("module_graph", []))
         except ValueError as error:
             raise ArchiveError("corrupt", str(error)) from error
-    require(data["schema_version"] == 6 or "module_graph" not in data,
+    require(data["schema_version"] >= 6 or "module_graph" not in data,
             "module graph requires archive schema 6")
+    require(data["schema_version"] == 7 or "module_plans" not in data,
+            "module plans require archive schema 7")
     return data, missing
 
 
@@ -428,8 +432,10 @@ def import_archive(state, source, operator, *, expected_sha256=None, limits=Arch
 
             if preview.schema_version >= 4:
                 archive_index.restore_index(connection, case_id, data["source_index"])
-            if preview.schema_version == 6:
+            if preview.schema_version >= 6 and "module_graph" in data:
                 module_archive.restore_graph(data["module_graph"], connection, case_id)
+            if preview.schema_version == 7:
+                plan_archive.restore_plans(data["module_plans"], data.get("module_graph", []), connection, case_id)
             evidence_map = restore_evidence(connection, stage, case_id, data["evidence"])
             operator_map = restore_history(connection, case_id, preview, data["audit"], evidence_map=evidence_map)
             receipt = {

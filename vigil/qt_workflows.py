@@ -2,15 +2,16 @@
 
 import sqlite3
 
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout)
 
-from . import workflows
+from . import storage, workflows
+from .workflow_selection import case_selection
 from .workflow_report import create_report
 
 
 class WorkflowDialog(QDialog):
-    def __init__(self, workspace, case_id, runs):
+    def __init__(self, workspace, case_id):
         super().__init__(workspace)
         self.workspace = workspace
         self.case_id = case_id
@@ -20,9 +21,10 @@ class WorkflowDialog(QDialog):
         self.resize(760, 500)
         layout = QVBoxLayout(self)
         self.selection = QComboBox()
-        for row in runs:
-            self.selection.addItem(f'{row["started_at"]} · {row["engine"]} · {row["status"]}', row["id"])
         layout.addWidget(self.selection)
+        self.history = QCheckBox(tr("Afficher tout l’historique", "Show full history"))
+        layout.addWidget(self.history)
+        self.notices = {}
         self.filter = QLineEdit()
         self.filter.setPlaceholderText(tr("Filtrer le chemin ou l’état", "Filter by path or status"))
         layout.addWidget(self.filter)
@@ -39,7 +41,31 @@ class WorkflowDialog(QDialog):
         self.filter.textChanged.connect(self.render)
         self.qualify_button.clicked.connect(self.qualify)
         self.report_button.clicked.connect(self.report)
+        self.history.toggled.connect(self.load_choices)
+        self.load_choices()
+
+    def load_choices(self):
+        try:
+            if self.history.isChecked():
+                rows = workflows.list_runs(self.workspace.database_path, self.case_id)
+            else:
+                with storage.database(self.workspace.database_path) as connection:
+                    rows = case_selection(connection, self.case_id)
+        except (OSError, sqlite3.Error, ValueError) as error:
+            self.workspace.fail(error)
+            return
+        previous = self.selection.currentData()
+        self.selection.blockSignals(True)
+        self.selection.clear()
+        self.notices = {row["id"]: row.get("newer_attempt") for row in rows}
+        for row in rows:
+            self.selection.addItem(f'{row["started_at"]} · {row["engine"]} · {row["status"]}', row["id"])
+        index = self.selection.findData(previous)
+        if index >= 0:
+            self.selection.setCurrentIndex(index)
+        self.selection.blockSignals(False)
         self.load_run()
+
 
     def load_run(self):
         self.run = None
@@ -60,6 +86,11 @@ class WorkflowDialog(QDialog):
             return
         needle = self.filter.text().casefold()
         lines = [f'{self.run["id"]} · {self.run["status"]}']
+        newer = self.notices.get(self.run["id"])
+        if newer:
+            label = self.workspace.tr_pair("Tentative plus récente", "Newer attempt")
+            lines.append(f'{label} · {newer["id"]} · {newer["status"]} · {newer["ended_at"]}'
+                         f' · {newer["diagnostic"] or "—"}')
         if self.run["diagnostic"]:
             lines.append(self.run["diagnostic"])
         for row in self.run["findings"]:

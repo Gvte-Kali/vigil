@@ -306,3 +306,44 @@ class EntropyWorkflowTest(unittest.TestCase):
         self.assertEqual(workflow_presets.list_presets(self.state, self.other), [])
         self.assertEqual(workflow_presets.attach_global_preset(self.state, self.other, "Analyst",
                                                               first["id"], 2), second)
+
+    def test_current_selection_preserves_complete_runs_and_source_scope(self):
+        from vigil.workflow_selection import case_selection
+
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()), \
+             patch.object(workflows.device_manager, "status", return_value=[self.mount]), \
+             patch.object(workflows.inspection, "open_evidence_path", side_effect=self.open_fixture):
+            complete = workflows.run_entropy(self.state, *self.key, "Analyst")
+            profile = workflows.run_entropy(self.state, *self.key, "Analyst", sample_bytes=64)
+            overlap = workflows.run_entropy(self.state, *self.key, "Analyst", prefix=b"folder")
+        with patch.object(workflows.device_manager, "device_lease", return_value=nullcontext()), \
+             patch.object(workflows.device_manager, "status", return_value=[]):
+            partial = workflows.run_entropy(self.state, *self.key, "Analyst")
+        with storage.database(self.state) as connection:
+            rows = {row["id"]: row for row in case_selection(connection, self.case)}
+            self.assertEqual(len(rows), 3)
+        self.assertEqual(set(rows), {complete["id"], profile["id"], overlap["id"]})
+        self.assertEqual(rows[complete["id"]]["newer_attempt"]["id"], partial["id"])
+        self.assertEqual(len(workflows.list_runs(self.state, self.case)), 4)
+
+    def test_selection_uses_utc_ties_and_keeps_distinct_or_unknown_sources(self):
+        from vigil.workflow_selection import select
+
+        params = dict(sample_bytes=0, partition=None, prefix_base64=None, paths_base64=["Yg==", "YQ=="],
+                      inventory_status="complete")
+        first = {
+            "id": "a", "engine": "entropy.shannon", "engine_version": 1, "source_id": "source-1",
+            "source_kind": "block", "snapshot_id": "snapshot", "inventory_sha256": "a" * 64,
+            "status": "completed", "diagnostic": None, "has_findings": True,
+            "ended_at": "2026-12-09T14:00:00+02:00", "parameters": json.dumps(params),
+        }
+        tie = dict(first, id="b", ended_at="2026-12-09T12:00:00+00:00",
+                   parameters=json.dumps(dict(params, paths_base64=["YQ==", "Yg=="])))
+        distinct = dict(first, id="c", source_id="source-2")
+        ambiguous = dict(first, id="d", inventory_sha256=None)
+        self.assertEqual({row["id"] for row in select([first, tie, distinct, ambiguous])}, {"b", "c", "d"})
+        partial = dict(first, id="e", status="partial")
+        failed = dict(first, id="f", status="failed", has_findings=False, diagnostic="read error")
+        chosen, = select([partial, failed])
+        self.assertEqual(chosen["id"], "e")
+        self.assertEqual(chosen["newer_attempt"]["diagnostic"], "read error")

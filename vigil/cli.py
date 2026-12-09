@@ -844,9 +844,19 @@ def run_workflow_preset(case_id: str, preset_id: str, revision: int, source_id: 
 
 @analysis.command("runs", cls=CompactCommand, help="List persisted workflow runs in a case.",
                   epilog="Example: vigil analysis runs CASE_ID")
-def workflow_runs(case_id: Annotated[str, typer.Argument(help="Case identifier.")], db: DatabaseOption = None):
+def workflow_runs(case_id: Annotated[str, typer.Argument(help="Case identifier.")],
+                  current: Annotated[bool, typer.Option(help="Select current comparable results.")] = False,
+                  db: DatabaseOption = None):
+    from .workflow_selection import case_selection
+
     with command():
-        emit(workflows.list_runs(db or storage.default_database(), case_id), "analysis.runs")
+        state = db or storage.default_database()
+        if current:
+            with storage.database(state) as connection:
+                rows = case_selection(connection, case_id)
+        else:
+            rows = workflows.list_runs(state, case_id)
+        emit(rows, "analysis.runs")
 
 
 @analysis.command("module-results", cls=CompactCommand, help="Read a page of persisted module results.",
@@ -857,6 +867,17 @@ def module_results(case_id: str, run_id: str, after: int = 0, limit: int = 100, 
     with command():
         emit(list_results(db or storage.default_database(), case_id, run_id, after=after, limit=limit),
              "analysis.module-results")
+
+
+@analysis.command("qualify-result", cls=CompactCommand, help="Record a qualification for one saved module result.",
+                  epilog="Example: vigil analysis qualify-result CASE_ID RUN_ID 1 Reviewed --operator Analyst")
+def qualify_module_result(case_id: str, run_id: str, position: int, assessment: str,
+                          operator: Annotated[str, typer.Option()], db: DatabaseOption = None):
+    from .module_store import qualify_result
+
+    with command():
+        qualify_result(db or storage.default_database(), case_id, run_id, position, operator, assessment)
+        emit({"run_id": run_id, "position": position, "status": "qualified"}, "analysis.qualified")
 
 
 @analysis.command("show-run", cls=CompactCommand, help="Read a persisted workflow and its findings.",

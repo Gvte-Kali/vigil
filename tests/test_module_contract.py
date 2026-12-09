@@ -59,7 +59,7 @@ class ModuleContractTest(unittest.TestCase):
             from vigil.database_backup import copy_database
 
             restored = path.with_name("restored.sqlite")
-            self.assertEqual(copy_database(path, restored, restore=True)["schema_version"], 10)
+            self.assertEqual(copy_database(path, restored, restore=True)["schema_version"], 11)
             with sqlite3.connect(path) as connection:
                 self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 8)
             self.assertEqual(workflow_presets.list_global_presets(restored), [
@@ -69,7 +69,7 @@ class ModuleContractTest(unittest.TestCase):
                 {"id": "fixture", "revision": 1, "preset": preset},
             ])
             with sqlite3.connect(path) as connection:
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 10)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 11)
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
@@ -95,7 +95,7 @@ class ModuleContractTest(unittest.TestCase):
                 connection.execute("INSERT INTO cases VALUES ('later', 'Later', NULL, NULL, 'date')")
                 connection.commit()
                 copy_database(state, backup)
-                self.assertEqual(copy_database(backup, restored, restore=True)["schema_version"], 10)
+                self.assertEqual(copy_database(backup, restored, restore=True)["schema_version"], 11)
             with storage.database(restored) as connection:
                 self.assertEqual(storage.require_active_case(connection, first)["name"], "Fixture")
                 self.assertEqual(storage.require_active_case(connection, "later")["name"], "Later")
@@ -148,6 +148,9 @@ class ModuleContractTest(unittest.TestCase):
             module_store.finish_run(state, case, run, "Analyst", "completed")
             with self.assertRaisesRegex(ValueError, "not writable"):
                 module_store.append_results(state, case, run, [finding])
+            with self.assertRaisesRegex(ValueError, "unknown or unfinished"):
+                module_store.qualify_result(state, other, run, 2, "Reviewer", "Outside case")
+            module_store.qualify_result(state, case, run, 2, "Reviewer", "Verified")
             expected = module_store.list_results(state, case, run, after=1, limit=1)
             self.assertEqual(expected["results"][0]["position"], 2)
             exported = export_case(state, case, "Analyst", directory)
@@ -159,6 +162,8 @@ class ModuleContractTest(unittest.TestCase):
             actual = restored_results["results"][0]
             self.assertEqual(actual["case_id"], restored["case_id"])
             self.assertEqual(actual["payload"], {"value": 0})
+            self.assertEqual(actual["qualifications"], expected["results"][0]["qualifications"])
+            self.assertEqual(actual["qualifications"][0]["operator"], "Reviewer")
             from typer.testing import CliRunner
             from vigil.cli import app
 
@@ -183,7 +188,7 @@ class ModuleContractTest(unittest.TestCase):
                 connection.execute("PRAGMA user_version = 9")
                 connection.execute("INSERT INTO cases VALUES ('fixture', 'Old', NULL, NULL, 'date')")
             with storage.database(path) as connection:
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 10)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 11)
                 self.assertEqual(storage.require_active_case(connection, "fixture")["name"], "Old")
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_runs").fetchone()[0], 0)
@@ -214,3 +219,51 @@ class ModuleContractTest(unittest.TestCase):
             rows = module_store.list_results(state, case, run)["results"]
             self.assertEqual([row["position"] for row in rows], list(range(1, 33)))
             self.assertEqual(sorted(row["payload"]["value"] for row in rows), [0] * 16 + [1] * 16)
+
+    def test_plan_steps_are_ordered_and_roundtrip_to_a_new_case(self):
+        from vigil import module_archive, module_plans, module_store, plan_archive
+        from vigil.case_export import export_case
+        from vigil.case_import import import_archive
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            state = directory / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            manifest = self.manifest()
+            scope = {"kind": "source", "references": ["source-1"]}
+            step = {"module_id": manifest["id"], "module_version": manifest["version"], "parameters": {}}
+            plan = module_plans.start_plan(state, case, "Analyst", {
+                "workflow_id": "a" * 32, "revision": 3, "steps": [step, step],
+            }, scope)
+
+            def start(position):
+                return module_store.start_run(state, case, "Analyst", manifest, scope, {},
+                                              {"method": "synthetic"}, plan_step=(plan, position))
+
+            with self.assertRaisesRegex(ValueError, "out of order"):
+                start(2)
+            with storage.database(state) as connection:
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_runs").fetchone()[0], 0)
+            first = start(1)
+            with self.assertRaisesRegex(ValueError, "out of order"):
+                start(2)
+            module_store.finish_run(state, case, first, "Analyst", "completed")
+            with self.assertRaisesRegex(ValueError, "every step"):
+                module_plans.finish_plan(state, case, plan, "Analyst", "completed")
+            second = start(2)
+            module_store.finish_run(state, case, second, "Analyst", "completed")
+            module_plans.finish_plan(state, case, plan, "Analyst", "completed")
+            exported = export_case(state, case, "Analyst", directory)
+            restored = import_archive(state, exported.archive, "Analyst")
+            self.assertEqual(restored["schema_version"], 7)
+            self.assertNotEqual(restored["case_id"], case)
+            with storage.database(state) as connection:
+                plans = plan_archive.export_plans(connection, restored["case_id"], limit=1_000_000)
+                runs = module_archive.export_graph(connection, restored["case_id"], limit=1_000_000)
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+            self.assertEqual(plans[0]["runs"], [first, second])
+            self.assertEqual(json.loads(plans[0]["definition"])["revision"], 3)
+            plans[0]["runs"][0] = "f" * 32
+            with self.assertRaisesRegex(ValueError, "archived module plan graph"):
+                plan_archive.restore_plans(plans, runs)

@@ -2763,14 +2763,13 @@ class Workspace(QMainWindow):
 
     def open_workflow_results(self):
         from .qt_workflows import WorkflowDialog
-        from .workflows import list_runs
 
         case_id = self.active_case_id
         if not case_id:
             self.notify("Choisissez d’abord une affaire.", "Choose a case first.")
             return
         try:
-            WorkflowDialog(self, case_id, list_runs(self.database_path, case_id)).exec()
+            WorkflowDialog(self, case_id).exec()
         except (OSError, sqlite3.Error, ValueError) as error:
             self.fail(error)
 

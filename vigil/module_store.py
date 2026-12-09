@@ -21,7 +21,7 @@ def validate_run(manifest, scope, parameters, provenance):
     return encoded
 
 
-def start_run(state, case_id, operator, manifest, scope, parameters, provenance):
+def start_run(state, case_id, operator, manifest, scope, parameters, provenance, *, plan_step=None):
     """Persist the exact contract before Core invokes an approved engine."""
     manifest = Manifest.model_validate(manifest)
     scope = InputScope.model_validate(scope)
@@ -38,6 +38,11 @@ def start_run(state, case_id, operator, manifest, scope, parameters, provenance)
             (case_id, identifier, manifest.id, manifest.version, frozen, scope.model_dump_json(),
              encoded, provenance.model_dump_json(), storage.utc_now()),
         )
+        if plan_step is not None:
+            from .module_plans import link_step
+
+            plan_id, position = plan_step
+            link_step(connection, case_id, plan_id, position, identifier)
         storage.audit(connection, operator, case_id, "module.run.start", {"run_id": identifier})
     return identifier
 
@@ -116,4 +121,49 @@ def list_results(state, case_id, run_id, *, after=0, limit=100):
             row["payload"] = json.loads(row["payload"])
             if row["diagnostic"] is not None:
                 row["diagnostic"] = json.loads(row["diagnostic"])
+        by_position = {row["position"]: row for row in results}
+        for row in results:
+            row["qualifications"] = []
+        if results:
+            for event in connection.execute(
+                """SELECT audit.details, audit.timestamp, operators.name, archive_events.provenance
+                   FROM audit JOIN operators ON operators.id = audit.operator_id
+                   LEFT JOIN archive_events USING (sequence)
+                   WHERE audit.case_id = ? AND audit.action = 'module.result.qualify'
+                   ORDER BY audit.sequence""", (case_id,),
+            ):
+                try:
+                    detail = json.loads(event["details"])
+                    if (not isinstance(detail, dict) or detail.get("run_id") != run_id
+                            or type(detail.get("position")) is not int
+                            or detail["position"] not in by_position
+                            or not isinstance(detail.get("assessment"), str)):
+                        continue
+                    provenance = json.loads(event["provenance"]) if event["provenance"] else {}
+                except (ValueError, RecursionError):
+                    continue
+                by_position[detail["position"]]["qualifications"].append({
+                    "operator": provenance.get("operator", event["name"]),
+                    "timestamp": event["timestamp"], "assessment": detail["assessment"],
+                })
         return {"run": details, "results": results}
+
+
+def qualify_result(state, case_id, run_id, position, operator, assessment):
+    """Attach an append-only, case-scoped human assessment to a terminal result."""
+    if type(position) is not int or not 1 <= position < 2**63:
+        raise ValueError("invalid result position")
+    if not assessment.strip() or len(assessment) > 4000 or "\0" in assessment:
+        raise ValueError("assessment must contain 1 to 4,000 characters")
+    with storage.database(state) as connection:
+        storage.require_active_case(connection, case_id)
+        if connection.execute(
+            """SELECT 1 FROM module_results f JOIN module_runs r
+               ON r.case_id = f.case_id AND r.id = f.run_id
+               WHERE f.case_id = ? AND f.run_id = ? AND f.position = ? AND r.state <> 'running'""",
+            (case_id, run_id, position),
+        ).fetchone() is None:
+            raise ValueError("unknown or unfinished module result in this case")
+        storage.audit(connection, operator, case_id, "module.result.qualify", {
+            "run_id": run_id, "position": position, "assessment": assessment,
+        })

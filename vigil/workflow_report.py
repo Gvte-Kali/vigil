@@ -122,11 +122,20 @@ def create_case_pdf(state, case_id, directory, *, evidence_id=None, language=Non
             "SELECT id, path, size, sha256 FROM evidence WHERE case_id = ? ORDER BY id", (case_id,),
         )]
         events = case_events(connection, case_id, limit=None)
-        runs = [row[0] for row in connection.execute(
-            """SELECT id FROM workflow_runs WHERE case_id = ? AND status <> 'running'
-               ORDER BY started_at, id""", (case_id,),
-        )]
-        saved_runs = [workflows.show_run(state, case_id, run_id, connection=connection) for run_id in runs]
+        from .workflow_selection import case_selection
+
+        if evidence_id is None:
+            selected_runs = case_selection(connection, case_id)
+        else:
+            # Evidence-specific qualifications may point to a historical run.
+            selected_runs = connection.execute(
+                """SELECT id, NULL AS newer_attempt FROM workflow_runs
+                   WHERE case_id = ? AND status <> 'running' ORDER BY started_at, id""", (case_id,),
+            )
+        saved_runs = [
+            (workflows.show_run(state, case_id, row["id"], connection=connection), row["newer_attempt"])
+            for row in selected_runs
+        ]
 
     selected = None
     if evidence_id is not None:
@@ -152,7 +161,7 @@ def create_case_pdf(state, case_id, directory, *, evidence_id=None, language=Non
     for row in evidence:
         add(f'{row["id"]} · {row["path"]} · {row["size"]} B · SHA-256 {row["sha256"]}')
     add(tr("Exécutions et constats enregistrés", "Saved runs and findings"), "Heading2")
-    for run in saved_runs:
+    for run, newer in saved_runs:
         findings = run["findings"]
         if selected:
             findings = [item for item in findings if
@@ -161,6 +170,9 @@ def create_case_pdf(state, case_id, directory, *, evidence_id=None, language=Non
                 continue
         add(f'{run["id"]} · {run["engine"]} v{run["engine_version"]} · {run["status"]}', "Heading3")
         add(f'{run["operator"]} · {run["started_at"]} · {run["ended_at"]}')
+        if newer:
+            add(f'{tr("Tentative plus récente", "Newer attempt")} · {newer["id"]} · {newer["status"]}'
+                f' · {newer["ended_at"]} · {newer["diagnostic"] or "—"}')
         add(f'{run["source_id"]} / {run["snapshot_id"]} · SHA-256 {run["inventory_sha256"] or "—"}')
         add(f'{tr("Fichiers prévus", "Planned files")} {run["planned"]} · {run["diagnostic"] or "—"}')
         add(f'{tr("Couverture", "Coverage")} {run["parameters"]["inventory_status"]} · '

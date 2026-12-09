@@ -27,3 +27,23 @@ DDL = (
         FOREIGN KEY(case_id, run_id) REFERENCES module_runs(case_id, id) ON DELETE CASCADE
     )""",
 )
+
+PLAN_DDL = (
+    """CREATE TABLE module_plans (
+        case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+        id TEXT NOT NULL, definition TEXT NOT NULL CHECK (json_valid(definition)),
+        scope TEXT NOT NULL CHECK (json_valid(scope)),
+        started_at TEXT NOT NULL, ended_at TEXT,
+        state TEXT NOT NULL CHECK (state IN ('running','completed','partial','failed','cancelled','interrupted','blocked')),
+        CHECK ((state = 'running') = (ended_at IS NULL)),
+        PRIMARY KEY (case_id, id)
+    )""",
+    """CREATE TABLE module_plan_steps (
+        case_id TEXT NOT NULL, plan_id TEXT NOT NULL, position INTEGER NOT NULL CHECK (position > 0),
+        run_id TEXT NOT NULL,
+        PRIMARY KEY (case_id, plan_id, position),
+        UNIQUE (case_id, run_id),
+        FOREIGN KEY (case_id, plan_id) REFERENCES module_plans(case_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (case_id, run_id) REFERENCES module_runs(case_id, id) ON DELETE CASCADE
+    )""",
+)

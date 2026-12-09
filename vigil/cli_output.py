@@ -146,6 +146,10 @@ def render_result(kind, data, console=None):
     elif kind == "analysis.runs":
         table(console, "Workflow runs", ("Run", "Engine", "Status", "Planned"),
               ((r["id"], r["engine"], r["status"], r["planned"]) for r in data))
+        for row in data:
+            if newer := row.get("newer_attempt"):
+                fields(console, f'Newer attempt for {row["id"]}', newer,
+                       (("id", "Run"), ("status", "Status"), ("ended_at", "Ended"), ("diagnostic", "Diagnostic")))
     elif kind == "analysis.workflow":
         fields(console, "Workflow run", data, (("id", "Run"), ("engine", "Engine"),
                ("status", "Status"), ("planned", "Planned"), ("diagnostic", "Diagnostic")))

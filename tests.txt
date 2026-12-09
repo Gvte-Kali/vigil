@@ -1415,3 +1415,14 @@ d’écriture, 0,0009 s pour une page, 0,130 s pour produire et valider
 le graphe portable. Base SQLite 2 228 224 octets. Mesure ponctuelle.
 CI verte sur 7699c16 : antivirus 48312014119, aide CLI 48312014178
 et shell interactif 48312014185.
+
+9 décembre 2026 — M2 plans v11 et première sélection M4
+Base 7296588. Contrat/stockage 10/10, workflows 15/15, export 6/6,
+import 10/10, CLI 17/17 et migration source 4/4. Tests de rejet
+d’une étape hors ordre avec rollback, de clôture prématurée,
+d’archive v7 avec remappage et de qualification après réimport.
+Sélection Shannon testée sur profils/périmètres différents, sources
+distinctes ou ambiguës, égalité en UTC, repli sur résultats précédents
+et conservation du diagnostic. Recette Qt hors écran : résultat
+courant, indication de la tentative récente et historique complet.
+Test bwrap : impossible de configurer uid_map en Cloud (lecture seule).
