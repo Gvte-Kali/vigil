@@ -80,9 +80,7 @@ def _execute_started(state, case_id, operator, run, manifest, parameters, engine
                     raise ValueError("resolved input differs from authorized reference")
                 if require_verified and not isinstance(item, ResolvedInput):
                     raise ValueError("normalized execution requires a verified input")
-                if require_verified and not isinstance(item, ResolvedInput):
-                raise ValueError("normalized execution requires a verified input")
-            if isinstance(item, ResolvedInput):
+                if isinstance(item, ResolvedInput):
                     verified_input = {"reference": reference, "identity": item.identity, "size": item.size}
                 findings = list(islice(dispatch(engine, item, parameters), module_store.BATCH_LIMIT + 1))
                 if not 1 <= len(findings) <= module_store.BATCH_LIMIT:
@@ -110,6 +108,8 @@ def _execute_started(state, case_id, operator, run, manifest, parameters, engine
                 status = "partial"
         if verify_end is not None:
             verify_end()
+        if time.monotonic() >= deadline:
+            raise TimeoutError("module run exceeded elapsed-time budget")
     except KeyboardInterrupt:
         status, diagnostic = "cancelled", "interrupted by operator"
     except Exception as error:
