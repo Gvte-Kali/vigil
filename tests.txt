@@ -1355,3 +1355,22 @@ des extensions et signatures exécutables et garde RO maintenus.
 Tests ajoutés fb33c94 : contrôle des montages, copie et refus du contenu
 exécutable, argument xdg-open. Tests non exécutés lors de cette intervention ;
 CI et nouvelle recette utilisateur à confirmer.
+
+9 décembre 2026 — recette complémentaire R2, 2696de9
+Parrot OS, noyau 7.0.9+parrot7-amd64.
+0/7 validé. PDF, TXT et DOCX refusés par le message
+« External opening of executable or special files is blocked /
+Fichier exécutable ou spécial refusé ». Autres cases non confirmées,
+dont support vide. Les 8 validations du lot initial restent acquises
+pour de2204c.
+Correctif f38e8d4 : supprimer la restriction de type FAT/exFAT pour
+les copies de consultation issues du garde RO/noexec ; maintenir
+refus des fichiers spéciaux, permissions d’exécution locales,
+extensions et signatures exécutables, copie 0400 et xdg-open local.
+Le refus survient avant xdg-open ; type de filesystem et mode exact
+du fichier non communiqués.
+Tests 53833fd : PDF/TXT/DOCX/image simulés, permissions RO/noexec,
+refus local et contenu exécutable, original inchangé.
+CI 9da3290 : ajouter test_desktop_integration.py aux déclencheurs
+et à la suite antivirus. Aucun test exécuté localement lors de cette
+intervention ; résultat CI et recette physique à confirmer.
