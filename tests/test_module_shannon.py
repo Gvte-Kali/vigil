@@ -229,8 +229,12 @@ class ShannonPilotTest(unittest.TestCase):
                 module_shannon_pilot.run_inventory(None, "a"*32, "Analyst", "b"*32, "c"*32, sample_bytes=0)
             self.assertEqual(run.call_count, 1)
             select.return_value = ([], "complete")
-            with self.assertRaisesRegex(ValueError, "1 to 256"):
-                module_shannon_pilot.run_inventory(None, "a"*32, "Analyst", "b"*32, "c"*32, sample_bytes=0)
+            from unittest.mock import MagicMock
+            connection = MagicMock()
+            connection.execute.return_value = []
+            with patch.object(module_shannon_pilot.storage, "database", return_value=nullcontext(connection)):
+                with self.assertRaisesRegex(ValueError, "no live mount binding"):
+                    module_shannon_pilot.run_inventory(None, "a"*32, "Analyst", "b"*32, "c"*32, sample_bytes=0)
 
     def test_input_context_and_partial_state_persisted(self):
         from contextlib import nullcontext
@@ -265,3 +269,51 @@ class ShannonPilotTest(unittest.TestCase):
                 module_store.start_run(state, case, "Analyst", module_shannon.MANIFEST,
                     {"kind": "evidence", "references": ["fixture"]}, {"sample_bytes": 0},
                     {"method": "test"}, input_context={})
+
+
+    def test_empty_inventory_records_scope_without_measurement(self):
+        from pathlib import Path
+        from vigil import module_shannon_pilot, module_store, storage
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            with patch("vigil.module_catalogue.shutil.which", return_value="/usr/bin/fixture"):
+                for coverage, expected in (("complete", "completed"), ("partial", "partial")):
+                    result = module_shannon_pilot._empty_inventory(state, case, "Analyst",
+                        "b"*32, "c"*32, None, None, coverage, 0, 1024)
+                    self.assertEqual(result["state"], expected)
+                    page = module_store.list_results(state, case, result["id"])
+                    self.assertEqual(page["results"], [])
+                    self.assertEqual(page["run"]["scope"]["kind"], "snapshot")
+
+    def test_offline_input_description_survives_archive(self):
+        from pathlib import Path
+        from contextlib import nullcontext
+        from vigil import module_shannon_pilot, module_store, storage, device_manager
+        from vigil.case_export import export_case
+        from vigil.case_import import import_archive
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            path = root / "fixture"
+            path.write_bytes(b"abc")
+            record = storage.register_file(state, case, path, "Analyst")
+            def worker(read, total, deadline):
+                counts = collections.Counter(read(total, 0))
+                return [counts[i] for i in range(256)]
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()), \
+                 patch("vigil.module_catalogue.shutil.which", return_value="/usr/bin/fixture"), \
+                 patch.object(module_shannon, "stream_histogram", side_effect=worker):
+                result = module_shannon_pilot.run_copies(state, case, "Analyst", [record["id"]], sample_bytes=0)
+            self.assertEqual(result["state"], "completed", result)
+            row = module_store.list_results(state, case, result["id"])["results"][0]
+            self.assertEqual(row["input_context"], {"kind": "evidence", "evidence_id": record["id"]})
+            self.assertFalse(row["input_context_historical"])
+            archive = export_case(state, case, "Analyst", root)
+            imported = import_archive(state, archive.archive, "Reviewer")["case_id"]
+            row2 = module_store.list_results(state, imported, result["id"])["results"][0]
+            self.assertEqual(row2["input_context"], row["input_context"])
+            self.assertTrue(row2["input_context_historical"])
