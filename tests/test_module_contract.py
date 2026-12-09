@@ -364,8 +364,18 @@ class ModuleContractTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not writable"):
                 module_artifacts.publish_artifact(state, case, run, "Analyst", "Late",
                                                   io.BytesIO(b"abc"), max_bytes=3)
-            with self.assertRaisesRegex(ValueError, "artifact references"):
+            from vigil.case_import import import_archive
+            exported = export_case(state, case, "Analyst", directory)
+            restored = import_archive(state, exported.archive, "Reviewer")
+            self.assertEqual(restored["schema_version"], 8)
+            verified = module_artifacts.verify_artifact(state, restored["case_id"], artifact["id"])
+            self.assertEqual(verified, dict(artifact, case_id=restored["case_id"]))
+            orphan = path.parent / (".pending-" + "a" * 32)
+            orphan.write_bytes(b"partial")
+            with self.assertRaisesRegex(ValueError, "unreconciled artifact"):
                 export_case(state, case, "Analyst", directory)
+            self.assertEqual(orphan.read_bytes(), b"partial")
+            orphan.unlink()
             path.chmod(0o600)
             path.write_bytes(b"xyz")
             path.chmod(0o400)
@@ -376,7 +386,7 @@ class ModuleContractTest(unittest.TestCase):
             with self.assertRaises(OSError):
                 module_artifacts.verify_artifact(state, case, artifact["id"])
             with storage.database(state) as connection:
-                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_artifacts").fetchone()[0], 1)
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_artifacts WHERE case_id = ?", (case,)).fetchone()[0], 1)
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_v11_artifact_migration_preserves_existing_tables(self):
@@ -499,8 +509,16 @@ class ModuleContractTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unfinished"):
                 module_reports.freeze_report(state, other, "Reviewer", kind="selected", renderer_version="1",
                                              language="fr", run_ids=[first])
-            with self.assertRaisesRegex(ValueError, "report selections"):
-                export_case(state, case, "Analyst", directory)
+            from vigil.case_import import import_archive
+            exported = export_case(state, case, "Analyst", directory)
+            restored = import_archive(state, exported.archive, "Reviewer")
+            self.assertEqual(restored["schema_version"], 8)
+            actual = module_reports.read_selection(state, restored["case_id"], report)
+            expected = dict(old, case_id=restored["case_id"])
+            expected["items"] = [dict(item, case_id=restored["case_id"]) for item in old["items"]]
+            self.assertEqual(actual, expected)
+            again = export_case(state, restored["case_id"], "Reviewer", directory)
+            self.assertTrue(again.archive.is_file())
             with storage.database(state) as connection:
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
 
