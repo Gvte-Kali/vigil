@@ -163,6 +163,8 @@ def export_case(state, case_id, operator, destination, name="affaire"):
         index_graph = archive_index.export_index(connection, case_id, limit=ArchiveLimits().metadata)
         if connection.execute("SELECT 1 FROM module_artifacts WHERE case_id = ? LIMIT 1", (case_id,)).fetchone():
             raise ValueError("artifact references require the next archive format; export refused to prevent metadata loss")
+        if connection.execute("SELECT 1 FROM module_reports WHERE case_id = ? LIMIT 1", (case_id,)).fetchone():
+            raise ValueError("report selections require the next archive format; export refused to prevent metadata loss")
         module_graph = module_archive.export_graph(connection, case_id, limit=ArchiveLimits().metadata)
         plans = plan_archive.export_plans(connection, case_id, limit=ArchiveLimits().metadata)
         has_index = any(index_graph.values())
@@ -260,6 +262,8 @@ def export_case(state, case_id, operator, destination, name="affaire"):
                 raise ValueError("module plans changed during export")
             if connection.execute("SELECT 1 FROM module_artifacts WHERE case_id = ? LIMIT 1", (case_id,)).fetchone():
                 raise ValueError("artifact references appeared during export")
+            if connection.execute("SELECT 1 FROM module_reports WHERE case_id = ? LIMIT 1", (case_id,)).fetchone():
+                raise ValueError("report selections appeared during export")
             if current != snapshot:
                 raise ValueError("evidence selection changed during export")
             if (collect_results(state, case_id, custody, legacy) != sources
