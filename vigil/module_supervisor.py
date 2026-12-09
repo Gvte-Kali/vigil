@@ -5,12 +5,15 @@ No public production adapter is registered yet. Adapters must return only
 after the worker has been reaped (including on failure or cancellation).
 """
 from itertools import islice
+import time
 
 from . import device_manager, module_store, module_plans, storage
 from .core import Manifest
 from .module_contract import InputScope, Provenance
 
 MAX_INPUTS = 256
+MAX_RESULT_BYTES = 16 * 1024**2
+MAX_RUN_SECONDS = 300
 
 
 def execute(state, case_id, operator, manifest, scope, parameters, provenance,
@@ -34,8 +37,12 @@ def execute(state, case_id, operator, manifest, scope, parameters, provenance,
         run = module_store.start_run(state, case_id, operator, manifest, scope,
                                      parameters, provenance, plan_step=plan_step)
         status, diagnostic = "completed", None
+        deadline = time.monotonic() + MAX_RUN_SECONDS
+        remaining = MAX_RESULT_BYTES
         try:
             for reference in scope.references:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("module run exceeded elapsed-time budget")
                 with resolve(reference) as item:
                     if item.reference != reference:
                         raise ValueError("resolved input differs from authorized reference")
@@ -49,6 +56,11 @@ def execute(state, case_id, operator, manifest, scope, parameters, provenance,
                     for value in findings:
                         value.validate_for(manifest.contract)
                 # Revalidation on context exit must succeed before publishing.
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("module run exceeded elapsed-time budget")
+                remaining -= sum(len(value.model_dump_json().encode()) for value in findings)
+                if remaining < 0:
+                    raise ValueError("module run exceeded cumulative result budget")
                 module_store.append_results(state, case_id, run, findings)
                 if any(value.kind in ("error", "unavailable", "partial")
                        or value.coverage.total is None or value.coverage.examined != value.coverage.total
