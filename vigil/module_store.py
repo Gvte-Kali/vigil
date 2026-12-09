@@ -5,9 +5,9 @@ import re
 from itertools import islice
 from uuid import uuid4
 
-from . import storage
+from . import storage, module_run_inputs
 from .core import Manifest
-from .module_contract import Finding, InputScope, Provenance, validate_fields
+from .module_contract import Finding, InputScope, RegistryScope, Provenance, validate_fields
 
 
 BATCH_LIMIT = 128
@@ -85,7 +85,14 @@ def append_results(state, case_id, run_id, findings, *, verified_input=None, ope
         if run is None:
             raise ValueError("module run is not writable")
         manifest = Manifest.model_validate_json(run["manifest"])
-        scope = InputScope.model_validate_json(run["scope"])
+        raw_scope = json.loads(run["scope"])
+        normalized = raw_scope.get("representation") == "registry_v1"
+        scope = RegistryScope.model_validate(raw_scope) if normalized else InputScope.model_validate(raw_scope)
+        if normalized:
+            targets = list(dict.fromkeys(Finding.model_validate(item).target for item in batch))
+            if any(not module_run_inputs.contains(connection, case_id, run_id, target) for target in targets):
+                raise ValueError("result target is outside the authorized scope")
+            scope = InputScope(kind=scope.kind, references=targets)
         position = connection.execute(
             "SELECT COALESCE(max(position),0) FROM module_results WHERE case_id = ? AND run_id = ?",
             (case_id, run_id),
@@ -180,6 +187,15 @@ def list_results(state, case_id, run_id, *, after=0, limit=100):
                 })
         # Presentation only: archived descriptions are never live read grants.
         contexts = []
+        if details["scope"].get("representation") == "registry_v1":
+            for row in results:
+                entry = connection.execute(
+                    "SELECT context FROM module_run_inputs WHERE case_id=? AND run_id=? AND reference=?",
+                    (case_id, run_id, row["target"])).fetchone()
+                row["input_context"] = json.loads(entry[0]) if entry else None
+                # Registry descriptions are descriptive only, even when local.
+                row["input_context_historical"] = None
+            return {"run": details, "results": results}
         for event in connection.execute(
             """SELECT audit.details, archive_events.provenance FROM audit
                LEFT JOIN archive_events USING(sequence)
@@ -226,3 +242,27 @@ def qualify_result(state, case_id, run_id, position, operator, assessment):
         storage.audit(connection, operator, case_id, "module.result.qualify", {
             "run_id": run_id, "position": position, "assessment": assessment,
         })
+
+
+def start_registry_run(state, case_id, operator, manifest, kind, parameters, provenance, entries):
+    """Freeze a standalone run and its exact input registry in one transaction."""
+    manifest = Manifest.model_validate(manifest)
+    provenance = Provenance.model_validate(provenance)
+    placeholder = RegistryScope(kind=kind, count=1, sha256="0"*64)
+    encoded = validate_run(manifest, placeholder, parameters, provenance)
+    frozen = manifest.model_dump_json(exclude_none=True)
+    if len(frozen.encode()) > 65536:
+        raise ValueError("frozen module manifest exceeds 64 KiB")
+    identifier = uuid4().hex
+    with storage.database(state) as connection:
+        storage.require_active_case(connection, case_id)
+        connection.execute(
+            """INSERT INTO module_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'running')""",
+            (case_id, identifier, manifest.id, manifest.version, frozen,
+             placeholder.model_dump_json(), encoded, provenance.model_dump_json(), storage.utc_now()))
+        module_run_inputs.freeze(connection, case_id, identifier, entries)
+        scope = RegistryScope(kind=kind, **module_run_inputs.descriptor(connection, case_id, identifier))
+        connection.execute("UPDATE module_runs SET scope=? WHERE case_id=? AND id=?",
+                           (scope.model_dump_json(), case_id, identifier))
+        storage.audit(connection, operator, case_id, "module.run.start", {"run_id": identifier})
+    return identifier
