@@ -1731,3 +1731,13 @@ CI 48340119380 sur 9188edb : failure dans test_source_index_migration,
 assertions v6/v7 attendaient v13 au lieu de v14. Correction 2c63476.
 La suite s'est arrêtée avant les nouveaux tests de registre. Nouvelle
 CI à confirmer ; aucun test local exécuté.
+
+9 décembre 2026 — M3.5 septième lot, validation corrective
+Antivirus regression 48340267839 réussie sur 2c63476.
+
+9 décembre 2026 — M3.5 huitième lot, descripteur normalisé
+Registre 85edf67, contrat 539d1e3, garde export 0507f45, tests 8edb24b.
+Tests ajoutés : 300 entrées, descripteur/digest, appartenance case/run,
+contrat inline inchangé, altération, trou de positions et export refusé.
+Aucun test local exécuté ; CI à confirmer. Pas d'activation du registre
+avant format portable versionné et raccordement writer/superviseur.
