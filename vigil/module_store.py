@@ -85,9 +85,11 @@ def append_results(state, case_id, run_id, findings):
     return len(batch)
 
 
-def finish_run(state, case_id, run_id, operator, status):
+def finish_run(state, case_id, run_id, operator, status, *, diagnostic=None):
     if status not in TERMINAL:
         raise ValueError("invalid terminal module state")
+    if diagnostic is not None and (not isinstance(diagnostic, str) or len(diagnostic) > 2000):
+        raise ValueError("invalid run diagnostic")
     with storage.database(state) as connection:
         storage.require_active_case(connection, case_id)
         result = connection.execute(
@@ -97,7 +99,10 @@ def finish_run(state, case_id, run_id, operator, status):
         )
         if result.rowcount != 1:
             raise ValueError("module run is not writable")
-        storage.audit(connection, operator, case_id, "module.run.finish", {"run_id": run_id, "state": status})
+        detail = {"run_id": run_id, "state": status}
+        if diagnostic is not None:
+            detail["diagnostic"] = diagnostic
+        storage.audit(connection, operator, case_id, "module.run.finish", detail)
 
 
 def list_results(state, case_id, run_id, *, after=0, limit=100):
