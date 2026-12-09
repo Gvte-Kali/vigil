@@ -586,3 +586,78 @@ class ModuleContractTest(unittest.TestCase):
             with storage.database(state) as connection:
                 self.assertEqual({row["id"] for row in module_selection.case_selection(connection, case)},
                                  {first, second})
+
+
+    def test_m2_storage_end_to_end_with_backup_and_portable_restore(self):
+        import io
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from vigil import device_manager, module_artifacts, module_plans, module_reports, module_store
+        from vigil.case_export import export_case
+        from vigil.case_import import import_archive
+        from vigil.database_backup import copy_database
+        from vigil.reference_archive import export_references
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            state = directory / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Integrated storage fixture", "Analyst")
+            manifest = self.manifest()
+            scope = {"kind": "source", "references": ["source-1"]}
+            step = {"module_id": manifest["id"], "module_version": manifest["version"], "parameters": {}}
+            plan = module_plans.start_plan(state, case, "Analyst", {
+                "workflow_id": "a" * 32, "revision": 1, "steps": [step, step, step],
+            }, scope)
+            first = module_store.start_run(state, case, "Analyst", manifest, scope, {},
+                                           {"method": "synthetic"}, plan_step=(plan, 1))
+            finding = {"schema_id": "example", "target": "source-1", "kind": "measurement",
+                       "coverage": {"examined": 1, "total": 1}, "fields": {"value": 7}}
+            module_store.append_results(state, case, first, [finding] * 128)
+            artifact = module_artifacts.publish_artifact(state, case, first, "Analyst", "Fixture",
+                                                         io.BytesIO(b"storage fixture"), max_bytes=1024)
+            module_store.finish_run(state, case, first, "Analyst", "completed")
+            module_store.qualify_result(state, case, first, 128, "Reviewer", "Initial")
+            second = module_store.start_run(state, case, "Analyst", manifest, scope, {},
+                                            {"method": "synthetic"}, plan_step=(plan, 2))
+            module_store.append_results(state, case, second, [finding])
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()):
+                module_plans.recover_plan(state, case, plan, "Reviewer", worker_stopped=True)
+            report = module_reports.freeze_report(state, case, "Reviewer", kind="workflow", plan_id=plan,
+                                                  renderer_version="1", language="fr")
+            module_store.qualify_result(state, case, first, 128, "Reviewer", "Later")
+            with storage.database(state) as connection:
+                expected = export_references(connection, case)
+            backup = directory / "backup.sqlite"
+            restored_db = directory / "restored.sqlite"
+            self.assertEqual(copy_database(state, backup)["schema_version"], 13)
+            self.assertEqual(copy_database(backup, restored_db, restore=True)["schema_version"], 13)
+            with storage.database(restored_db) as connection:
+                self.assertEqual(export_references(connection, case), expected)
+                self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+            # SQLite backup preserves references, not external content. The
+            # portable archive is what transfers the complete case custody.
+            exported = export_case(state, case, "Analyst", directory)
+            fresh = directory / "fresh"
+            fresh.mkdir()
+            imported_db = fresh / "cases.sqlite"
+            imported = import_archive(imported_db, exported.archive, "Reviewer")
+            owner = imported["case_id"]
+            self.assertEqual(imported["schema_version"], 8)
+            self.assertEqual(module_artifacts.verify_artifact(imported_db, owner, artifact["id"])["sha256"],
+                             artifact["sha256"])
+            self.assertTrue(module_artifacts.inspect_artifacts(imported_db, owner, first)["clean"])
+            self.assertEqual(module_store.list_results(imported_db, owner, second)["run"]["state"], "interrupted")
+            self.assertEqual(module_store.list_results(imported_db, owner, first, after=127)["results"][0]["position"], 128)
+            frozen = module_reports.read_selection(imported_db, owner, report)
+            self.assertEqual([item["run_id"] for item in frozen["items"]], [first, second])
+            self.assertEqual(frozen["items"][0]["qualifications"][0]["assessment"], "Initial")
+            self.assertEqual(len(frozen["items"][0]["qualifications"]), 1)
+            self.assertEqual(len(module_store.list_results(imported_db, owner, first, after=127)
+                                 ["results"][0]["qualifications"]), 2)
+            with storage.database(imported_db) as connection:
+                self.assertEqual(export_references(connection, owner), expected)
+                self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+            self.assertTrue(export_case(imported_db, owner, "Reviewer", directory, name="roundtrip").archive.is_file())
