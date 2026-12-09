@@ -61,3 +61,29 @@ ARTIFACT_DDL = (
     )""",
     "CREATE INDEX module_artifacts_by_run ON module_artifacts(case_id, run_id, id)",
 )
+
+
+REPORT_DDL = (
+    """CREATE TABLE module_reports (
+        case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('selected','complete','workflow')),
+        plan_id TEXT,
+        operator TEXT NOT NULL, created_at TEXT NOT NULL,
+        renderer_version TEXT NOT NULL, language TEXT NOT NULL CHECK (language IN ('fr','en')),
+        context TEXT NOT NULL CHECK (json_valid(context)),
+        PRIMARY KEY (case_id,id),
+        FOREIGN KEY (case_id,plan_id) REFERENCES module_plans(case_id,id),
+        CHECK ((kind = 'workflow') = (plan_id IS NOT NULL))
+    )""",
+    """CREATE TABLE module_report_items (
+        case_id TEXT NOT NULL, report_id TEXT NOT NULL, position INTEGER NOT NULL CHECK (position > 0),
+        run_id TEXT NOT NULL,
+        qualifications TEXT NOT NULL CHECK (json_valid(qualifications)),
+        notice TEXT CHECK (notice IS NULL OR json_valid(notice)),
+        PRIMARY KEY (case_id,report_id,position),
+        UNIQUE (case_id,report_id,run_id),
+        FOREIGN KEY (case_id,report_id) REFERENCES module_reports(case_id,id) ON DELETE CASCADE,
+        FOREIGN KEY (case_id,run_id) REFERENCES module_runs(case_id,id)
+    )""",
+)
