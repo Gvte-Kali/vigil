@@ -65,3 +65,10 @@ class ShannonPilotTest(unittest.TestCase):
         result = subprocess.run([sys.executable, "-I", "-B", "-c", module_shannon.HISTOGRAM],
                                 input=data, capture_output=True, timeout=5, check=True)
         self.assertEqual(json.loads(result.stdout), [3]*256)
+
+
+    def test_entropy_unit_respects_scalar_contract(self):
+        field = module_shannon.MANIFEST.contract.results["entropy"].fields["entropy"]
+        self.assertEqual(field.unit, "bit/B")
+        self.assertEqual(field.label.fr, "Entropie de Shannon")
+        self.assertEqual(field.label.en, "Shannon entropy")
