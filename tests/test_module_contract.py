@@ -806,3 +806,57 @@ class ModuleContractTest(unittest.TestCase):
             self.assertIn("cumulative result budget", result["diagnostic"])
             self.assertEqual([row["target"] for row in module_store.list_results(state, case, result["id"])["results"]],
                              ["first"])
+
+
+    def test_supervisor_plan_preflight_order_and_failure(self):
+        from contextlib import contextmanager, nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from vigil import device_manager, module_supervisor, module_store
+        from vigil.module_catalogue import Approval, Catalogue, manifest_digest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+            manifest = Manifest.model_validate(self.manifest(capabilities=["evidence.read", "results.write"]))
+            second = Manifest.model_validate(self.manifest(id="test.second", capabilities=["evidence.read", "results.write"]))
+            manifests = {(m.id, m.version): m for m in (manifest, second)}
+            provenance = {key: {"method": "synthetic"} for key in manifests}
+            catalogue = Catalogue([Approval(m.id, m.version, manifest_digest(m), engine,
+                                            frozenset(m.capabilities))
+                                   for m, engine in ((manifest, "first_test"), (second, "second_test"))])
+            definition = {"workflow_id": "a"*32, "revision": 1, "steps": [
+                {"module_id": m.id, "module_version": m.version, "parameters": {}}
+                for m in (manifest, second, manifest)]}
+            scope = {"kind": "source", "references": ["fixture"]}
+            calls = []
+            @contextmanager
+            def resolve(reference):
+                yield SimpleNamespace(reference=reference)
+            def dispatch(engine, item, parameters):
+                calls.append(engine)
+                if engine == "second_test":
+                    raise ValueError("fixture failure")
+                return [{"schema_id": "example", "target": item.reference, "kind": "measurement",
+                         "coverage": {"examined": 1, "total": 1}, "fields": {"value": 7}}]
+            with patch.object(device_manager, "device_lease", return_value=nullcontext()):
+                with self.assertRaisesRegex(ValueError, "unavailable"):
+                    module_supervisor.execute_plan(state, case, "Analyst", definition, scope,
+                        catalogue=catalogue, manifests={(manifest.id, manifest.version): manifest},
+                        provenances=provenance, resolve=resolve, dispatch=dispatch)
+                self.assertEqual(calls, [])
+                with storage.database(state) as connection:
+                    self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_plans").fetchone()[0], 0)
+                result = module_supervisor.execute_plan(state, case, "Analyst", definition, scope,
+                    catalogue=catalogue, manifests=manifests, provenances=provenance,
+                    resolve=resolve, dispatch=dispatch)
+                self.assertEqual(calls, ["first_test", "second_test"])
+                self.assertEqual(result["state"], "failed")
+                self.assertEqual(result["diagnostic"], "fixture failure")
+                self.assertEqual([r["state"] for r in result["runs"]], ["completed", "failed"])
+                self.assertEqual(len(module_store.list_results(state, case, result["runs"][0]["id"])["results"]), 1)
+                with storage.database(state) as connection:
+                    self.assertEqual(connection.execute("SELECT state FROM module_plans WHERE id=?",
+                                                        (result["id"],)).fetchone()[0], "failed")
+                    self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_plan_steps").fetchone()[0], 2)
