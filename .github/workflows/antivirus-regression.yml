@@ -63,6 +63,7 @@ on:
       - "vigil/module_catalogue.py"
       - "vigil/module_inputs.py"
       - "vigil/module_sandbox.py"
+      - "vigil/module_supervisor.py"
       - "tests/test_module_sandbox.py"
       - "scripts/dev/check_module_sandbox.py"
       - "vigil/reference_archive.py"
