@@ -17,7 +17,7 @@ MANIFEST = Manifest.model_validate({
     "dependencies": ["bwrap", "prlimit", "python3"],
     "capabilities": ["evidence.read", "results.write"],
     "contract": {
-        "scopes": ["files", "evidence"], "progress": "items",
+        "scopes": ["files", "evidence", "snapshot", "partition", "directory"], "progress": "items",
         "parameters": {"sample_bytes": {
             "type": "integer", "minimum": 0, "maximum": MAX_SAMPLE,
             "label": {"fr": "Octets échantillonnés (0 : intégral)", "en": "Sample bytes (0: full)"}}},
