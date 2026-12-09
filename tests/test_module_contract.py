@@ -538,3 +538,51 @@ class ModuleContractTest(unittest.TestCase):
                 self.assertEqual(storage.require_active_case(connection, "fixture")["name"], "Old")
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM module_reports").fetchone()[0], 0)
                 self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+
+    def test_generic_selection_requires_verified_scope_and_preserves_history(self):
+        from vigil.module_selection import select
+
+        base = {"case_id": "case", "module_id": "test.synthetic", "module_version": "1.0.0",
+                "manifest": "{}", "parameters": "{}", "provenance": '{"method":"synthetic"}',
+                "scope": '{"kind":"source","references":["same-label"]}',
+                "state": "completed", "has_findings": True, "diagnostic": None}
+        first = dict(base, id="a", ended_at="2026-12-09T09:00:00+00:00")
+        second = dict(base, id="b", ended_at="2026-12-09T11:00:00+01:00")
+        partial = dict(base, id="c", ended_at="2026-12-09T10:30:00+00:00",
+                       state="partial", diagnostic="read error")
+        other = dict(base, id="d", ended_at="2026-12-09T12:00:00+00:00")
+        rows = [first, second, partial, other]
+        self.assertEqual(len(select(rows)), 4)
+        keys = {"a": "verified-scope-1", "b": "verified-scope-1",
+                "c": "verified-scope-1", "d": "verified-scope-2"}
+        selected = select(rows, verified_keys=keys)
+        self.assertEqual([row["id"] for row in selected], ["d", "b"])
+        self.assertEqual(selected[1]["newer_attempt"]["id"], "c")
+        self.assertEqual(selected[1]["newer_attempt"]["diagnostic"], "read error")
+        self.assertEqual(selected[1]["attempt_count"], 3)
+        self.assertNotIn("newer_attempt", second)
+        different = dict(second, parameters='{"profile":"deep"}')
+        self.assertEqual(len(select([first, different], verified_keys=keys)), 2)
+        tied = dict(second, ended_at=first["ended_at"])
+        self.assertEqual(select([first, tied], verified_keys=keys)[0]["id"], "b")
+        self.assertEqual(select([partial], verified_keys=keys)[0]["id"], "c")
+
+    def test_generic_case_selection_does_not_infer_verified_identity(self):
+        from vigil import module_selection, module_store
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "cases.sqlite"
+            with storage.database(state) as connection:
+                case = storage.create_case(connection, "Fixture", "Analyst")
+                other = storage.create_case(connection, "Other", "Analyst")
+            def start(owner):
+                return module_store.start_run(state, owner, "Analyst", self.manifest(),
+                                              {"kind": "source", "references": ["same-label"]}, {},
+                                              {"method": "synthetic"})
+            first, second, running, foreign = start(case), start(case), start(case), start(other)
+            for owner, run in ((case, first), (case, second), (other, foreign)):
+                module_store.finish_run(state, owner, run, "Analyst", "completed")
+            with storage.database(state) as connection:
+                self.assertEqual({row["id"] for row in module_selection.case_selection(connection, case)},
+                                 {first, second})
