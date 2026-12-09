@@ -1488,3 +1488,14 @@ permissions, remappage), sélections et qualifications figées,
 réexport après restauration, refus des orphelins sans destruction.
 Lecteurs v2–v7 conservés. Aucun test local exécuté ; CI à confirmer.
 Pas de recette physique ni de changement du schéma SQLite v13.
+
+9 décembre 2026 — M2.4 validation CI
+Antivirus regression 48318558704 réussie sur 7b52781.
+
+9 décembre 2026 — M4.1, sélection générique
+Service 0749dfb, tests 8fd8669, déclencheur CI 5a5076c.
+Tests synthétiques : UTC, égalités, profils distincts, tentative partielle,
+sources non vérifiées et isolation entre affaires. Identités vérifiées
+injectées dans la fixture uniquement ; M3 doit les résoudre et persister.
+Pas de déduplication automatique de références opaques, ni de raccordement
+PDF complet. M2.5/M3 restent ouverts. Aucun test local exécuté ; CI à confirmer.
