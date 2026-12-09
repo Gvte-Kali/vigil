@@ -8,7 +8,7 @@ from .core import Manifest
 MAX_SAMPLE = 64 * 1024**2
 CHUNK = module_sandbox.MAX_INPUT
 LABEL = {"fr": "Entropie de Shannon", "en": "Shannon entropy"}
-UNIT = {"fr": "bits/octet", "en": "bits/byte"}
+UNIT = "bit/B"
 
 MANIFEST = Manifest.model_validate({
     "schema_version": 2, "api_version": 2, "id": "entropy.shannon",
