@@ -175,6 +175,7 @@ avec `vigil analysis report-run CASE_ID RUN_ID DOSSIER`.
 - [ ] Étendre l’éditeur aux autres moteurs et dépendances une fois leurs intégrations validées.
 - [x] Plans, résultats et PDF du pilote accessibles depuis l’affaire Qt, et accès CLI sur le même Core. L’activation d’un plan laisse chaque étape consultable dans les résultats et le lien plan–étape dans l’audit.
 - [ ] Recetter le parcours sur poste réel et étendre les vues aux moteurs intégrés en R4.
+- Validation sur 20a66ec : 10 tests workflows, 17 tests CLI, 10 tests d’import, contrôles Qt hors écran et trois jobs CI réussis.
 
 Le schéma JSON v1 expose `version`, `name`, `directory` (relatif ou `null`)
 et une liste ordonnée `steps` composée d’objets `engine` et `sample_bytes`.

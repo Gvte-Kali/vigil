@@ -1320,3 +1320,5 @@ Recette sur support réel et intégration des autres moteurs R4 ouvertes.
 Complément : historique des révisions visible dans Qt et via
 `analysis presets --all-revisions`. Vérifié hors écran et sur le
 parcours CLI du test de plan. Workflows 10/10 et CLI 17/17.
+CI du lot final 20a66ec réussie : antivirus 48284121614,
+shell 48284121715 et aide CLI 48284121751.
