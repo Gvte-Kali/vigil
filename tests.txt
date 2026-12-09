@@ -1430,3 +1430,12 @@ Complément 3c16bbe : 15/15 workflows après remontée d’un diagnostic
 de constat. PDF relu sur fixture : dernier résultat complet conservé,
 identifiant de la tentative plus récente et diagnostic visibles.
 CI verte : antivirus 48313426772, aide CLI 48313426775 et shell 48313426675.
+
+9 décembre 2026 — M2, lot récupération de plans interrompus
+Base 0bf0ecc. Service Core f88193c, test fa78ec6 : confirmation
+explicite de l’arrêt du worker, verrou exclusif, conservation des
+étapes terminées et constats enregistrés, rollback audit, isolation,
+refus de réécriture et aller-retour archive v7. Aucun test exécuté
+localement pendant cette intervention ; CI à confirmer. Le futur
+superviseur M3 doit tenir le même verrou pendant toute l’exécution.
+Aucun moteur v2 ni support physique utilisé.
