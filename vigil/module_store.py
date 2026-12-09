@@ -22,7 +22,7 @@ def validate_run(manifest, scope, parameters, provenance):
     return encoded
 
 
-def start_run(state, case_id, operator, manifest, scope, parameters, provenance, *, plan_step=None):
+def start_run(state, case_id, operator, manifest, scope, parameters, provenance, *, plan_step=None, input_context=None):
     """Persist the exact contract before Core invokes an approved engine."""
     manifest = Manifest.model_validate(manifest)
     scope = InputScope.model_validate(scope)
@@ -31,6 +31,13 @@ def start_run(state, case_id, operator, manifest, scope, parameters, provenance,
     frozen = manifest.model_dump_json(exclude_none=True)
     if len(frozen.encode()) > 65_536:
         raise ValueError("frozen module manifest exceeds 64 KiB")
+    if input_context is not None:
+        if not isinstance(input_context, dict) or set(input_context) != set(scope.references):
+            raise ValueError("input context differs from scope")
+        if any(not isinstance(value, dict) for value in input_context.values()):
+            raise ValueError("invalid input context")
+        if len(json.dumps(input_context, ensure_ascii=True, allow_nan=False).encode()) > 65536:
+            raise ValueError("input context exceeds 64 KiB")
     identifier = uuid4().hex
     with storage.database(state) as connection:
         storage.require_active_case(connection, case_id)
@@ -45,6 +52,10 @@ def start_run(state, case_id, operator, manifest, scope, parameters, provenance,
             plan_id, position = plan_step
             link_step(connection, case_id, plan_id, position, identifier)
         storage.audit(connection, operator, case_id, "module.run.start", {"run_id": identifier})
+        if input_context is not None:
+            storage.audit(connection, operator, case_id, "module.run.inputs", {
+                "run_id": identifier, "inputs": input_context,
+            })
     return identifier
 
 
