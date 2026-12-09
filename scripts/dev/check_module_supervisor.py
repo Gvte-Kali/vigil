@@ -51,22 +51,29 @@ def main():
 
         launched = []
         original_exchange = module_sandbox.bounded_exchange
+        original_transport = module_sandbox.run_transport_fixture
+        attempts = 0
 
         def exchange(proc, data):
             launched.append(proc)
-            if len(launched) == 2:
-                # Kill only the exact child launched by this fixture.
-                # This is a real process termination, not a simulated return code.
-                proc.kill()
             return original_exchange(proc, data)
 
-        with patch.object(module_sandbox, "bounded_exchange", side_effect=exchange):
+        def transport(data):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 2:
+                return module_sandbox.run_termination_fixture(data)
+            return original_transport(data)
+
+        with patch.object(module_sandbox, "bounded_exchange", side_effect=exchange), \
+             patch.object(module_sandbox, "run_transport_fixture", side_effect=transport):
             result = module_supervisor.execute(
                 state, case, "Analyst", manifest, {"kind": "evidence", "references": list(targets)},
                 {}, {"method": "synthetic"}, catalogue=catalogue, resolve=resolve, dispatch=adapter)
         require(len(launched) == 2, "expected two launched workers")
         require(all(p.poll() is not None for p in launched), "launcher not reaped")
         require(result["state"] == "failed", "terminated worker must fail")
+        require("VIGIL_FIXTURE_WORKER_STARTED" in result["diagnostic"], "worker did not reach fault injection")
         persisted = module_store.list_results(state, case, result["id"])
         require(len(persisted["results"]) == 1, "expected only first committed result")
         require(persisted["results"][0]["target"] == next(iter(targets)), "wrong preserved target")
