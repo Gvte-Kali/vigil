@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import time
 
 from . import device_manager, module_store, module_plans, storage
+from .module_inputs import ResolvedInput
 from .core import Manifest
 from .module_contract import InputScope, Provenance
 
@@ -64,9 +65,12 @@ def execute(state, case_id, operator, manifest, scope, parameters, provenance,
                     plan_budget.check()
                 if time.monotonic() >= deadline:
                     raise TimeoutError("module run exceeded elapsed-time budget")
+                verified_input = None
                 with resolve(reference) as item:
                     if item.reference != reference:
                         raise ValueError("resolved input differs from authorized reference")
+                    if isinstance(item, ResolvedInput):
+                        verified_input = {"reference": reference, "identity": item.identity, "size": item.size}
                     findings = list(islice(dispatch(engine, item, parameters), module_store.BATCH_LIMIT + 1))
                     if not 1 <= len(findings) <= module_store.BATCH_LIMIT:
                         raise ValueError("invalid worker result batch")
@@ -85,7 +89,8 @@ def execute(state, case_id, operator, manifest, scope, parameters, provenance,
                     raise ValueError("module run exceeded cumulative result budget")
                 if plan_budget is not None:
                     plan_budget.consume(size)
-                module_store.append_results(state, case_id, run, findings)
+                module_store.append_results(state, case_id, run, findings,
+                                            verified_input=verified_input, operator=operator)
                 if any(value.kind in ("error", "unavailable", "partial")
                        or value.coverage.total is None or value.coverage.examined != value.coverage.total
                        for value in findings):
